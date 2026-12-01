@@ -203,6 +203,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private boolean fullscreen;
     private boolean useParse;
     private boolean rotate;
+    private int orientation;
     private Runnable mR1;
     private Runnable mR2;
     private Runnable mR3;
@@ -317,6 +318,47 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         return mBinding.getRoot().getTag().equals("port");
     }
 
+    private boolean isPadLand() {
+        return ResUtil.isPad(this) && isLand();
+    }
+
+    private void resizeTablet() {
+        if (!isPadLand() || isFullscreen() || isInPictureInPictureMode()) return;
+        int width = mBinding.getRoot().getWidth();
+        int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
+        if (width <= 0 || height <= 0) return;
+        int left = Math.round(width * 0.7f);
+        int videoHeight = Math.round(height * 0.85f);
+        RelativeLayout.LayoutParams video = (RelativeLayout.LayoutParams) mFrameParams;
+        RelativeLayout.LayoutParams panel = (RelativeLayout.LayoutParams) mBinding.swipeLayout.getLayoutParams();
+        View info = findViewById(R.id.infoPanel);
+        if (video.width != left || video.height != videoHeight) {
+            video.width = left;
+            video.height = videoHeight;
+            mBinding.video.setLayoutParams(video);
+        }
+        if (panel.width != width - left || panel.height != height) {
+            panel.width = width - left;
+            panel.height = height;
+            mBinding.swipeLayout.setLayoutParams(panel);
+        }
+        if (info == null) return;
+        RelativeLayout.LayoutParams infoParams = (RelativeLayout.LayoutParams) info.getLayoutParams();
+        if (infoParams.width != left || infoParams.height != height - videoHeight) {
+            infoParams.width = left;
+            infoParams.height = height - videoHeight;
+            info.setLayoutParams(infoParams);
+        }
+    }
+
+    private void updateTabletChrome() {
+        if (!isLand()) return;
+        int visibility = !isFullscreen() && !isInPictureInPictureMode() ? View.VISIBLE : View.INVISIBLE;
+        mBinding.swipeLayout.setVisibility(visibility);
+        View info = findViewById(R.id.infoPanel);
+        if (info != null) info.setVisibility(visibility);
+    }
+
     @Override
     protected ViewBinding getBinding() {
         return mBinding = ActivityVideoBinding.inflate(getLayoutInflater());
@@ -364,6 +406,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         ViewCompat.setOnApplyWindowInsetsListener(mBinding.getRoot(), (v, insets) -> setStatusBar(insets));
         mKeyDown = CustomKeyDown.create(this, mBinding.player);
         mFrameParams = mBinding.video.getLayoutParams();
+        orientation = getResources().getConfiguration().orientation;
+        mBinding.getRoot().addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> resizeTablet());
         mBinding.progressLayout.showProgress();
         mBinding.swipeLayout.setEnabled(false);
         mObserveDetail = this::onDetailObserved;
@@ -1141,6 +1185,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         setFullscreen(true);
         if (isLand() && !player().isPortrait()) setTransition();
         mBinding.video.setLayoutParams(new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT));
+        updateTabletChrome();
         setRequestedOrientation(PlaybackOrientation.getEnterFullscreenOrientation(player().isPortrait()));
         mBinding.control.title.setVisibility(View.VISIBLE);
         setRotate(player().isPortrait());
@@ -1157,6 +1202,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.episode.postDelayed(() -> mBinding.episode.scrollToPosition(mEpisodeAdapter.getPosition()), 100);
         mBinding.control.title.setVisibility(View.INVISIBLE);
         mBinding.video.setLayoutParams(mFrameParams);
+        updateTabletChrome();
         mKeyDown.resetScale();
         App.post(mR3, 2000);
         setRotate(false);
@@ -1688,6 +1734,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, @NonNull Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (!isFullscreen()) setVideoView(isInPictureInPictureMode);
+        updateTabletChrome();
         if (isInPictureInPictureMode) {
             hideControl();
             hideDanmaku();
@@ -1701,6 +1748,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (ResUtil.isPad(this) && orientation != newConfig.orientation) {
+            orientation = newConfig.orientation;
+            if (!isFullscreen() && !isInPictureInPictureMode()) {
+                recreate();
+                return;
+            }
+        }
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT && !isRotate() && !isLock()) exitFullscreen();
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) enterFullscreen();
         if (isFullscreen()) Util.hideSystemUI(this);
