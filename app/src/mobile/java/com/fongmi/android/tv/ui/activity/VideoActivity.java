@@ -328,13 +328,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
         if (width <= 0 || height <= 0) return;
         int left = Math.round(width * 0.7f);
-        int videoHeight = Math.round(height * 0.85f);
         RelativeLayout.LayoutParams video = (RelativeLayout.LayoutParams) mFrameParams;
         RelativeLayout.LayoutParams panel = (RelativeLayout.LayoutParams) mBinding.swipeLayout.getLayoutParams();
-        View info = findViewById(R.id.infoPanel);
-        if (video.width != left || video.height != videoHeight) {
+        if (video.width != left) {
             video.width = left;
-            video.height = videoHeight;
             mBinding.video.setLayoutParams(video);
         }
         if (panel.width != width - left || panel.height != height) {
@@ -342,6 +339,31 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
             panel.height = height;
             mBinding.swipeLayout.setLayoutParams(panel);
         }
+        updateTabletHeight();
+    }
+
+    /**
+     * 平板横屏下按视频比例计算播放器高度，信息区至少保留可用高度的 15%。
+     */
+    private void updateTabletHeight() {
+        if (!isPadLand() || isFullscreen() || isInPictureInPictureMode()) return;
+        int width = mBinding.getRoot().getWidth();
+        int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
+        int left = Math.round(width * 0.7f);
+        if (left <= 0 || height <= 0) return;
+        int maxHeight = Math.round(height * 0.85f);
+        int videoHeight = maxHeight;
+        if (service() != null) {
+            int videoWidth = player().getVideoWidth();
+            int ratioHeight = player().getVideoHeight();
+            if (videoWidth > 0 && ratioHeight > 0) videoHeight = Math.min(maxHeight, Math.round(left * (float) ratioHeight / videoWidth));
+        }
+        RelativeLayout.LayoutParams video = (RelativeLayout.LayoutParams) mFrameParams;
+        if (video.height != videoHeight) {
+            video.height = videoHeight;
+            mBinding.video.setLayoutParams(video);
+        }
+        View info = findViewById(R.id.infoPanel);
         if (info == null) return;
         RelativeLayout.LayoutParams infoParams = (RelativeLayout.LayoutParams) info.getLayoutParams();
         if (infoParams.width != left || infoParams.height != height - videoHeight) {
@@ -1203,6 +1225,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.title.setVisibility(View.INVISIBLE);
         mBinding.video.setLayoutParams(mFrameParams);
         updateTabletChrome();
+        resizeTablet();
         mKeyDown.resetScale();
         App.post(mR3, 2000);
         setRotate(false);
@@ -1533,6 +1556,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void changeHeight() {
+        if (isPadLand()) {
+            updateTabletHeight();
+            return;
+        }
         if (isLand() || isFullscreen() || isInPictureInPictureMode()) return;
         int videoWidth = player().getVideoWidth();
         int videoHeight = player().getVideoHeight();
@@ -1735,6 +1762,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (!isFullscreen()) setVideoView(isInPictureInPictureMode);
         updateTabletChrome();
+        resizeTablet();
         if (isInPictureInPictureMode) {
             hideControl();
             hideDanmaku();
