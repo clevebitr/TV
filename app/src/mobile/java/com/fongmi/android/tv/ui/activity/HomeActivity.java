@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.ui.activity;
 
+import android.app.Activity;
 import android.app.PendingIntent;
 import android.app.SearchManager;
 import android.content.Intent;
@@ -67,7 +68,20 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
+        int position = intent.getIntExtra("position", -1);
+        if (position >= 0) {
+            intent.removeExtra("position");
+            change(position);
+        }
         checkAction(intent);
+    }
+
+    public static void showTab(Activity activity, int position) {
+        Intent intent = new Intent(activity, HomeActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra("position", position);
+        activity.startActivity(intent);
     }
 
     @Override
@@ -82,6 +96,11 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         for (NavigationBarView nav : navViews()) nav.setOnItemSelectedListener(this);
         PermissionUtil.requestNotify(this);
         initFragment(savedInstanceState);
+        int position = getIntent().getIntExtra("position", -1);
+        if (position >= 0) {
+            getIntent().removeExtra("position");
+            change(position);
+        }
         setPadNavigation();
         Updater.create().start(this);
         initConfig();
