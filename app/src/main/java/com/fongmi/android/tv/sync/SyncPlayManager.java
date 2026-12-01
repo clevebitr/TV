@@ -60,6 +60,9 @@ public final class SyncPlayManager {
         default boolean setSyncTempo(float value) {
             return false;
         }
+
+        /** Shows a message in the player, used to render the chat of the room. */
+        void sendDanmaku(String text);
     }
 
     public interface EpisodeHandler {
@@ -87,6 +90,9 @@ public final class SyncPlayManager {
 
         default void onBufferingChanged() {
         }
+
+        default void onChatChanged() {
+        }
     }
 
     private static final long SEEK_DRIFT = 4000;
@@ -111,6 +117,11 @@ public final class SyncPlayManager {
     private static final long RESUME_GRACE = 8000;
     /** The player keeps reporting the previous media until the new episode has been loaded. */
     private static final long SWITCH_GRACE = 8000;
+    private static final int RECONNECT_MAX = 6;
+    private static final long RECONNECT_BASE = 2000;
+    private static final long RECONNECT_MAX_DELAY = 16000;
+    private static final long CHAT_INTERVAL = 1200;
+    private static final int CHAT_LOG_MAX = 30;
 
     private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "SyncPlay");
@@ -132,6 +143,7 @@ public final class SyncPlayManager {
     private volatile String room = "";
     private volatile String username = "";
     private volatile String endpoint = "";
+    private volatile boolean tls;
     private volatile String status = "";
     private volatile int rtt = -1;
     private volatile boolean connecting;
@@ -171,6 +183,11 @@ public final class SyncPlayManager {
     private volatile boolean switchPending;
     private volatile long switchUntil;
     private volatile long resumeGraceUntil;
+    private volatile boolean wanted;
+    private volatile boolean reconnecting;
+    private volatile int reconnectAttempt;
+    private volatile long lastChatAt;
+    private final List<String> chatLog = new CopyOnWriteArrayList<>();
     private final Map<String, Runnable> bufferingHardTimeouts = new ConcurrentHashMap<>();
 
     private SyncPlayManager() {
@@ -244,15 +261,26 @@ public final class SyncPlayManager {
     public void connect(@NonNull SyncPlayEndpoint endpoint, boolean tls, @NonNull String room, @NonNull String nickname) {
         if (connecting) return;
         close();
-        int id = ++session;
+        this.tls = tls;
         this.endpoint = endpoint.toString();
         this.room = room;
         this.username = nickname;
-        log("connect %s room=%s nick=%s tls=%s", endpoint, room, nickname, tls);
+        this.wanted = true;
+        this.reconnectAttempt = 0;
+        open(endpoint);
+    }
+
+    /** Opens the session with the current room settings; the reconnect backoff calls it too. */
+    private void open(@NonNull SyncPlayEndpoint ep) {
+        int id = ++session;
+        String nickname = username;
+        boolean useTls = tls;
+        log("connect %s room=%s nick=%s tls=%s", ep, room, nickname, useTls);
         this.users = new SyncPlayUser[0];
         this.rtt = -1;
         this.connecting = true;
-        updateStatus(ResUtil.getString(R.string.sync_play_connecting, endpoint.toString()));
+        this.reconnecting = false;
+        updateStatus(ResUtil.getString(R.string.sync_play_connecting, ep.toString()));
         dispatchSession();
         // The player must only be touched on the main thread, so snapshot it before connecting.
         Player target = player;
@@ -261,7 +289,7 @@ public final class SyncPlayManager {
         localPlaying = !startPaused;
         EXECUTOR.execute(() -> {
             Session current = new Session(id);
-            SyncPlayClient created = new SyncPlayClient(endpoint.getHost(), endpoint.getPort(), tls, current);
+            SyncPlayClient created = new SyncPlayClient(ep.getHost(), ep.getPort(), useTls, current);
             current.client = created;
             try {
                 created.connect();
@@ -289,8 +317,14 @@ public final class SyncPlayManager {
                 client = null;
                 connecting = false;
                 String message = e.getMessage() == null ? e.toString() : e.getMessage();
+                log("connect failed: %s", message);
                 App.post(() -> {
                     if (id != session) return;
+                    // A network that is still down must keep backing off, not end the session.
+                    if (wanted && reconnectAttempt > 0) {
+                        retry(message);
+                        return;
+                    }
                     updateStatus(ResUtil.getString(R.string.sync_play_connect_fail, message));
                     dispatchSession();
                     Notify.show(ResUtil.getString(R.string.sync_play_connect_fail, message));
@@ -299,8 +333,44 @@ public final class SyncPlayManager {
         });
     }
 
+    /** Waits before the next attempt; gives up (and leaves the room) after the last one. */
+    private void retry(String reason) {
+        if (!wanted) return;
+        if (reconnectAttempt >= RECONNECT_MAX) {
+            log("reconnect gave up: %s", reason);
+            close();
+            String text = ResUtil.getString(R.string.sync_play_disconnected, reason);
+            updateStatus(text);
+            dispatchSession();
+            Notify.show(text);
+            return;
+        }
+        reconnectAttempt++;
+        long delay = Math.min(RECONNECT_BASE << (reconnectAttempt - 1), RECONNECT_MAX_DELAY);
+        reconnecting = true;
+        log("reconnect %d in %dms: %s", reconnectAttempt, delay, reason);
+        updateStatus(ResUtil.getString(R.string.sync_play_reconnecting, delay / 1000));
+        dispatchSession();
+        App.post(() -> {
+            if (!wanted || !reconnecting) return;
+            SyncPlayEndpoint ep = SyncPlayEndpoint.parse(endpoint);
+            if (ep == null) {
+                reconnecting = false;
+                return;
+            }
+            open(ep);
+        }, delay);
+    }
+
+    public boolean isReconnecting() {
+        return reconnecting;
+    }
+
     public void leave() {
-        if (client == null && !connecting) return;
+        boolean pending = connecting || reconnecting;
+        wanted = false;
+        reconnecting = false;
+        if (client == null && !pending) return;
         // Do not leave the room paused for buffering: release everyone first.
         if (localBuffering) resumeRoom();
         close();
@@ -309,6 +379,21 @@ public final class SyncPlayManager {
     }
 
     private void close() {
+        wanted = false;
+        reconnecting = false;
+        detach();
+        room = "";
+        username = "";
+        endpoint = "";
+        localItem = null;
+        chatLog.clear();
+    }
+
+    /**
+     * Drops the current connection but keeps the room we want to be in, so the reconnect can walk
+     * straight back in (adopting the episode the room is showing) without losing the target.
+     */
+    private void detach() {
         session++;
         connecting = false;
         resetTempo();
@@ -318,9 +403,6 @@ public final class SyncPlayManager {
         if (current != null) current.close();
         users = new SyncPlayUser[0];
         rtt = -1;
-        room = "";
-        username = "";
-        endpoint = "";
         joinedAt = 0;
         lastSeekAt = 0;
         seekCount = 0;
@@ -330,7 +412,6 @@ public final class SyncPlayManager {
         roomPosition = 0;
         roomPositionAt = 0;
         roomPaused = true;
-        localItem = null;
         pendingRemote = null;
         pendingRemoteBy = "";
         authority = null;
@@ -340,6 +421,33 @@ public final class SyncPlayManager {
         clearBuffering();
         dispatchUsers();
         dispatchRtt();
+    }
+
+    public List<String> getChatLog() {
+        return new ArrayList<>(chatLog);
+    }
+
+    /** Sends a chat message to the room; it comes back from the server and is rendered once. */
+    public void sendChat(@Nullable String text) {
+        SyncPlayClient current = client;
+        if (current == null || TextUtils.isEmpty(text)) return;
+        long timestamp = SystemClock.elapsedRealtime();
+        if (timestamp - lastChatAt < CHAT_INTERVAL) {
+            toast(ResUtil.getString(R.string.sync_play_chat_slow));
+            return;
+        }
+        lastChatAt = timestamp;
+        current.sendChat(text.trim());
+    }
+
+    private void appendChat(String name, String message) {
+        String line = TextUtils.isEmpty(name) ? message : name + ": " + message;
+        log("chat %s", line);
+        chatLog.add(line);
+        while (chatLog.size() > CHAT_LOG_MAX) chatLog.remove(0);
+        Player target = player;
+        if (target != null) target.sendDanmaku(line);
+        for (Listener listener : listeners) listener.onChatChanged();
     }
 
     private void clearBuffering() {
@@ -1152,6 +1260,9 @@ public final class SyncPlayManager {
                 joinedAt = SystemClock.elapsedRealtime();
                 SyncPlayManager.this.joinedAt = joinedAt;
                 connecting = false;
+                reconnecting = false;
+                reconnectAttempt = 0;
+                wanted = true;
                 log("hello user=%s room=%s version=%s", name, roomName, version);
                 updateStatus(ResUtil.getString(R.string.sync_play_server_info, endpoint));
                 dispatchSession();
@@ -1246,6 +1357,15 @@ public final class SyncPlayManager {
         }
 
         @Override
+        public void onChat(String name, String message) {
+            if (!isCurrent()) return;
+            App.post(() -> {
+                if (!isCurrent()) return;
+                appendChat(name, message);
+            });
+        }
+
+        @Override
         public void onRtt(int value) {
             if (!isCurrent()) return;
             App.post(() -> {
@@ -1266,11 +1386,23 @@ public final class SyncPlayManager {
         App.post(() -> {
             if (!session.isCurrent()) return;
             log("closed: %s", message);
-            close();
-            String text = ResUtil.getString(R.string.sync_play_disconnected, message);
-            updateStatus(text);
-            dispatchSession();
-            toast(text);
+            boolean fatal = session.client != null && session.client.isFatal();
+            detach();
+            if (!wanted) {
+                updateStatus(ResUtil.getString(R.string.sync_play_disconnected, message));
+                dispatchSession();
+                return;
+            }
+            if (fatal) {
+                log("server rejected us: %s", message);
+                close();
+                String text = ResUtil.getString(R.string.sync_play_disconnected, message);
+                updateStatus(text);
+                dispatchSession();
+                toast(text);
+                return;
+            }
+            retry(message);
         });
     }
 }

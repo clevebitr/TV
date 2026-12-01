@@ -303,6 +303,7 @@
     <string name="sync_play_switch_fail">Cannot switch to %1$s: episode or source not found</string>
     <string name="sync_play_source_changed">Switched to source %1$s</string>
     <string name="sync_play_disconnected">Sync play disconnected: %1$s</string>
+    <string name="sync_play_reconnecting">Disconnected; retrying in %1$d s</string>
     <string name="sync_play_only_user">You are the only user in this room</string>
     <string name="sync_play_follow_user">Following the progress of %1$s</string>
     <string name="sync_play_joined">%1$s joined the room</string>
@@ -344,6 +345,13 @@
     <string name="sync_play_buffering_done">%1$s finished buffering</string>
     <string name="sync_play_buffering_timeout">%1$s is still buffering, resuming playback</string>
     <string name="sync_play_buffering_stuck">%1$s stayed buffered too long, resuming playback</string>
+    <string name="sync_play_chat">Room chat (shown as danmaku)</string>
+    <string name="sync_play_chat_hint">Send a danmaku…</string>
+    <string name="sync_play_chat_send">Send</string>
+    <string name="sync_play_chat_slow">Slow down a little</string>
+    <string name="sync_play_chat_wait">Wait for me</string>
+    <string name="sync_play_chat_start">Here we go</string>
+    <string name="sync_play_chat_lol">LOL</string>
     <string name="sync_play_buffering_wait">Waiting for %1$s to finish buffering</string>
     <string name="sync_play_buffering_tag">Buffering</string>
     <string name="sync_play_overlay_wait">Waiting for %1$s to buffer…</string>

@@ -53,6 +53,13 @@ public class SyncPlayClient {
         default void onFileChanged(String username, String name) {
         }
 
+        /**
+         * A chat message of the room. The server echoes our own messages back, so every message is
+         * rendered exactly once.
+         */
+        default void onChat(String username, String message) {
+        }
+
         default void onRtt(int rtt) {
         }
 
@@ -85,6 +92,8 @@ public class SyncPlayClient {
     private volatile OutputStream output;
     private volatile InputStream input;
     private volatile boolean closed;
+    private volatile boolean fatal;
+    private volatile int chatLength = 150;
     private volatile String username = "";
     private volatile String room = "";
 
@@ -125,6 +134,11 @@ public class SyncPlayClient {
 
     public boolean isClosed() {
         return closed;
+    }
+
+    /** The server rejected us (unknown account, wrong password...): retrying would loop. */
+    public boolean isFatal() {
+        return fatal;
     }
 
     public void connect() throws IOException {
@@ -211,7 +225,7 @@ public class SyncPlayClient {
         JSONObject feature = new JSONObject();
         try {
             feature.put("sharedPlaylists", true);
-            feature.put("chat", false);
+            feature.put("chat", true);
             feature.put("featureList", true);
             feature.put("readiness", true);
             feature.put("managedRooms", false);
@@ -250,6 +264,18 @@ public class SyncPlayClient {
     public void requestList() {
         try {
             send(new JSONObject().put("List", JSONObject.NULL));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Chat members through the room. The server truncates and broadcasts it to everyone. */
+    public void sendChat(@NonNull String text) {
+        String value = text == null ? "" : text.replace("\n", " ").replace("\r", " ").trim();
+        if (value.isEmpty()) return;
+        int limit = Math.max(1, chatLength);
+        if (value.length() > limit) value = value.substring(0, limit);
+        try {
+            send(new JSONObject().put("Chat", value));
         } catch (Exception ignored) {
         }
     }
@@ -398,6 +424,7 @@ public class SyncPlayClient {
             else if (json.has("Set")) handleSet(json.getJSONObject("Set"));
             else if (json.has("List")) handleList(json.optJSONObject("List"));
             else if (json.has("State")) handleState(json.getJSONObject("State"));
+            else if (json.has("Chat")) handleChat(json.optJSONObject("Chat"));
             else if (json.has("Error")) handleError(json.optJSONObject("Error"));
         } catch (Exception ignored) {
         }
@@ -409,9 +436,19 @@ public class SyncPlayClient {
         String roomName = roomInfo == null ? room : roomInfo.optString("name", room);
         String version = hello.optString("version");
         String motd = hello.optString("motd");
+        JSONObject features = hello.optJSONObject("features");
+        if (features != null) chatLength = features.optInt("maxChatMessageLength", chatLength);
         username = name;
         room = roomName;
         listener.onHello(name, roomName, version, motd);
+    }
+
+    private void handleChat(@Nullable JSONObject chat) {
+        if (chat == null) return;
+        String name = chat.optString("username", "");
+        String message = chat.optString("message", "");
+        if (message.isEmpty()) return;
+        listener.onChat(name, message);
     }
 
     private void handleSet(JSONObject set) {
@@ -465,6 +502,7 @@ public class SyncPlayClient {
 
     private void handleError(@Nullable JSONObject error) {
         String message = error == null ? "" : error.optString("message", "");
+        fatal = true;
         closed = true;
         writer.shutdown();
         Socket current = socket;

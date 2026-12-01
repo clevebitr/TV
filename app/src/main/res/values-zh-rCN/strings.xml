@@ -292,6 +292,7 @@
     <string name="sync_play_switch_fail">无法切换到 %1$s：未找到该剧集或播放源</string>
     <string name="sync_play_source_changed">已切换到播放源「%1$s」</string>
     <string name="sync_play_disconnected">一起看已断开：%1$s</string>
+    <string name="sync_play_reconnecting">连接断开，%1$d 秒后重连</string>
     <string name="sync_play_only_user">您当前是房间中的唯一用户</string>
     <string name="sync_play_follow_user">当前以 %1$s 的进度为准</string>
     <string name="sync_play_joined">%1$s 加入了房间</string>
@@ -336,4 +337,12 @@
     <string name="sync_play_buffering_tag">缓冲中</string>
     <string name="sync_play_overlay_wait">正在等待 %1$s 缓冲…</string>
     <string name="sync_play_tempo">同步偏差较大，已自动调速为 %1$.2f 倍</string>
+    <string name="sync_play_buffering_stuck">%1$s 缓冲过久，已继续播放</string>
+    <string name="sync_play_chat">房间聊天（以弹幕显示）</string>
+    <string name="sync_play_chat_hint">发弹幕…</string>
+    <string name="sync_play_chat_send">发送</string>
+    <string name="sync_play_chat_slow">发得太快了</string>
+    <string name="sync_play_chat_wait">等我一下</string>
+    <string name="sync_play_chat_start">开始了</string>
+    <string name="sync_play_chat_lol">笑死</string>
 </resources>
