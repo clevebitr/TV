@@ -381,3 +381,58 @@ E/AndroidRuntime: FATAL EXCEPTION: main
   - 发布步骤加了 `target_commitish: ${{ github.sha }}`：之前手动触发时 tag 被建在默认分支，`v5.5.6`~`v5.5.9` 四个 tag 全部指向 `2a3115ee6`；现在保证 tag 指向实际构建的提交。
 - 签名：仓库 Secrets `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`（keystore 备份在维护者本机 `~/.tv-signing/`）
 - 已修：`Player is accessed on the wrong thread`（连接前在主线程快照播放器状态）；自定义服务器/昵称/房间持久化；输入框文字贴边
+
+---
+
+## BUG-11 换集后跟随端跳到新集后半段 — 已修复（`5.5.15-syncplay` 待验证）
+
+**现象**：A 换集后，**只有跟随端 B** 跳到新集的后半段，跳到的位置约等于旧集末尾，新集比旧集短时甚至超过新集时长。偶发，弱源（走解析）时更容易出现。
+
+**根因**
+
+1. `VideoActivity#startPlayback()` 先 `startPlayer()`，`needParse() || useParse` 时走 `player().parse(...)`，**异步**换源；此刻播放器里仍是旧集。紧随其后的 `onLocalMediaChanged(item)` 在 `pushLocalMediaChange()` 里读 `getPosition()` / `getDuration()`，读到的是**旧集的位置**。
+2. `sendState(doSeek=true)` 把这个位置发出去，服务端 `forcePositionUpdate` 直接把它当房间位置广播（`server.py:180`），跟随端按 `State(doSeek)` 在新集里 seek 到同一秒数。
+3. 发布端自己看不到这一点：`applyState` 对 `setBy == 自己` 的 State 直接返回，所以只有对端跳。
+4. 之后房间也纠不回来：`roomPosition / roomPositionAt` 只在 `close()` 清零，换集不重置；`sendState(doSeek=false)` 取 `max(本端位置, estimateRoomPosition())`，两端都把旧时间轴报回去，服务端 `min(watchers)` 也只能得到旧值。
+
+**修复**
+
+- 集数真正变化时（`SyncPlayItem#matches` 为假）重锚房间时间轴：`resetRoomTimeline(0, true)` 并发 `State{position:0, paused:true, doSeek:true}`，与官方客户端 `changeToPlaylistIndex(resetPosition=True)` 一致。
+- 换集进行中置 `switchPending`：忽略远端 State（位置、暂停与 seek 均不处理），不发布本端暂停/seek 事件，也不再上报本端缓冲（新集加载不是弱网）。两端同时换集时，若仍处理对端的「换集暂停」，双方会互相把房间按住，形成死锁；`finishSwitch()` 会用本端真实状态收尾，因此这段时间忽略暂停是安全的。
+- 新集就绪后再发布真实位置：`onMediaItemTransition`（新媒体已进播放器）与播放器 `STATE_READY` 两个入口都会调用 `finishSwitch()`；8 秒仍未就绪（例如切换失败）由 `checkSwitchExpired()` 用当前真实位置解锁房间，不会把房间永久停在 0。
+- `applyState` 也用自己的回显更新房间时间轴估计（`setBy == 自己` 只跳过播放器动作），换集后 `max(本端, 估计)` 不再把旧时间轴写回。
+- 收到他人换集、`switchTo()` 前后同样置 `switchPending` 并重锚估计。
+- 换集时顺带清掉旧集的缓冲标记与心跳，避免「旧集的缓冲中」跟着心跳继续广播。
+
+**验证要点**（`adb logcat -s SyncPlay`）
+
+- 发布端应看到 `episode changed, room timeline reset`，随后是 `episode ready at <ms>`。
+- 跟随端在换集后不应出现 `seek to <旧集末尾秒数>`；`episode ready at` 的值应与发布端接近。
+
+---
+
+## BUG-12 缓冲状态互相暂停（一端缓冲、另一端反复进入等待）— 已修复（`5.5.15-syncplay` 待验证）
+
+**现象**：一人缓冲把房间暂停后，另一人恢复没多久又被判为「自己缓冲」，反过来暂停房间，两端轮流卡在「等待 xxx 缓冲」；切集后尤其容易出现。
+
+**根因**
+
+1. `resumeIfBufferingPaused()` 只判断 `remoteBuffering` 是否为空，不看本端是否仍在缓冲。本端缓冲会话结束时也可能发出「解除暂停」，此时对端仍在缓冲，房间被提前放开后又立刻暂停，形成来回。
+2. 被暂停端的源在暂停期间往往掉连接，恢复播放必然重新拉流；`onLocalBuffering` 只对「自己纠偏 seek 后 6 秒」设了宽限，对这种**预期内的重缓冲**没有宽限，800ms 后就被报成一次新的缓冲事件，触发对端暂停。
+3. 缓冲心跳每 5 秒刷新 20 秒软超时，缓冲端彻底卡死时房间会被无限期暂停。
+4. 缓冲标记挤在 `Set.file` 第 6 段，`encode()` 长度超限时**静默丢弃**该段，对端会把心跳当成「普通文件」，按「缓冲结束但保持暂停」处理。
+
+**修复**
+
+- `resumeIfBufferingPaused()` 增加互锁：本端仍在缓冲时不解除暂停；解除时同时设置 `resumeGraceUntil`。
+- `REMOTE_RESUME_GRACE`（8 秒）：因远端暂停/换集而恢复后的第一次重缓冲不计入缓冲事件。
+- 本端缓冲结束但房间里仍有人缓冲时，不再发「解除暂停」，只上报当前状态。
+- 本端缓冲结束后调用 `resumeIfBufferingPaused()`，覆盖「被别人的缓冲暂停着、自己的缓冲也结束了」这一路径。
+- `BUFFERING_MAX`（45 秒）硬上限：软超时仍由心跳续期，硬超时不续期，到点强制清除该用户的缓冲标记并恢复房间，提示「缓冲过久，已继续播放」。
+- `SyncPlayItem#encode()` 超长时优先牺牲 `vodName`（必要时留空段），缓冲标记不再被丢弃。
+
+**验证要点**
+
+- 一端拔网/限速触发缓冲：另一端只暂停一次，恢复后 8 秒内不再因重缓冲反向暂停。
+- 切集后两端都经历加载缓冲：不应出现「A 缓冲 → B 暂停 → B 缓冲 → A 暂停」的循环。
+- 缓冲端进程被杀：对端最多 45 秒后自动恢复。
