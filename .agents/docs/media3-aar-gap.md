@@ -69,7 +69,7 @@ AAR 清单共 20 个，与 fork 根目录作者自己的 `move.txt` 逐项一致
 
 | 方案 | 可行性 | 工作量 | 风险 |
 | --- | --- | --- | --- |
-| A. 冻结当前 pin，镜像源码 + 备份 AAR | 立即可行 | ≈0 | 低；pin 所在分支已被删除，提交可能被 GC |
+| A. 冻结当前 pin，镜像源码 + 备份 AAR | 已完成 | ≈0 | 低（镜像在 `clevebitr/media`，AAR 在 `media3-deps`） |
 | B. 自建最小 fork：官方 media3 1.11.0 + 回植 `mpvplayer`/`ui_danmaku`/现状 patch | 可行 | 中（约 1~2 周） | 中；需逐项验证 patch 是否仍适用 |
 | C. 补齐到新 TV 的全部私有 API | 不可行 | 数周以上且无源可依 | 高；libass、BD-J、字幕增强等从未公开 |
 | D. 放弃 fork，改官方 Maven + 砍掉依赖私有 API 的功能 | 可行 | 中高 | 功能损失：MPV 引擎、弹幕、章节、BD 菜单、字幕增强 |
@@ -77,7 +77,7 @@ AAR 清单共 20 个，与 fork 根目录作者自己的 `move.txt` 逐项一致
 
 ## 5. 建议
 
-1. **立刻做 A**：把 `FongMi/media@3c2cbe8a` 镜像到自有仓库（例如 `git clone` 后推送一个新仓库，或用 release 里的源码压缩包），并把 `.github/media3-deps.env` 的 `MEDIA3_FORK_REPO` 指向镜像。现在 CI 是「按 commit SHA 拉取」，而该 commit 只挂在已被删除的分支上，一旦被 GC 就再也编不出来。
+1. **已做**：`FongMi/media@3c2cbe8a` 已镜像到 `clevebitr/media`（原始 SHA 保留，`main` 指向该提交，另有一个 `MIRROR.md` 说明来源），`.github/media3-deps.env` 的 `MEDIA3_FORK_REPO` 已指向镜像。保留原 SHA 的原因是 AAR 资产名由它派生，改名会触发一次无意义的重编。
 2. AAR 产物已备份在 `media3-deps` release（`media3-aars-3c2cbe8a…-36dd48ed.zip`，约 45 MB），该 release 不要删除。
 3. 需要新版本某个功能时，先对照第 3 节的符号表：命中私有符号的，只能放弃或自研；只用到上游符号的，理论上可以只用官方 AAR。
 4. 长期若确定不再需要 MPV 与弹幕，再考虑 D，并可顺带把 `app/build.gradle` 的 `fileTree` 换成 Maven 依赖。
