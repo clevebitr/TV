@@ -588,6 +588,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_READY || state == Player.STATE_ENDED) App.removeCallbacks(runnable);
             SyncPlayManager.get().onLocalBuffering(state == Player.STATE_BUFFERING);
+            if (state == Player.STATE_READY) SyncPlayManager.get().onLocalPlayerReady();
         }
 
         @Override

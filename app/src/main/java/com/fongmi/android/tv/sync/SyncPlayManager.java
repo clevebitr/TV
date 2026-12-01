@@ -105,6 +105,12 @@ public final class SyncPlayManager {
     private static final long JOIN_GRACE = 1500;
     private static final long BUFFERING_DELAY = 800;
     private static final long BUFFERING_TIMEOUT = 20000;
+    /** A member that keeps its heartbeat alive may still never recover; release the room anyway. */
+    private static final long BUFFERING_MAX = 45000;
+    /** Refilling right after the room resumes is expected and must not pause the room again. */
+    private static final long RESUME_GRACE = 8000;
+    /** The player keeps reporting the previous media until the new episode has been loaded. */
+    private static final long SWITCH_GRACE = 8000;
 
     private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "SyncPlay");
@@ -162,6 +168,10 @@ public final class SyncPlayManager {
     private volatile String bufferingClearedBy = "";
     private volatile long bufferingClearedAt;
     private volatile boolean emptyLeaveScheduled;
+    private volatile boolean switchPending;
+    private volatile long switchUntil;
+    private volatile long resumeGraceUntil;
+    private final Map<String, Runnable> bufferingHardTimeouts = new ConcurrentHashMap<>();
 
     private SyncPlayManager() {
     }
@@ -324,6 +334,9 @@ public final class SyncPlayManager {
         pendingRemote = null;
         pendingRemoteBy = "";
         authority = null;
+        switchPending = false;
+        switchUntil = 0;
+        resumeGraceUntil = 0;
         clearBuffering();
         dispatchUsers();
         dispatchRtt();
@@ -333,6 +346,8 @@ public final class SyncPlayManager {
         stopBufferingHeartbeat();
         for (Runnable runnable : bufferingTimeouts.values()) App.removeCallbacks(runnable);
         bufferingTimeouts.clear();
+        for (Runnable runnable : bufferingHardTimeouts.values()) App.removeCallbacks(runnable);
+        bufferingHardTimeouts.clear();
         boolean changed = !remoteBuffering.isEmpty() || localBuffering;
         remoteBuffering.clear();
         localBuffering = false;
@@ -373,6 +388,8 @@ public final class SyncPlayManager {
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
+        // The player still reports the previous media while the new episode loads.
+        if (switchPending) return;
         // While somebody in the room is buffering the room stays paused, even if this user tries
         // to press play: otherwise the buffering user immediately falls behind.
         if (playWhenReady && localBuffering) {
@@ -394,6 +411,7 @@ public final class SyncPlayManager {
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
+        if (switchPending) return;
         long timestamp = SystemClock.elapsedRealtime();
         if (timestamp < remoteUntil) return;
         // The discontinuity of our own catch-up seek (media3 reports it again after the seek
@@ -438,6 +456,16 @@ public final class SyncPlayManager {
         Player target = player;
         if (target != null && target.hasMedia()) sendState(false, false);
         else current.sendState(false, false);
+    }
+
+    /**
+     * Re-anchors the room timeline we extrapolate for our own replies. It has to be rebuilt
+     * whenever the file changes: the old anchor belongs to the episode we just left.
+     */
+    private void resetRoomTimeline(double position, boolean paused) {
+        roomPosition = Math.max(0, position);
+        roomPositionAt = SystemClock.elapsedRealtime();
+        roomPaused = paused;
     }
 
     /** Position of the room, extrapolated from the last state the server sent us. */
@@ -519,15 +547,22 @@ public final class SyncPlayManager {
             scheduleLeaveWhenEmpty();
             return;
         }
+        long now = SystemClock.elapsedRealtime();
         if (buffering) {
             if (localBuffering || !target.isPlayWhenReady()) return;
-            if (joinedAt == 0 || SystemClock.elapsedRealtime() - joinedAt < JOIN_GRACE) return;
+            if (joinedAt == 0 || now - joinedAt < JOIN_GRACE) return;
+            // Loading the new episode is not a slow stream, and the refill right after the room
+            // resumed is expected: pausing the room for either one only makes both ends pause each
+            // other over and over.
+            if (switchPending || now < resumeGraceUntil) return;
             long token = ++bufferingToken;
             App.post(() -> confirmBuffering(token), BUFFERING_DELAY);
             return;
         }
         if (!localBuffering) return;
-        boolean resume = localBufferingWasPlaying && target.isPlayWhenReady();
+        // Somebody else may still buffer: the room stays paused for them.
+        boolean others = !remoteBuffering.isEmpty();
+        boolean resume = localBufferingWasPlaying && target.isPlayWhenReady() && !others;
         localBuffering = false;
         localBufferingWasPlaying = false;
         stopBufferingHeartbeat();
@@ -535,17 +570,26 @@ public final class SyncPlayManager {
         if (resume) {
             log("buffering done, resume room");
             publishBuffering(true, true);
-            localUntil = SystemClock.elapsedRealtime() + REMOTE_WINDOW;
+            localUntil = now + REMOTE_WINDOW;
             localPlaying = true;
             sendState(true, true, target.getPosition(), false);
+        } else if (others) {
+            // Do not unpause the room for the member that is still buffering.
+            log("buffering done, another member still buffers");
+            publishBuffering(false);
+            localUntil = now + REMOTE_WINDOW;
+            localPlaying = false;
+            sendState(false, true, target.getPosition(), true);
         } else {
             // The user paused during the buffering; make sure the room stays paused.
             log("buffering done while paused");
             publishBuffering(false);
-            localUntil = SystemClock.elapsedRealtime() + REMOTE_WINDOW;
+            localUntil = now + REMOTE_WINDOW;
             localPlaying = false;
             sendState(false, true, target.getPosition(), true);
         }
+        // We may have been paused for somebody else's buffering, which just ended.
+        resumeIfBufferingPaused();
     }
 
     private void scheduleLeaveWhenEmpty() {
@@ -644,9 +688,7 @@ public final class SyncPlayManager {
     }
 
     public void onLocalMediaChanged() {
-        SyncPlayItem item = getLocalItem();
-        if (item.hasEpisode()) localItem = item;
-        pushLocalMediaChange();
+        publishLocalMedia(null);
     }
 
     /**
@@ -655,19 +697,93 @@ public final class SyncPlayManager {
      * generic media title.
      */
     public void onLocalMediaChanged(@Nullable SyncPlayItem item) {
-        if (item != null && item.hasEpisode()) localItem = item;
-        pushLocalMediaChange();
+        publishLocalMedia(item);
     }
 
-    private void pushLocalMediaChange() {
+    private void publishLocalMedia(@Nullable SyncPlayItem item) {
+        SyncPlayItem previous = localItem;
+        SyncPlayItem current = item != null && item.hasEpisode() ? item : getLocalItem();
+        boolean changed = previous != null && previous.hasEpisode() && !current.matches(previous);
+        if (current.hasEpisode()) localItem = current;
+        // The media transition fires once the new episode is really in the player, so the position
+        // it reports belongs to the new episode and the switch can be published.
+        if (!changed && switchPending) {
+            finishSwitch();
+            return;
+        }
+        pushLocalMediaChange(changed);
+    }
+
+    /**
+     * A real episode change restarts the room timeline. The player still reports the position and
+     * duration of the previous media until the parser has loaded the new one, so publishing them
+     * moves every peer to the same offset inside the new episode (the reported "jump to the second
+     * half" of a freshly started episode). The official client sends position 0 for the same reason
+     * and publishes the real position once the new file is ready.
+     */
+    private void pushLocalMediaChange(boolean changed) {
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
+        long timestamp = SystemClock.elapsedRealtime();
         syncFile();
         resetTempo();
+        if (changed) {
+            switchPending = true;
+            switchUntil = timestamp + SWITCH_GRACE;
+            resetRoomTimeline(0, true);
+            localUntil = timestamp + REMOTE_WINDOW;
+            localPlaying = false;
+            // The buffering flag belonged to the episode we left; its heartbeat must not continue.
+            if (localBuffering) {
+                localBuffering = false;
+                localBufferingWasPlaying = false;
+                stopBufferingHeartbeat();
+                dispatchBuffering();
+            }
+            log("episode changed, room timeline reset");
+            sendState(true, true, 0, true);
+            return;
+        }
         sendState(true, true);
         localPlaying = target.isPlayWhenReady();
-        localUntil = SystemClock.elapsedRealtime() + REMOTE_WINDOW;
+        localUntil = timestamp + REMOTE_WINDOW;
+    }
+
+    /** The player finished loading the new episode, so our position is meaningful again. */
+    public void onLocalPlayerReady() {
+        if (switchPending) finishSwitch();
+    }
+
+    private void finishSwitch() {
+        switchPending = false;
+        SyncPlayClient current = client;
+        Player target = player;
+        if (current == null || target == null || !target.hasMedia()) return;
+        long timestamp = SystemClock.elapsedRealtime();
+        long position = target.getPosition();
+        boolean paused = !target.isPlayWhenReady();
+        log("episode ready at %dms", position);
+        resetRoomTimeline(position / 1000.0, paused);
+        localUntil = timestamp + REMOTE_WINDOW;
+        localPlaying = !paused;
+        sendState(true, true, position, paused);
+    }
+
+    /** The announced episode change never completed, so the room must not stay at position 0. */
+    private void checkSwitchExpired(long now) {
+        if (!switchPending || now <= switchUntil) return;
+        switchPending = false;
+        SyncPlayClient current = client;
+        Player target = player;
+        if (current == null || target == null || !target.hasMedia()) return;
+        long position = target.getPosition();
+        boolean paused = !target.isPlayWhenReady();
+        log("episode switch expired, publishing %dms", position);
+        resetRoomTimeline(position / 1000.0, paused);
+        localUntil = now + REMOTE_WINDOW;
+        localPlaying = !paused;
+        sendState(true, true, position, paused);
     }
 
     private void syncFile() {
@@ -704,16 +820,23 @@ public final class SyncPlayManager {
     private void applyState(SyncPlayClient.SyncPlayState state, @Nullable SyncPlayClient source, long joinedAt) {
         if (source == null || source != client) return;
         long now = SystemClock.elapsedRealtime();
+        checkSwitchExpired(now);
         Player target = player;
         if (target == null || !target.hasMedia()) return;
         String setBy = state.setBy();
         boolean own = !setBy.isEmpty() && setBy.equals(username);
-        // The server echoes our own states back; applying them only makes the local player fight itself.
-        if (own) return;
+        // While the new episode loads every state still describes the episode we left, including the
+        // pause the peer sent for its own switch. Reacting to them deadlocks both ends (each holds
+        // the room paused for the other); finishSwitch publishes the real state instead.
+        if (switchPending) return;
         // The room timeline follows the slowest member, so it is the reference for our own reports.
+        // Our own echo is included: the server rewrites the anchor on every doSeek state, and
+        // ignoring it leaves the estimate stuck on the timeline we already left.
         roomPosition = Math.max(0, state.position());
         roomPositionAt = now;
         roomPaused = state.paused();
+        // The server echoes our own states back; applying them only makes the local player fight itself.
+        if (own) return;
         boolean buffering = !setBy.isEmpty() && remoteBuffering.contains(setBy);
         boolean resume = !buffering && !setBy.isEmpty() && setBy.equals(bufferingClearedBy) && now - bufferingClearedAt < 3000;
         // Buffering transitions must not be dropped by the local/remote anti-flap windows.
@@ -733,6 +856,7 @@ public final class SyncPlayManager {
         } else if (!state.paused() && !target.isPlayWhenReady()) {
             remotePaused = false;
             remoteUntil = now + REMOTE_WINDOW;
+            resumeGraceUntil = now + RESUME_GRACE;
             target.play();
             localPlaying = true;
             if (bufferingPaused && remoteBuffering.isEmpty()) {
@@ -777,7 +901,7 @@ public final class SyncPlayManager {
     private void addRemoteBuffering(String name) {
         if (name == null || name.isEmpty()) return;
         if (!remoteBuffering.add(name)) {
-            // Repeated buffering states are heartbeats; keep the timeout alive.
+            // Repeated buffering states are heartbeats; keep the soft timeout alive.
             scheduleBufferingTimeout(name);
             return;
         }
@@ -788,6 +912,7 @@ public final class SyncPlayManager {
         dispatchBuffering();
         toast(ResUtil.getString(R.string.sync_play_buffering, name));
         scheduleBufferingTimeout(name);
+        scheduleBufferingHardTimeout(name);
     }
 
     /** Pauses the local player because another member buffers, without reporting a user pause. */
@@ -797,6 +922,7 @@ public final class SyncPlayManager {
         long timestamp = SystemClock.elapsedRealtime();
         resetTempo();
         bufferingPaused = true;
+        resumeGraceUntil = timestamp + RESUME_GRACE;
         remotePaused = true;
         remoteUntil = timestamp + REMOTE_WINDOW;
         localPlaying = false;
@@ -808,6 +934,8 @@ public final class SyncPlayManager {
         Runnable timeout = () -> {
             if (!remoteBuffering.remove(name)) return;
             bufferingTimeouts.remove(name);
+            Runnable hard = bufferingHardTimeouts.remove(name);
+            if (hard != null) App.removeCallbacks(hard);
             log("remote buffering timeout: %s", name);
             dispatchBuffering();
             toast(ResUtil.getString(R.string.sync_play_buffering_timeout, name));
@@ -818,11 +946,30 @@ public final class SyncPlayManager {
         App.post(timeout, BUFFERING_TIMEOUT);
     }
 
+    /**
+     * The heartbeat keeps the soft timeout alive, so a member that never recovers would hold the
+     * room paused forever. The hard limit releases the room regardless of the heartbeats.
+     */
+    private void scheduleBufferingHardTimeout(String name) {
+        Runnable timeout = () -> {
+            if (!remoteBuffering.contains(name)) return;
+            log("remote buffering stuck: %s", name);
+            clearRemoteBuffering(name);
+            toast(ResUtil.getString(R.string.sync_play_buffering_stuck, name));
+            resumeIfBufferingPaused();
+        };
+        Runnable old = bufferingHardTimeouts.put(name, timeout);
+        if (old != null) App.removeCallbacks(old);
+        App.post(timeout, BUFFERING_MAX);
+    }
+
     /** @return true when this state ends a buffering period. */
     private boolean clearRemoteBuffering(String name) {
         if (name == null || name.isEmpty()) return false;
         Runnable timeout = bufferingTimeouts.remove(name);
         if (timeout != null) App.removeCallbacks(timeout);
+        Runnable hard = bufferingHardTimeouts.remove(name);
+        if (hard != null) App.removeCallbacks(hard);
         if (!remoteBuffering.remove(name)) return false;
         bufferingClearedBy = name;
         bufferingClearedAt = SystemClock.elapsedRealtime();
@@ -837,12 +984,15 @@ public final class SyncPlayManager {
 
     private void resumeIfBufferingPaused() {
         if (!remoteBuffering.isEmpty() || !bufferingPaused) return;
+        // Our own stream has to be ready too, otherwise the room would resume only to pause again.
+        if (localBuffering) return;
         bufferingPaused = false;
         resetTempo();
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
         if (target.isPlayWhenReady()) return;
+        resumeGraceUntil = SystemClock.elapsedRealtime() + RESUME_GRACE;
         sendState(false, true, target.getPosition(), false);
         localUntil = SystemClock.elapsedRealtime() + REMOTE_WINDOW;
         localPlaying = true;
@@ -899,14 +1049,20 @@ public final class SyncPlayManager {
         applyingRemote = true;
         try {
             log("apply remote %s (local %s)", item.encode(), local.encode());
+            // Hold the room timeline still while the new episode loads: the states arriving in the
+            // meantime still describe the episode we are leaving.
+            switchPending = true;
+            switchUntil = SystemClock.elapsedRealtime() + SWITCH_GRACE;
+            resetRoomTimeline(0, true);
             if (handler.switchTo(item)) {
                 String by = pendingRemoteBy;
                 pendingRemote = null;
                 pendingRemoteBy = "";
                 authority = null;
                 if (!TextUtils.isEmpty(by)) toast(ResUtil.getString(R.string.sync_play_file, by, item.getEpisode()));
-            } else if (notifyFailure) {
-                toast(ResUtil.getString(R.string.sync_play_switch_fail, item.getEpisode()));
+            } else {
+                switchPending = false;
+                if (notifyFailure) toast(ResUtil.getString(R.string.sync_play_switch_fail, item.getEpisode()));
             }
         } finally {
             applyingRemote = false;

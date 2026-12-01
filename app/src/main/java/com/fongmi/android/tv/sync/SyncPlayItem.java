@@ -148,13 +148,16 @@ public final class SyncPlayItem {
 
     public String encode() {
         if (!hasSource()) return episode;
-        String source = episode + SEPARATOR + site + SEPARATOR + vodId + SEPARATOR + index;
-        String full = source + SEPARATOR + vodName;
-        // A buffering flag is only useful together with the source payload; otherwise older
-        // receivers would misread it as the drama name.
-        if (buffering != BUFFERING_NONE && full.length() + 2 <= MAX_LENGTH) return full + SEPARATOR + buffering;
+        String head = episode + SEPARATOR + site + SEPARATOR + vodId + SEPARATOR + index;
+        // Dropping the buffering flag would make peers read a heartbeat as a finished buffering
+        // session, so the drama name is the segment that gets sacrificed when the payload is long.
+        if (buffering != BUFFERING_NONE) {
+            if (head.length() + vodName.length() + 3 <= MAX_LENGTH) return head + SEPARATOR + vodName + SEPARATOR + buffering;
+            if (head.length() + 3 <= MAX_LENGTH) return head + SEPARATOR + SEPARATOR + buffering;
+        }
+        String full = head + SEPARATOR + vodName;
         if (full.length() <= MAX_LENGTH) return full;
-        return source.length() <= MAX_LENGTH ? source : episode;
+        return head.length() <= MAX_LENGTH ? head : episode;
     }
 
     @Override
