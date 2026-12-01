@@ -1,0 +1,82 @@
+name: Media3 player AARs
+description: >-
+  Restores the prebuilt media3 player AARs of the pinned fork and stores them once, so a release
+  only rebuilds them when the pin or the module list changes.
+
+outputs:
+  asset:
+    description: Asset name that holds the AARs of the current pin
+    value: ${{ steps.resolve.outputs.asset }}
+  restored:
+    description: "true when the AARs were downloaded instead of built from source"
+    value: ${{ steps.download.outcome == 'success' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve pin
+      id: resolve
+      shell: bash
+      run: |
+        set -euo pipefail
+        set -a
+        . .github/media3-deps.env
+        set +a
+        hash=$(printf '%s' "${MEDIA3_MODULES}" | sha1sum | cut -c1-8)
+        asset="media3-aars-${MEDIA3_FORK_COMMIT}-${hash}.zip"
+        echo "MEDIA3_FORK_REPO=${MEDIA3_FORK_REPO}" >> "$GITHUB_ENV"
+        echo "MEDIA3_FORK_COMMIT=${MEDIA3_FORK_COMMIT}" >> "$GITHUB_ENV"
+        echo "MEDIA3_MODULES=${MEDIA3_MODULES}" >> "$GITHUB_ENV"
+        echo "MEDIA3_AARS_TAG=${MEDIA3_AARS_TAG}" >> "$GITHUB_ENV"
+        echo "MEDIA3_AARS_ASSET=${asset}" >> "$GITHUB_ENV"
+        echo "asset=${asset}" >> "$GITHUB_OUTPUT"
+        echo "media3 AAR asset: ${asset}"
+
+    - name: Download prebuilt AARs
+      id: download
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        mkdir -p media3-aars
+        gh release download "${MEDIA3_AARS_TAG}" --pattern "${MEDIA3_AARS_ASSET}" --dir . --clobber
+        unzip -q -o "${MEDIA3_AARS_ASSET}" -d media3-aars
+        rm -f "${MEDIA3_AARS_ASSET}"
+        test -n "$(ls media3-aars/*.aar 2>/dev/null)"
+        echo "restored $(ls media3-aars/*.aar | wc -l) AARs from release ${MEDIA3_AARS_TAG}"
+
+    - name: Build AARs
+      if: steps.download.outcome == 'failure'
+      shell: bash
+      run: |
+        set -euo pipefail
+        git init -q media3-src
+        cd media3-src
+        git remote add origin "${MEDIA3_FORK_REPO}"
+        git fetch --depth 1 origin "${MEDIA3_FORK_COMMIT}"
+        git checkout -q FETCH_HEAD
+        git log -1 --format='media3 fork: %H %s'
+        chmod +x gradlew
+        tasks=""
+        for module in ${MEDIA3_MODULES}; do tasks="${tasks} :${module}:assembleRelease"; done
+        ./gradlew --no-daemon --stacktrace ${tasks}
+        cd ..
+        mkdir -p media3-aars
+        find media3-src/libraries \( -path "*/buildout/outputs/aar/*.aar" -o -path "*/build/outputs/aar/*.aar" \) -exec cp -v {} media3-aars/ \;
+        ls -l media3-aars
+
+    - name: Store AARs
+      if: steps.download.outcome == 'failure'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        (cd media3-aars && zip -q -r "../${MEDIA3_AARS_ASSET}" .)
+        gh release view "${MEDIA3_AARS_TAG}" >/dev/null 2>&1 || gh release create "${MEDIA3_AARS_TAG}" \
+          --title "media3 player AARs" \
+          --notes "Prebuilt androidx.media3 AARs used by the release workflow. Keep this release and its assets: they are the build cache for the pinned fork commit."
+        gh release upload "${MEDIA3_AARS_TAG}" "${MEDIA3_AARS_ASSET}" --clobber
+        echo "stored ${MEDIA3_AARS_ASSET} in release ${MEDIA3_AARS_TAG}"

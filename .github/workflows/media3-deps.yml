@@ -1,0 +1,38 @@
+name: Media3 build deps
+
+# Builds the media3 player AARs of the pinned fork once and stores them as an asset of the
+# "media3-deps" release. The release workflow only downloads that asset, so a new release spends
+# seconds on the player instead of ten minutes. Run this after changing .github/media3-deps.env.
+on:
+  workflow_dispatch:
+  # Changing the pin rebuilds and stores the AARs automatically.
+  push:
+    paths:
+      - .github/media3-deps.env
+
+permissions:
+  contents: write
+
+concurrency:
+  group: media3-deps
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Restore or build media3 AARs
+        id: media3
+        uses: ./.github/actions/media3-aars
+
+      - name: Report
+        run: echo "restored=${{ steps.media3.outputs.restored }} asset=${{ steps.media3.outputs.asset }}"
