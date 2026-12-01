@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p Debug/apk
-          find app/build/outputs/apk/mobile -path "*debug*" -name "*.apk" -exec cp -v {} Debug/apk/ \;
+          find app/build/outputs/apk -name "*.apk" -exec cp -v {} Debug/apk/ \;
           ls -l Debug/apk
 
       - name: Upload artifacts
