@@ -1,10 +1,13 @@
 name: Build debug APK
 
-# 手动触发，产出手机版（mobile）两种 ABI 的 debug 包，用 workflow 产物下载。
+# 手动触发，或推送 debug-* 标签触发，产出手机版（mobile）两种 ABI 的 debug 包。
 # 与发布流程共用 media3 AAR 与 SDK 安装步骤，只是不签名发布、不建 Release。
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "debug-*"
 
 permissions:
   contents: read
