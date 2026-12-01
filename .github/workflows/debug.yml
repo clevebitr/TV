@@ -1,0 +1,99 @@
+name: Build debug APK
+
+# 手动触发，产出手机版（mobile）两种 ABI 的 debug 包，用 workflow 产物下载。
+# 与发布流程共用 media3 AAR 与 SDK 安装步骤，只是不签名发布、不建 Release。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install SDK components
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          if [ -z "${SDK_ROOT}" ] || [ ! -d "${SDK_ROOT}" ]; then
+            echo "::error::No Android SDK found on the runner."
+            exit 1
+          fi
+          SDKMGR=$(ls "${SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)
+          if [ -z "${SDKMGR}" ]; then
+            echo "::error::sdkmanager not found in ${SDK_ROOT}/cmdline-tools"
+            exit 1
+          fi
+          compile_sdk=$(grep -oP '^compileSdk\s*=\s*"\K[^"]+' gradle/libs.versions.toml)
+          build_tools=$(grep -oP '^buildTools\s*=\s*"\K[^"]+' gradle/libs.versions.toml 2>/dev/null || true)
+          if [ -z "${build_tools}" ]; then build_tools="${compile_sdk}.0.0"; fi
+          yes | "${SDKMGR}" --licenses > /dev/null || true
+          "${SDKMGR}" --install "platform-tools" "build-tools;${build_tools}" "platforms;android-${compile_sdk}" \
+            || "${SDKMGR}" --install "platform-tools" "build-tools;${build_tools}" "platforms;android-${compile_sdk}.0"
+          # 新版 SDK 渠道以 android-37.0 形式发布平台包，这里软链接成 AGP 期望的目录名。
+          if [ ! -d "${SDK_ROOT}/platforms/android-${compile_sdk}" ] && [ -d "${SDK_ROOT}/platforms/android-${compile_sdk}.0" ]; then
+            ln -sfn "${SDK_ROOT}/platforms/android-${compile_sdk}.0" "${SDK_ROOT}/platforms/android-${compile_sdk}"
+          fi
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+
+      - name: Restore media3 AARs
+        id: media3
+        uses: ./.github/actions/media3-aars
+
+      - name: Install media3 AARs
+        run: |
+          set -euo pipefail
+          test -d media3-aars
+          mkdir -p app/libs
+          cp -v media3-aars/*.aar app/libs/
+
+      - name: Prepare signing config
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/keys"
+          keytool -genkeypair -keystore "${HOME}/keys/release.jks" -alias release \
+            -storepass release123 -keypass release123 -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=TV, OU=TV, O=TV, L=TV, S=TV, C=TW" > /dev/null 2>&1
+          {
+            echo "sdk.dir=${ANDROID_SDK_ROOT}"
+            echo "storeFile=${HOME}/keys/release.jks"
+            echo "storePassword=release123"
+            echo "keyAlias=release"
+            echo "keyPassword=release123"
+          } > local.properties
+
+      - name: Build debug APKs
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleMobileDebug
+
+      - name: Collect APKs
+        run: |
+          set -euo pipefail
+          mkdir -p Debug/apk
+          find app/build/outputs/apk -path "*debug*" -name "*.apk" -exec cp -v {} Debug/apk/ \;
+          ls -l Debug/apk
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-apk-${{ github.run_number }}
+          path: Debug/apk/*.apk
+          if-no-files-found: error
