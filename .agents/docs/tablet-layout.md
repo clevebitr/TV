@@ -34,7 +34,8 @@
 
 `VideoActivity.resizeTablet` 在根布局尺寸变化时按 70/30 分配宽度，并复用 `mFrameParams`。
 `updateTabletHeight` 用播放器宽高比换算高度，再以可用高度的 85% 封顶，剩余高度给信息区；
-视频尺寸变化时由 `changeHeight` 重新计算。状态栏高度取自 `statusBar` 视图，全屏隐藏系统栏时比例仍然正确。
+视频尺寸变化时由 `changeHeight` 重新计算。视频尺寸未知时按 16:9 作为默认比例。
+竖屏播放器的默认高度同样取 16:9，并限制在 150dp 与半屏之间。状态栏高度取自 `statusBar` 视图，全屏隐藏系统栏时比例仍然正确。
 
 ### 全屏与画中画
 
