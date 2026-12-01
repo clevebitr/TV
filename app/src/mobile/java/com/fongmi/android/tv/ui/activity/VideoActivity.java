@@ -352,7 +352,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         int left = Math.round(width * 0.7f);
         if (left <= 0 || height <= 0) return;
         int maxHeight = Math.round(height * 0.85f);
-        int videoHeight = maxHeight;
+        int videoHeight = Math.min(maxHeight, Math.round(left * 9f / 16f));
         if (service() != null) {
             int videoWidth = player().getVideoWidth();
             int ratioHeight = player().getVideoHeight();
@@ -429,6 +429,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mKeyDown = CustomKeyDown.create(this, mBinding.player);
         mFrameParams = mBinding.video.getLayoutParams();
         orientation = getResources().getConfiguration().orientation;
+        initPortHeight();
         mBinding.getRoot().addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> resizeTablet());
         mBinding.progressLayout.showProgress();
         mBinding.swipeLayout.setEnabled(false);
@@ -1561,19 +1562,31 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
             return;
         }
         if (isLand() || isFullscreen() || isInPictureInPictureMode()) return;
-        int videoWidth = player().getVideoWidth();
-        int videoHeight = player().getVideoHeight();
-        if (videoWidth == 0 || videoHeight == 0) return;
-        int viewWidth = ResUtil.getScreenWidth();
-        int minHeight = ResUtil.dp2px(150);
-        int maxHeight = ResUtil.getScreenHeight() / 2;
-        int calculated = (int) (viewWidth * ((float) videoHeight / videoWidth));
-        int finalHeight = Math.clamp(calculated, minHeight, Math.max(minHeight, maxHeight));
+        int finalHeight = getPortHeight(player().getVideoWidth(), player().getVideoHeight());
         if (finalHeight == mBinding.video.getHeight()) return;
         if (mAnimator.isRunning()) mAnimator.cancel();
         mAnimator.setIntValues(mBinding.video.getHeight(), finalHeight);
         mAnimator.setDuration(300);
         mAnimator.start();
+    }
+
+    /**
+     * 竖屏播放器的默认比例：视频尺寸未知时按 16:9 计算，并限制在 150dp 与半屏之间。
+     */
+    private int getPortHeight(int videoWidth, int videoHeight) {
+        int width = ResUtil.getScreenWidth();
+        int minHeight = ResUtil.dp2px(150);
+        int maxHeight = Math.max(minHeight, ResUtil.getScreenHeight() / 2);
+        int calculated = videoWidth > 0 && videoHeight > 0 ? Math.round(width * (float) videoHeight / videoWidth) : Math.round(width * 9f / 16f);
+        return Math.clamp(calculated, minHeight, maxHeight);
+    }
+
+    private void initPortHeight() {
+        if (!isPort()) return;
+        int height = getPortHeight(0, 0);
+        if (height == mFrameParams.height) return;
+        mFrameParams.height = height;
+        mBinding.video.setLayoutParams(mFrameParams);
     }
 
     private void setTrackVisible() {
