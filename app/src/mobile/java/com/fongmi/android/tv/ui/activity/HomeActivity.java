@@ -45,6 +45,7 @@ import com.fongmi.android.tv.ui.fragment.VodFragment;
 import com.fongmi.android.tv.utils.FileChooser;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.PermissionUtil;
+import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.net.OkHttp;
 import com.google.android.material.navigation.NavigationBarView;
@@ -78,16 +79,49 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     @Override
     protected void initView(Bundle savedInstanceState) {
         orientation = getResources().getConfiguration().orientation;
-        mBinding.navigation.setOnItemSelectedListener(this);
+        for (NavigationBarView nav : navViews()) nav.setOnItemSelectedListener(this);
         PermissionUtil.requestNotify(this);
         initFragment(savedInstanceState);
+        setPadNavigation();
         Updater.create().start(this);
         initConfig();
     }
 
     @Override
     protected void initEvent() {
-        mBinding.navigation.findViewById(R.id.live).setOnLongClickListener(this::addShortcut);
+        for (NavigationBarView nav : navViews()) {
+            View live = nav.findViewById(R.id.live);
+            if (live != null) live.setOnLongClickListener(this::addShortcut);
+        }
+    }
+
+    private NavigationBarView[] navViews() {
+        return new NavigationBarView[]{mBinding.navigation, mBinding.rail};
+    }
+
+    private NavigationBarView nav() {
+        return isPadLand() ? mBinding.rail : mBinding.navigation;
+    }
+
+    private boolean isPadLand() {
+        return ResUtil.isPad(this) && ResUtil.isLand(this);
+    }
+
+    private void setPadNavigation() {
+        boolean pad = isPadLand();
+        mBinding.rail.setVisibility(pad ? View.VISIBLE : View.GONE);
+        mBinding.navigation.setVisibility(pad ? View.GONE : View.VISIBLE);
+        syncNavigation(pad ? mBinding.navigation : mBinding.rail, pad ? mBinding.rail : mBinding.navigation);
+    }
+
+    private void syncNavigation(NavigationBarView from, NavigationBarView to) {
+        int id = from.getSelectedItemId();
+        if (id == View.NO_ID) return;
+        MenuItem item = to.getMenu().findItem(id);
+        if (item == null || !item.isVisible()) return;
+        to.setOnItemSelectedListener(null);
+        to.setSelectedItemId(id);
+        to.setOnItemSelectedListener(this);
     }
 
     private void checkAction(Intent intent) {
@@ -154,9 +188,12 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private void setNavigation() {
-        mBinding.navigation.getMenu().findItem(R.id.vod).setVisible(true);
-        mBinding.navigation.getMenu().findItem(R.id.setting).setVisible(true);
-        mBinding.navigation.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
+        for (NavigationBarView nav : navViews()) {
+            nav.getMenu().findItem(R.id.vod).setVisible(true);
+            nav.getMenu().findItem(R.id.setting).setVisible(true);
+            nav.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
+        }
+        setPadNavigation();
     }
 
     private boolean openLive() {
@@ -172,7 +209,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     public void change(int position) {
-        if (position < 2) mBinding.navigation.setSelectedItemId(position == 0 ? R.id.vod : R.id.setting);
+        if (position < 2) nav().setSelectedItemId(position == 0 ? R.id.vod : R.id.setting);
         else mManager.change(position);
     }
 
@@ -221,11 +258,12 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             orientation = newConfig.orientation;
             RefreshEvent.home();
         }
+        setPadNavigation();
     }
 
     @Override
     protected void onBackInvoked() {
-        if (!mBinding.navigation.getMenu().findItem(R.id.vod).isVisible()) {
+        if (!nav().getMenu().findItem(R.id.vod).isVisible()) {
             setNavigation();
         } else if (mManager.isVisible(4) || mManager.isVisible(5)) {
             change(2);
