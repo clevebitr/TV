@@ -29,8 +29,8 @@ concurrency:
 
 env:
   # Pinned media3 fork commit that provides the player AARs (lib-mpvplayer, lib-decoder-ffmpeg, ...).
+  # The commit is fetched by SHA: the fork renames branches, and a pinned branch name broke the build.
   MEDIA3_FORK_REPO: https://github.com/FongMi/media.git
-  MEDIA3_FORK_BRANCH: release-1.11.0-fongmi
   MEDIA3_FORK_COMMIT: 3c2cbe8ac742c2fe15eff52f03eeb3b1b648848d
   MEDIA3_MODULES: >-
     lib-common lib-container lib-database lib-datasource lib-datasource-okhttp
@@ -118,12 +118,11 @@ jobs:
         if: steps.media3-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "${MEDIA3_FORK_BRANCH}" "${MEDIA3_FORK_REPO}" media3-src
+          git init -q media3-src
           cd media3-src
-          if [ "$(git rev-parse HEAD)" != "${MEDIA3_FORK_COMMIT}" ]; then
-            git fetch --depth 1 origin "${MEDIA3_FORK_COMMIT}"
-            git checkout -q FETCH_HEAD
-          fi
+          git remote add origin "${MEDIA3_FORK_REPO}"
+          git fetch --depth 1 origin "${MEDIA3_FORK_COMMIT}"
+          git checkout -q FETCH_HEAD
           git log -1 --format='media3 fork: %H %s'
           chmod +x gradlew
           tasks=""
