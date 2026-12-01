@@ -436,3 +436,44 @@ E/AndroidRuntime: FATAL EXCEPTION: main
 - 一端拔网/限速触发缓冲：另一端只暂停一次，恢复后 8 秒内不再因重缓冲反向暂停。
 - 切集后两端都经历加载缓冲：不应出现「A 缓冲 → B 暂停 → B 缓冲 → A 暂停」的循环。
 - 缓冲端进程被杀：对端最多 45 秒后自动恢复。
+
+---
+
+## 新增：断线自动重连 — 已实现（待验证）
+
+**背景**：`SyncPlayClient.onClosed` 之前直接 `close()`，弱网抖一下或切后台回来就掉出房间，只能重进面板手动加入。
+
+**实现**
+
+- `connect()` 拆成 `connect()`（记录目标）+ `open()`（建连）；`detach()` 只断开连接、保留 `endpoint/room/username/tls`，`close()` 才清空目标。
+- 掉线后按 2/4/8/16/16/16 秒退避重连，最多 6 次；面板停留在房间页并显示「连接断开，N 秒后重连」。
+- 重连期间 `isReconnecting()` 为真，`leave()` 会取消待重连并回到大厅。
+- 服务端 `Error`（密码错、房间名非法等）标记 `isFatal()`，不重试，直接断开并提示，避免死循环。
+- 重连成功后与「新用户入房」同一路径：不发布自己的文件，走 `init`/`adoptAuthority` 跟随房间当前集数与位置；`JOIN_GRACE` 生效，避免刚回来就被旧状态拽走。
+- 服务端 `PROTOCOL_TIMEOUT = 12.5` 秒才判定离线，退避窗口内的重连通常能拿回原来的身份与位置。
+
+**注意**：若旧连接尚未被服务端判定离线，`findFreeUsername` 可能给昵称加后缀，此时以 `Hello` 返回的名字为准（`username` 已刷新），旧身份会在 12.5 秒后自然消失。
+
+---
+
+## 新增：房间聊天弹幕 — 已实现（待验证）
+
+**协议**（`syncplay/protocols.py`、`syncplay/server.py`）
+
+- 发送：顶层 `{"Chat":"文本"}`；未知顶层命令会被服务端 `dropWithError`，因此不能自造命令名。
+- 接收：`{"Chat":{"username":"...","message":"..."}}`；服务端 `sendChat` 广播给房间内**所有人（含发送者）**，所以本地不做回显。
+- 长度：服务端按 `maxChatMessageLength`（默认 150）截断，`Hello.features` 里带该值，客户端已读取。
+- 版本门槛 `CHAT_MIN_VERSION = 1.5.0`，我们声明 1.7.0；`--disable-chat` 的服务端会静默忽略。
+
+**实现**
+
+- `Hello` 的 `features.chat` 改为 `true`；
+- `SyncPlayClient`：`sendChat()`、`handleChat()`、`onChat` 回调；发送走既有写线程，不在主线程做 TLS I/O。
+- `SyncPlayManager`：`sendChat()` 限频 1.2 秒，`appendChat()` 维护最近 30 条日志，通知监听者，并调用 `Player#sendDanmaku()` 把消息渲染成弹幕（复用 `PlayerManager → PlaybackService → PlaybackActivity` 的既有通道）。
+- 面板：房间页新增聊天区（最近 5 条日志 + 3 个预设短语 + 输入框），未连接时隐藏；TV 端用预设短语减少遥控器输入。
+
+**验证要点**
+
+- 两端进同一房间，A 发一句话：B 立刻以弹幕形式看到，A 自己也看到一次（不是两次）。
+- 面板日志保留最近 5 条，重连后不清空、退出房间后清空。
+- 服务端 `--disable-chat` 时发送不报错、也不显示。
