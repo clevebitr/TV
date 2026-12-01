@@ -3,8 +3,11 @@ package com.fongmi.android.tv.ui.custom;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.widget.FrameLayout;
@@ -64,12 +67,22 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onConfigEvent(ConfigEvent event) {
         if (event.type() == ConfigEvent.Type.WALL) refresh();
+        else if (event.type() == ConfigEvent.Type.BLUR) applyBlur();
     }
 
     private void refresh() {
         stop();
         load();
         theme();
+        applyBlur();
+    }
+
+    // 模糊仅支持 TextureView 渲染
+    // agents see: .agents/memories/codes/app-CustomWallView#背景模糊的作用范围
+    private void applyBlur() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        int radius = Setting.getWallBlurRadius();
+        setRenderEffect(radius == 0 ? null : RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
     }
 
     private void stop() {

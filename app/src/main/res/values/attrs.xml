@@ -6,4 +6,14 @@
         <attr name="maxWidth" format="dimension" />
         <attr name="maxHeight" format="dimension" />
     </declare-styleable>
+
+    <declare-styleable name="SettingItemView">
+        <attr name="settingTitle" format="string" />
+        <attr name="settingSummary" format="string" />
+        <attr name="settingValue" format="string" />
+        <attr name="settingIcon" format="reference" />
+        <attr name="settingChevron" format="boolean" />
+        <attr name="settingSwitch" format="boolean" />
+        <attr name="settingChecked" format="boolean" />
+    </declare-styleable>
 </resources>

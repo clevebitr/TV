@@ -10,6 +10,8 @@ public class Setting {
     private static final int MAX_WALL = 4;
     private static final int MIN_WALL_TYPE = 0;
     private static final int MAX_WALL_TYPE = 2;
+    private static final int MIN_WALL_BLUR = 0;
+    private static final int MAX_WALL_BLUR = 2;
     private static final int MIN_SITE_MODE = 0;
     private static final int MAX_SITE_MODE = 1;
     private static final int MIN_SYNC_MODE = 0;
@@ -81,6 +83,25 @@ public class Setting {
 
     public static void putWallColor(int color) {
         Prefers.put("wall_color", color);
+    }
+
+    public static int getWallBlur() {
+        return Math.clamp(Prefers.getInt("wall_blur"), MIN_WALL_BLUR, MAX_WALL_BLUR);
+    }
+
+    public static void putWallBlur(int blur) {
+        Prefers.put("wall_blur", Math.clamp(blur, MIN_WALL_BLUR, MAX_WALL_BLUR));
+    }
+
+    public static int getWallBlurRadius() {
+        switch (getWallBlur()) {
+            case 1:
+                return ResUtil.dp2px(12);
+            case 2:
+                return ResUtil.dp2px(24);
+            default:
+                return 0;
+        }
     }
 
     public static int getDynamicColor() {

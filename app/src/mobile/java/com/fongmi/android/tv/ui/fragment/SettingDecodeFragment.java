@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.ui.fragment;
 
 import android.view.LayoutInflater;
-import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -10,7 +9,6 @@ import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.databinding.FragmentSettingDecodeBinding;
 import com.fongmi.android.tv.setting.PlayerSetting;
-import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 
 public class SettingDecodeFragment extends BaseFragment {
@@ -33,52 +31,49 @@ public class SettingDecodeFragment extends BaseFragment {
 
     @Override
     protected void initEvent() {
-        mBinding.aac.setOnClickListener(this::setAAC);
-        mBinding.tunnel.setOnClickListener(this::setTunnel);
-        mBinding.audioPrefer.setOnClickListener(this::setAudioPrefer);
-        mBinding.videoPrefer.setOnClickListener(this::setVideoPrefer);
-        mBinding.dv7Fallback.setOnClickListener(this::setDv7HevcFallback);
-        mBinding.audioPassThrough.setOnClickListener(this::setAudioPassThrough);
+        mBinding.aac.setOnSwitchChangedListener(this::setAAC);
+        mBinding.tunnel.setOnSwitchChangedListener(this::setTunnel);
+        mBinding.audioPrefer.setOnSwitchChangedListener(this::setAudioPrefer);
+        mBinding.videoPrefer.setOnSwitchChangedListener(this::setVideoPrefer);
+        mBinding.dv7Fallback.setOnSwitchChangedListener(this::setDv7HevcFallback);
+        mBinding.audioPassThrough.setOnSwitchChangedListener(this::setAudioPassThrough);
     }
 
     private void refresh() {
-        mBinding.aacText.setText(Setting.getSwitch(PlayerSetting.isPreferAAC()));
-        mBinding.tunnelText.setText(Setting.getSwitch(PlayerSetting.isTunnel()));
-        mBinding.audioPreferText.setText(Setting.getSwitch(PlayerSetting.isAudioPrefer()));
-        mBinding.videoPreferText.setText(Setting.getSwitch(PlayerSetting.isVideoPrefer()));
-        mBinding.dv7FallbackText.setText(Setting.getSwitch(PlayerSetting.isDv7HevcFallback()));
-        mBinding.audioPassThroughText.setText(Setting.getSwitch(PlayerSetting.isAudioPassThrough()));
+        mBinding.aac.setChecked(PlayerSetting.isPreferAAC());
+        mBinding.tunnel.setChecked(PlayerSetting.isTunnel());
+        mBinding.audioPrefer.setChecked(PlayerSetting.isAudioPrefer());
+        mBinding.videoPrefer.setChecked(PlayerSetting.isVideoPrefer());
+        mBinding.dv7Fallback.setChecked(PlayerSetting.isDv7HevcFallback());
+        mBinding.audioPassThrough.setChecked(PlayerSetting.isAudioPassThrough());
     }
 
-    private void setTunnel(View view) {
-        if (PlayerSetting.isMpv()) return;
-        PlayerSetting.putTunnel(!PlayerSetting.isTunnel());
-        mBinding.tunnelText.setText(Setting.getSwitch(PlayerSetting.isTunnel()));
+    private void setTunnel(boolean checked) {
+        if (PlayerSetting.isMpv()) {
+            mBinding.tunnel.setChecked(PlayerSetting.isTunnel());
+            return;
+        }
+        PlayerSetting.putTunnel(checked);
     }
 
-    private void setAudioPassThrough(View view) {
-        PlayerSetting.putAudioPassThrough(!PlayerSetting.isAudioPassThrough());
-        mBinding.audioPassThroughText.setText(Setting.getSwitch(PlayerSetting.isAudioPassThrough()));
+    private void setAudioPassThrough(boolean checked) {
+        PlayerSetting.putAudioPassThrough(checked);
     }
 
-    private void setAudioPrefer(View view) {
-        PlayerSetting.putAudioPrefer(!PlayerSetting.isAudioPrefer());
-        mBinding.audioPreferText.setText(Setting.getSwitch(PlayerSetting.isAudioPrefer()));
+    private void setAudioPrefer(boolean checked) {
+        PlayerSetting.putAudioPrefer(checked);
     }
 
-    private void setVideoPrefer(View view) {
-        PlayerSetting.putVideoPrefer(!PlayerSetting.isVideoPrefer());
-        mBinding.videoPreferText.setText(Setting.getSwitch(PlayerSetting.isVideoPrefer()));
+    private void setVideoPrefer(boolean checked) {
+        PlayerSetting.putVideoPrefer(checked);
     }
 
-    private void setDv7HevcFallback(View view) {
-        PlayerSetting.putDv7HevcFallback(!PlayerSetting.isDv7HevcFallback());
-        mBinding.dv7FallbackText.setText(Setting.getSwitch(PlayerSetting.isDv7HevcFallback()));
+    private void setDv7HevcFallback(boolean checked) {
+        PlayerSetting.putDv7HevcFallback(checked);
     }
 
-    private void setAAC(View view) {
-        PlayerSetting.putPreferAAC(!PlayerSetting.isPreferAAC());
-        mBinding.aacText.setText(Setting.getSwitch(PlayerSetting.isPreferAAC()));
+    private void setAAC(boolean checked) {
+        PlayerSetting.putPreferAAC(checked);
     }
 
     @Override

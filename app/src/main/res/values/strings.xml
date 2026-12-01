@@ -140,6 +140,14 @@
     <string name="setting_off">Off</string>
     <string name="setting_on">On</string>
 
+    <!-- Setting sections -->
+    <string name="setting_section_config">Configuration</string>
+    <string name="setting_section_appearance">Appearance</string>
+    <string name="setting_section_player">Playback</string>
+    <string name="setting_section_advanced">Advanced</string>
+    <string name="setting_section_other">Other</string>
+    <string name="setting_wall_blur">Background blur</string>
+
     <!-- Backup & Restore -->
     <string name="restore_select">Select backup</string>
     <string name="restore_success">Restore successful</string>
@@ -275,6 +283,12 @@
         <item>Select audio track</item>
         <item>Select video track</item>
         <item>Select subtitle track</item>
+    </string-array>
+
+    <string-array name="select_blur">
+        <item>Off</item>
+        <item>Light</item>
+        <item>Strong</item>
     </string-array>
 
 

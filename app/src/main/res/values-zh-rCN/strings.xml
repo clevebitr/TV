@@ -139,6 +139,14 @@
     <string name="setting_off">关</string>
     <string name="setting_on">开</string>
 
+    <!-- Setting sections -->
+    <string name="setting_section_config">配置</string>
+    <string name="setting_section_appearance">外观</string>
+    <string name="setting_section_player">播放</string>
+    <string name="setting_section_advanced">高级</string>
+    <string name="setting_section_other">其他</string>
+    <string name="setting_wall_blur">背景模糊</string>
+
     <!-- Backup & Restore -->
     <string name="restore_select">选择备份</string>
     <string name="restore_success">恢复成功</string>
@@ -264,6 +272,12 @@
         <item>选择音轨</item>
         <item>选择视轨</item>
         <item>选择字幕</item>
+    </string-array>
+
+    <string-array name="select_blur">
+        <item>关</item>
+        <item>轻</item>
+        <item>强</item>
     </string-array>
 
 

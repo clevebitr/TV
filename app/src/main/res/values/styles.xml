@@ -1,5 +1,11 @@
 <resources>
 
+    <style name="TextAppearance.App.SettingSection" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:textColor">@color/white_70</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:letterSpacing">0.06</item>
+    </style>
+
     <style name="Vod">
         <item name="cornerFamily">rounded</item>
     </style>

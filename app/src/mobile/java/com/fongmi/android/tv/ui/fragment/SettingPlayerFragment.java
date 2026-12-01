@@ -50,28 +50,28 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
         setVisible();
         setPlaybackModeText();
         format = new DecimalFormat("0.#");
-        mBinding.speedText.setText(format.format(PlayerSetting.getSpeed()));
-        mBinding.adblockText.setText(Setting.getSwitch(Setting.isAdblock()));
-        mBinding.mpvVulkanText.setText(Setting.getSwitch(PlayerSetting.isMpvVulkan()));
-        mBinding.mpvGpuNextText.setText(Setting.getSwitch(PlayerSetting.isMpvGpuNext()));
-        mBinding.scaleText.setText((scale = ResUtil.getStringArray(R.array.select_scale))[PlayerSetting.getScale()]);
-        mBinding.captionText.setText((caption = ResUtil.getStringArray(R.array.select_caption))[PlayerSetting.isCaption() ? 1 : 0]);
-        mBinding.backgroundText.setText((background = ResUtil.getStringArray(R.array.select_background))[PlayerSetting.getBackground()]);
+        setSpeedText(PlayerSetting.getSpeed());
+        mBinding.adblock.setChecked(Setting.isAdblock());
+        mBinding.mpvVulkan.setChecked(PlayerSetting.isMpvVulkan());
+        mBinding.mpvGpuNext.setChecked(PlayerSetting.isMpvGpuNext());
+        mBinding.scale.setValue((scale = ResUtil.getStringArray(R.array.select_scale))[PlayerSetting.getScale()]);
+        mBinding.caption.setValue((caption = ResUtil.getStringArray(R.array.select_caption))[PlayerSetting.isCaption() ? 1 : 0]);
+        mBinding.background.setValue((background = ResUtil.getStringArray(R.array.select_background))[PlayerSetting.getBackground()]);
     }
 
     @Override
     protected void initEvent() {
         mBinding.engine.setOnClickListener(this::setEngine);
         mBinding.mpvConf.setOnClickListener(this::onMpvConf);
-        mBinding.mpvGpuNext.setOnClickListener(this::setMpvGpuNext);
-        mBinding.mpvVulkan.setOnClickListener(this::setMpvVulkan);
+        mBinding.mpvGpuNext.setOnSwitchChangedListener(this::setMpvGpuNext);
+        mBinding.mpvVulkan.setOnSwitchChangedListener(this::setMpvVulkan);
         mBinding.render.setOnClickListener(this::setRender);
         mBinding.scale.setOnClickListener(this::onScale);
         mBinding.caption.setOnClickListener(this::setCaption);
         mBinding.caption.setOnLongClickListener(this::onCaption);
         mBinding.speed.setOnClickListener(this::onSpeed);
         mBinding.background.setOnClickListener(this::onBackground);
-        mBinding.adblock.setOnClickListener(this::setAdblock);
+        mBinding.adblock.setOnSwitchChangedListener(this::setAdblock);
         mBinding.preload.setOnClickListener(this::onPreload);
         mBinding.decode.setOnClickListener(this::onDecode);
         mBinding.ua.setOnClickListener(this::onUa);
@@ -98,14 +98,12 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
         MpvConfDialog.show(this);
     }
 
-    private void setMpvGpuNext(View view) {
-        PlayerSetting.putMpvGpuNext(!PlayerSetting.isMpvGpuNext());
-        mBinding.mpvGpuNextText.setText(Setting.getSwitch(PlayerSetting.isMpvGpuNext()));
+    private void setMpvGpuNext(boolean checked) {
+        PlayerSetting.putMpvGpuNext(checked);
     }
 
-    private void setMpvVulkan(View view) {
-        PlayerSetting.putMpvVulkan(!PlayerSetting.isMpvVulkan());
-        mBinding.mpvVulkanText.setText(Setting.getSwitch(PlayerSetting.isMpvVulkan()));
+    private void setMpvVulkan(boolean checked) {
+        PlayerSetting.putMpvVulkan(checked);
     }
 
     private void setRender(View view) {
@@ -117,13 +115,13 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
     private void setPlaybackModeText() {
         engine = ResUtil.getStringArray(R.array.select_engine);
         render = ResUtil.getStringArray(R.array.select_render);
-        mBinding.engineText.setText(engine[PlayerSetting.getEngine()]);
-        mBinding.renderText.setText(render[PlayerSetting.getRender()]);
+        mBinding.engine.setValue(engine[PlayerSetting.getEngine()]);
+        mBinding.render.setValue(render[PlayerSetting.getRender()]);
     }
 
     private void onScale(View view) {
         new MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.player_scale).setNegativeButton(R.string.dialog_negative, null).setSingleChoiceItems(scale, PlayerSetting.getScale(), (dialog, which) -> {
-            mBinding.scaleText.setText(scale[which]);
+            mBinding.scale.setValue(scale[which]);
             PlayerSetting.putScale(which);
             dialog.dismiss();
         }).show();
@@ -131,7 +129,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
 
     private void setCaption(View view) {
         PlayerSetting.putCaption(!PlayerSetting.isCaption());
-        mBinding.captionText.setText(caption[PlayerSetting.isCaption() ? 1 : 0]);
+        mBinding.caption.setValue(caption[PlayerSetting.isCaption() ? 1 : 0]);
     }
 
     private boolean onCaption(View view) {
@@ -145,21 +143,24 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
 
     @Override
     public void setSpeed(float speed) {
-        mBinding.speedText.setText(format.format(speed));
+        setSpeedText(speed);
         PlayerSetting.putSpeed(speed);
+    }
+
+    private void setSpeedText(float speed) {
+        mBinding.speed.setValue(format.format(speed) + " " + getString(R.string.times));
     }
 
     private void onBackground(View view) {
         new MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.player_background).setNegativeButton(R.string.dialog_negative, null).setSingleChoiceItems(background, PlayerSetting.getBackground(), (dialog, which) -> {
-            mBinding.backgroundText.setText(background[which]);
+            mBinding.background.setValue(background[which]);
             PlayerSetting.putBackground(which);
             dialog.dismiss();
         }).show();
     }
 
-    private void setAdblock(View view) {
-        Setting.putAdblock(!Setting.isAdblock());
-        mBinding.adblockText.setText(Setting.getSwitch(Setting.isAdblock()));
+    private void setAdblock(boolean checked) {
+        Setting.putAdblock(checked);
     }
 
     private void onPreload(View view) {

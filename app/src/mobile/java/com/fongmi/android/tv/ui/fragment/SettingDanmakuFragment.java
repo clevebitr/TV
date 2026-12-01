@@ -13,7 +13,6 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.FragmentSettingDanmakuBinding;
 import com.fongmi.android.tv.impl.DanmakuListener;
 import com.fongmi.android.tv.setting.DanmakuSetting;
-import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.dialog.DanmakuApiDialog;
 
@@ -36,24 +35,23 @@ public class SettingDanmakuFragment extends BaseFragment implements DanmakuListe
 
     @Override
     protected void initView() {
-        mBinding.danmakuApiText.setText(getApiStatus());
-        mBinding.danmakuAutoText.setText(Setting.getSwitch(DanmakuSetting.isAuto()));
-        mBinding.danmakuLoadText.setText(Setting.getSwitch(DanmakuSetting.isLoad()));
-        mBinding.danmakuSpiderText.setText(Setting.getSwitch(DanmakuSetting.isSpiderFirst()));
+        mBinding.danmakuApi.setValue(getApiStatus());
+        mBinding.danmakuAuto.setChecked(DanmakuSetting.isAuto());
+        mBinding.danmakuLoad.setChecked(DanmakuSetting.isLoad());
+        mBinding.danmakuSpider.setChecked(DanmakuSetting.isSpiderFirst());
         updateApiVisibility();
     }
 
     @Override
     protected void initEvent() {
         mBinding.danmakuApi.setOnClickListener(this::onDanmakuApi);
-        mBinding.danmakuAuto.setOnClickListener(this::setDanmakuAuto);
-        mBinding.danmakuLoad.setOnClickListener(this::setDanmakuLoad);
-        mBinding.danmakuSpider.setOnClickListener(this::setDanmakuSpider);
+        mBinding.danmakuAuto.setOnSwitchChangedListener(this::setDanmakuAuto);
+        mBinding.danmakuLoad.setOnSwitchChangedListener(this::setDanmakuLoad);
+        mBinding.danmakuSpider.setOnSwitchChangedListener(this::setDanmakuSpider);
     }
 
-    private void setDanmakuLoad(View view) {
-        DanmakuSetting.putLoad(!DanmakuSetting.isLoad());
-        mBinding.danmakuLoadText.setText(Setting.getSwitch(DanmakuSetting.isLoad()));
+    private void setDanmakuLoad(boolean checked) {
+        DanmakuSetting.putLoad(checked);
         updateApiVisibility();
     }
 
@@ -81,19 +79,17 @@ public class SettingDanmakuFragment extends BaseFragment implements DanmakuListe
     @Override
     public void setDanmakuApi(String url) {
         DanmakuSetting.putApiUrl(url);
-        mBinding.danmakuApiText.setText(getApiStatus());
+        mBinding.danmakuApi.setValue(getApiStatus());
         updateAutoVisibility();
     }
 
-    private void setDanmakuAuto(View view) {
-        DanmakuSetting.putAuto(!DanmakuSetting.isAuto());
-        mBinding.danmakuAutoText.setText(Setting.getSwitch(DanmakuSetting.isAuto()));
+    private void setDanmakuAuto(boolean checked) {
+        DanmakuSetting.putAuto(checked);
         updateSpiderVisibility();
     }
 
-    private void setDanmakuSpider(View view) {
-        DanmakuSetting.putSpiderFirst(!DanmakuSetting.isSpiderFirst());
-        mBinding.danmakuSpiderText.setText(Setting.getSwitch(DanmakuSetting.isSpiderFirst()));
+    private void setDanmakuSpider(boolean checked) {
+        DanmakuSetting.putSpiderFirst(checked);
     }
 
     @Override

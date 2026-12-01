@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.ui.fragment;
 
+import android.os.Build;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -54,6 +55,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
 
     private FragmentSettingBinding mBinding;
     private String[] size;
+    private String[] blur;
 
     public static SettingFragment newInstance() {
         return new SettingFragment();
@@ -63,6 +65,14 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         int color = Setting.getThemeColor();
         if (color == -1) return getString(R.string.setting_off);
         return getString(color == 0 ? R.string.setting_auto : R.string.setting_custom);
+    }
+
+    private String getBlurText() {
+        return (blur = ResUtil.getStringArray(R.array.select_blur))[Setting.getWallBlur()];
+    }
+
+    private void setBlurVisible() {
+        mBinding.blur.setVisibility(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? View.VISIBLE : View.GONE);
     }
 
     private int getDohIndex() {
@@ -87,26 +97,28 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     @Override
     protected void initView() {
         EventBus.getDefault().register(this);
-        mBinding.vodUrl.setText(VodConfig.getDesc());
-        mBinding.liveUrl.setText(LiveConfig.getDesc());
-        mBinding.wallUrl.setText(WallConfig.getDesc());
-        mBinding.versionText.setText(BuildConfig.VERSION_NAME);
+        mBinding.vod.setValue(VodConfig.getDesc());
+        mBinding.live.setValue(LiveConfig.getDesc());
+        mBinding.wall.setValue(WallConfig.getDesc());
+        mBinding.version.setValue(BuildConfig.VERSION_NAME);
+        setBlurVisible();
         setOtherText();
         setCacheText();
     }
 
     private void setOtherText() {
-        mBinding.themeColorText.setText(getThemeText());
-        mBinding.dohText.setText(getDohList()[getDohIndex()]);
-        mBinding.incognitoText.setText(Setting.getSwitch(Setting.isIncognito()));
-        mBinding.sizeText.setText((size = ResUtil.getStringArray(R.array.select_size))[PlayerSetting.getSize()]);
+        mBinding.themeColor.setValue(getThemeText());
+        mBinding.doh.setValue(getDohList()[getDohIndex()]);
+        mBinding.incognito.setChecked(Setting.isIncognito());
+        mBinding.blur.setValue(getBlurText());
+        mBinding.size.setValue((size = ResUtil.getStringArray(R.array.select_size))[PlayerSetting.getSize()]);
     }
 
     private void setCacheText() {
         FileUtil.getCacheSize(new Callback() {
             @Override
             public void success(String result) {
-                mBinding.cacheText.setText(result);
+                mBinding.cache.setValue(result);
             }
         });
     }
@@ -129,7 +141,8 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         mBinding.live.setOnLongClickListener(this::onLiveEdit);
         mBinding.liveHome.setOnClickListener(this::onLiveHome);
         mBinding.wall.setOnLongClickListener(this::onWallEdit);
-        mBinding.incognito.setOnClickListener(this::setIncognito);
+        mBinding.blur.setOnClickListener(this::setBlur);
+        mBinding.incognito.setOnSwitchChangedListener(this::setIncognito);
         mBinding.vodHistory.setOnClickListener(this::onVodHistory);
         mBinding.themeColor.setOnClickListener(this::onThemeColor);
         mBinding.liveHistory.setOnClickListener(this::onLiveHistory);
@@ -274,14 +287,22 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         return true;
     }
 
-    private void setIncognito(View view) {
-        Setting.putIncognito(!Setting.isIncognito());
-        mBinding.incognitoText.setText(Setting.getSwitch(Setting.isIncognito()));
+    private void setIncognito(boolean checked) {
+        Setting.putIncognito(checked);
+    }
+
+    private void setBlur(View view) {
+        new MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.setting_wall_blur).setNegativeButton(R.string.dialog_negative, null).setSingleChoiceItems(blur, Setting.getWallBlur(), (dialog, which) -> {
+            Setting.putWallBlur(which);
+            mBinding.blur.setValue(blur[which]);
+            ConfigEvent.blur();
+            dialog.dismiss();
+        }).show();
     }
 
     private void setSize(View view) {
         new MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.setting_size).setNegativeButton(R.string.dialog_negative, null).setSingleChoiceItems(size, PlayerSetting.getSize(), (dialog, which) -> {
-            mBinding.sizeText.setText(size[which]);
+            mBinding.size.setValue(size[which]);
             PlayerSetting.putSize(which);
             RefreshEvent.size();
             dialog.dismiss();
@@ -298,7 +319,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     private void setDoh(Doh doh) {
         OkHttp.dns().setDoh(doh);
         Setting.putDoh(doh.toString());
-        mBinding.dohText.setText(doh.getName());
+        mBinding.doh.setValue(doh.getName());
     }
 
     private void onCache(View view) {
@@ -349,9 +370,9 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onConfigEvent(ConfigEvent event) {
         if (event.type() != ConfigEvent.Type.COMMON) return;
-        mBinding.vodUrl.setText(VodConfig.getDesc());
-        mBinding.liveUrl.setText(LiveConfig.getDesc());
-        mBinding.wallUrl.setText(WallConfig.getDesc());
+        mBinding.vod.setValue(VodConfig.getDesc());
+        mBinding.live.setValue(LiveConfig.getDesc());
+        mBinding.wall.setValue(WallConfig.getDesc());
     }
 
     @Override
