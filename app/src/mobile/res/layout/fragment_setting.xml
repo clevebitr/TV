@@ -119,6 +119,12 @@
                     app:settingTitle="@string/setting_theme_color" />
 
                 <com.fongmi.android.tv.ui.widget.SettingItemView
+                    android:id="@+id/background"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:settingTitle="@string/setting_background_color" />
+
+                <com.fongmi.android.tv.ui.widget.SettingItemView
                     android:id="@+id/blur"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

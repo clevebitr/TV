@@ -50,6 +50,7 @@ import org.greenrobot.eventbus.ThreadMode;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class SettingFragment extends BaseFragment implements ConfigListener, SiteListener, LiveListener, ThemeDialog.Listener {
 
@@ -65,6 +66,10 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         int color = Setting.getThemeColor();
         if (color == -1) return getString(R.string.setting_off);
         return getString(color == 0 ? R.string.setting_auto : R.string.setting_custom);
+    }
+
+    private String getBackgroundText() {
+        return String.format(Locale.US, "#%06X", Setting.getBackgroundColor() & 0xFFFFFF);
     }
 
     private String getBlurText() {
@@ -109,6 +114,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
 
     private void setOtherText() {
         mBinding.themeColor.setValue(getThemeText());
+        mBinding.background.setValue(getBackgroundText());
         mBinding.doh.setValue(getDohList()[getDohIndex()]);
         mBinding.incognito.setChecked(Setting.isIncognito());
         mBinding.blur.setValue(getBlurText());
@@ -146,6 +152,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         mBinding.incognito.setOnSwitchChangedListener(this::setIncognito);
         mBinding.vodHistory.setOnClickListener(this::onVodHistory);
         mBinding.themeColor.setOnClickListener(this::onThemeColor);
+        mBinding.background.setOnClickListener(this::onBackgroundColor);
         mBinding.liveHistory.setOnClickListener(this::onLiveHistory);
         mBinding.wallDefault.setOnClickListener(this::setWallDefault);
         mBinding.wallRefresh.setOnClickListener(this::setWallRefresh);
@@ -213,6 +220,15 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         RefreshEvent.theme();
     }
 
+    @Override
+    public void setBackground(int color) {
+        Setting.putBackgroundColor(color);
+        // 选了背景色即以纯色作背景，否则当前壁纸会把颜色盖住。
+        Setting.setWallSolid(true);
+        mBinding.background.setValue(getBackgroundText());
+        ConfigEvent.wall();
+    }
+
     private void onVod(View view) {
         ConfigDialog.create().vod().show(this);
     }
@@ -265,7 +281,11 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     }
 
     private void onThemeColor(View view) {
-        ThemeDialog.show(this);
+        ThemeDialog.showTheme(this);
+    }
+
+    private void onBackgroundColor(View view) {
+        ThemeDialog.showBackground(this);
     }
 
     private void onVersion(View view) {
@@ -273,8 +293,16 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
     }
 
     private void setWallDefault(View view) {
-        Setting.putWall(Setting.getWall() == 4 ? 1 : Setting.getWall() + 1);
-        Setting.putWallType(0);
+        // 轮换顺序：纯色 → 内置 1~4 → 纯色
+        if (Setting.isWallSolid()) {
+            Setting.putWall(1);
+            Setting.setWallSolid(false);
+        } else if (Setting.getWall() >= 4) {
+            Setting.setWallSolid(true);
+        } else {
+            Setting.putWall(Setting.getWall() + 1);
+            Setting.setWallSolid(false);
+        }
         ConfigEvent.wall();
     }
 

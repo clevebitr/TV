@@ -72,9 +72,15 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
 
     private void refresh() {
         stop();
+        applyBackground();
         load();
         theme();
         applyBlur();
+    }
+
+    /** 底色始终铺在最下层，壁纸图片与视频盖在它上面，两者不互相顶替。 */
+    private void applyBackground() {
+        setBackgroundColor(Setting.getBackgroundColor());
     }
 
     // 模糊仅支持 TextureView 渲染
@@ -104,6 +110,11 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     private void load() {
         int wall = Setting.getWall();
         int type = Setting.getWallType();
+        // 纯色背景不加载任何图片，露出底色即可。
+        if (Setting.isWallSolid()) {
+            binding.image.setImageDrawable(null);
+            return;
+        }
         if (isBuiltIn(wall, type)) loadRes(WALL_PAPERS[wall]);
         else if (type == TYPE_VIDEO) loadVideo(FileUtil.getWall(wall));
         else if (type == TYPE_GIF) loadGif(FileUtil.getWall(wall));
@@ -124,8 +135,8 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
 
     private void loadImage() {
         Drawable cache = cache();
-        if (cache != null) binding.image.setImageDrawable(cache);
-        else binding.image.setImageResource(R.drawable.wallpaper_1);
+        // 源壁纸未加载或加载失败时露出背景色，不再退回内置渐变。
+        binding.image.setImageDrawable(cache);
     }
 
     private void loadVideo(File file) {
@@ -176,6 +187,7 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     }
 
     private int getWallColor() {
+        if (Setting.isWallSolid()) return Setting.getBackgroundColor();
         int wall = Setting.getWall();
         int type = Setting.getWallType();
         if (isBuiltIn(wall, type)) return WALL_COLORS[wall];
