@@ -1391,6 +1391,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.top.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         updateChatBar();
         mBinding.control.getRoot().setVisibility(View.VISIBLE);
+        if (syncHud != null) syncHud.setSuppressed(true);
         setR1Callback();
     }
 
@@ -1431,6 +1432,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         }
         App.removeCallbacks(mR1);
         mBinding.control.getRoot().setVisibility(View.GONE);
+        if (syncHud != null) syncHud.setSuppressed(false);
     }
 
     private void hideSheet() {

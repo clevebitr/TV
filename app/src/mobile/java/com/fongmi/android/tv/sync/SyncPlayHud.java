@@ -19,6 +19,7 @@ public final class SyncPlayHud implements SyncPlayManager.Listener {
 
     private final SyncPlayManager manager = SyncPlayManager.get();
     private final ViewSyncHudBinding binding;
+    private boolean suppressed;
 
     private SyncPlayHud(ViewSyncHudBinding binding) {
         this.binding = binding;
@@ -33,6 +34,13 @@ public final class SyncPlayHud implements SyncPlayManager.Listener {
 
     public void detach() {
         manager.removeListener(this);
+    }
+
+    /** 控制叠层可见时状态栈让位：两者都占据右上角，同时出现会互相压字。 */
+    public void setSuppressed(boolean suppressed) {
+        if (this.suppressed == suppressed) return;
+        this.suppressed = suppressed;
+        render();
     }
 
     @Override
@@ -57,7 +65,7 @@ public final class SyncPlayHud implements SyncPlayManager.Listener {
         setText(binding.syncHudTempo, tempo);
         setText(binding.syncHudWait, wait);
         setText(binding.syncHudNotice, notice);
-        setVisibility(binding.getRoot(), !tempo.isEmpty() || !wait.isEmpty() || !notice.isEmpty());
+        setVisibility(binding.getRoot(), !suppressed && (!tempo.isEmpty() || !wait.isEmpty() || !notice.isEmpty()));
     }
 
     /** Tempo row: the icon and the multiplier stay as long as the sync layer corrects the rate. */

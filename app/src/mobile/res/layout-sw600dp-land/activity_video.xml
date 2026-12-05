@@ -35,6 +35,16 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <!-- 状态叠层排在控制条之前，控制条可见时由它盖住，因此可以贴着画面顶部。 -->
+        <include
+            android:id="@+id/syncHud"
+            layout="@layout/view_sync_hud"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="12dp"
+            android:layout_marginEnd="12dp" />
+
         <include
             android:id="@+id/control"
             layout="@layout/view_control_vod"
@@ -48,14 +58,6 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <include
-            android:id="@+id/syncHud"
-            layout="@layout/view_sync_hud"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|end"
-            android:layout_marginTop="?attr/actionBarSize"
-            android:layout_marginEnd="16dp" />
     </FrameLayout>
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout

@@ -491,7 +491,7 @@ E/AndroidRuntime: FATAL EXCEPTION: main
 - 房间聊天以弹幕承载，因此发送时若弹幕开关处于关闭状态会临时打开；离开房间或退出播放页后恢复原值，用户手动切换过则以手动为准。
 - 控制叠层的自动隐藏以软键盘为信号：键盘弹出且输入框有焦点时不计时，键盘收起后重新计时；点击画面仍可立即收起。
 - 样式按钮打开 `DanmakuSettingDialog`，字号、透明度、描边、投影、样式与颜色均可边看边调。
-- 状态 HUD：新增 `view_sync_hud.xml`（`SyncPlayHud`）挂在 `activity_video.xml` 的 `video` 容器最上层，右对齐、`marginTop = ?attr/actionBarSize`（正好在返回键下方），底色沿用长按快进指示器的 `shape_widget`。三行独立增减：倍速行（图标 + `1.05` 之类）、等待行（`sync_play_overlay_wait`）、通知行（暂停/继续/进出房/换集等）。
+- 状态 HUD：`view_sync_hud.xml`（`SyncPlayHud`）挂在 `activity_video.xml` 的 `video` 容器里、**控制叠层之前**，右对齐、`marginTop/marginEnd = 12dp`；呈现方式是 12sp 白字加文字阴影，没有底板，单行截断，`maxWidth = 220dp`，以求尽量不挡画面。三行独立增减：倍速行、等待行（`sync_play_overlay_wait`）、通知行（暂停/继续/进出房/换集等）。控制叠层可见时 `SyncPlayHud#setSuppressed(true)` 整体让位，避免与顶栏右侧按钮互压。
 - 缓冲提示只有一个入口：HUD 显示时（全屏）由等待行承担，居中卡片 `SyncPlayOverlay` 自动让位；HUD 不在时（TV 端、手机未全屏）仍由该卡片提示；`addRemoteBuffering()` 不再额外发一条通知行。
 - `SyncPlayManager` 增加 `hudEnabled/notice`：全屏且前台时状态文案进 HUD（4 秒后自动消失，连续消息覆盖上一条），其余情形回落 `Notify.show()`。`onStop()` 会关闭 HUD，后台播放时的房间提示仍走 Toast。
 - `applyTempo()` 不再弹 Toast：倍速变化只推 `onNoticeChanged` 让 HUD 刷新，回到容差并 `resetTempo()` 后该行自动消失。
