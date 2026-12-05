@@ -469,13 +469,13 @@ E/AndroidRuntime: FATAL EXCEPTION: main
 
 - `Hello` 的 `features.chat` 改为 `true`；
 - `SyncPlayClient`：`sendChat()`、`handleChat()`、`onChat` 回调；发送走既有写线程，不在主线程做 TLS I/O。
-- `SyncPlayManager`：`sendChat()` 限频 1.2 秒，`appendChat()` 维护最近 30 条日志，通知监听者，并调用 `Player#sendDanmaku()` 把消息渲染成弹幕（复用 `PlayerManager → PlaybackService → PlaybackActivity` 的既有通道）。
-- 面板：房间页新增聊天区（最近 5 条日志 + 3 个预设短语 + 输入框），未连接时隐藏；TV 端用预设短语减少遥控器输入。
+- `SyncPlayManager`：`sendChat()` 限频 1.2 秒，`appendChat()` 把消息交给 `Player#sendDanmaku()` 渲染成弹幕（复用 `PlayerManager → PlaybackService → PlaybackActivity` 的既有通道）。
+- 面板：原先的聊天区已移出面板（见下一节），房间页只保留房间信息与用户列表。
 
 **验证要点**
 
 - 两端进同一房间，A 发一句话：B 立刻以弹幕形式看到，A 自己也看到一次（不是两次）。
-- 面板日志保留最近 5 条，重连后不清空、退出房间后清空。
+- 消息不再进面板，历史只留在 `logcat` 的 `chat` 行。
 - 服务端 `--disable-chat` 时发送不报错、也不显示。
 
 ---
@@ -487,18 +487,22 @@ E/AndroidRuntime: FATAL EXCEPTION: main
 **实现**
 
 - 评论组件从面板搬到播放叠夹层：`view_control_vod.xml` 新增 `chat` 行（样式按钮 + 输入框 + 发送），位于控制条 `seek` 之上；`dialog_sync_play.xml` 与 `SyncPlayDialog` 中的聊天区（标题、日志、预设短语、输入框）全部删除，面板只保留房间信息与用户列表。
-- 显示条件：`isFullscreen() && !isLock() && SyncPlayManager.isConnected()`，其余情形恒隐藏；发送走既有的 `SyncPlayManager#sendChat()`，服务端回显后由 `Player#sendDanmaku()` 渲染，发送者同样只有一条。
+- 显示条件：`isFullscreen() && !isLock() && SyncPlayManager.isSyncing()`，其余情形恒隐藏；重连期间保持可见，避免输入中被打断。发送走既有的 `SyncPlayManager#sendChat()`，服务端回显后由 `Player#sendDanmaku()` 渲染，发送者同样只有一条。
+- 房间聊天以弹幕承载，因此发送时若弹幕开关处于关闭状态会临时打开；离开房间或退出播放页后恢复原值，用户手动切换过则以手动为准。
 - 样式按钮打开 `DanmakuSettingDialog`，字号、透明度、描边、投影、样式与颜色均可边看边调。
 - 状态 HUD：新增 `view_sync_hud.xml`（`SyncPlayHud`）挂在 `activity_video.xml` 的 `video` 容器最上层，右对齐、`marginTop = ?attr/actionBarSize`（正好在返回键下方），底色沿用长按快进指示器的 `shape_widget`。三行独立增减：倍速行（图标 + `1.05` 之类）、等待行（`sync_play_overlay_wait`）、通知行（暂停/继续/进出房/换集等）。
-- `SyncPlayManager` 增加 `hudEnabled/notice`：全屏时状态文案进 HUD（4 秒后自动消失，连续消息覆盖上一条），非全屏或无 HUD 时回落 `Notify.show()`，行为与改动前一致。
+- 缓冲提示只有一个入口：HUD 显示时（全屏）由等待行承担，居中卡片 `SyncPlayOverlay` 自动让位；HUD 不在时（TV 端、手机未全屏）仍由该卡片提示；`addRemoteBuffering()` 不再额外发一条通知行。
+- `SyncPlayManager` 增加 `hudEnabled/notice`：全屏且前台时状态文案进 HUD（4 秒后自动消失，连续消息覆盖上一条），其余情形回落 `Notify.show()`。`onStop()` 会关闭 HUD，后台播放时的房间提示仍走 Toast。
 - `applyTempo()` 不再弹 Toast：倍速变化只推 `onNoticeChanged` 让 HUD 刷新，回到容差并 `resetTempo()` 后该行自动消失。
-- 倍速锁定：`SyncPlayManager#isSpeedLocked()` 为真时，动作条的倍速项隐藏、`onSpeed()` 提示「房间内无法调整倍速」、长按加速手势（`onSpeedUp/onSpeedEnd`）直接忽略、`ControlDialog` 的倍速滑杆禁用并回弹。
-- 手机端收纳：动作条在房间内被压缩（隐藏播放器/解码/重播/重复/缩放/片头片尾/倍速/弹幕源/版本/章节），空出的位置放「更多」，点击打开既有的 `ControlDialog`；该面板的可见性改由 `PlaybackAction.hasXxx(player)` 推导，不再镜像被压缩的动作条。
+- 倍速锁定：`SyncPlayManager#isSpeedLocked()` 以 `isSyncing()`（已连接或重连中）为判据，房间配置存在但从未连上时照常可调。为真时动作条的倍速项隐藏、`onSpeed()` 提示「房间内无法调整倍速」、长按加速手势（`onSpeedUp/onSpeedEnd`）直接忽略、`ControlDialog` 的倍速滑杆禁用并回弹。
+- 手机端收纳：动作条在房间内被压缩（隐藏播放器/解码/循环/缩放/片头片尾/倍速/弹幕源/版本/章节），空出的位置放「更多」，点击打开既有的 `ControlDialog`；`刷新` 与 `重播` 面板没有对应入口，因此仍留在动作条。该面板的可见性改由 `PlaybackAction.hasXxx(player)` 推导，不再镜像被压缩的动作条。
 
 **验证要点**
 
-- 未进房间、房间未连上、锁屏状态下叠夹层都没有评论行。
-- 两端同房：A 在叠夹层发一句话，两端各出现一次弹幕；1.2 秒内连发只提示「发得太快了」，输入框内容保留。
+- 未进房间、房间未连上、锁屏状态下叠夹层都没有评论行；断线重连期间评论行不消失。
+- 两端同房：A 在叠夹层发一句话，两端各出现一次弹幕；1.2 秒内连发只提示「发得太快了」，输入框内容保留；发送成功后键盘收起、控制条恢复自动隐藏。
 - 偏差进入 `TEMPO_DRIFT` 后右上角出现倍速行，追平后自动消失；与「房间暂停」同时发生时 HUD 自动增高为两行。
-- 退出全屏后状态提示恢复 Toast，倍速行不显示。
-- 房间内长按画面不再加速；设置面板的倍速滑杆不可拖动。
+- 远端成员缓冲：全屏时只有右上角等待行，未全屏时只有画面中央卡片，不再同时出现。
+- 退出全屏或切后台后状态提示恢复 Toast，倍速行不显示。
+- 弹幕开关原本关闭：发一句话后自动打开，退出房间或退出播放页后仍为关闭。
+- 房间内长按画面不再加速；设置面板的倍速滑杆不可拖动。房间地址填错、连接失败后倍速仍可调整。

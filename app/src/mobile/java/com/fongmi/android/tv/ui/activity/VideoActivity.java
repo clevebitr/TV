@@ -135,6 +135,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private SyncPlayOverlay syncOverlay;
     private SyncPlayHud syncHud;
     private boolean actionCrowded;
+    private boolean danmakuRestore;
     private boolean syncSwitching;
     private long syncSwitchAt;
     private String syncSwitchName;
@@ -454,7 +455,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         showProgress();
         setAnimator();
         syncOverlay = SyncPlayOverlay.attach(mBinding.video);
-        syncHud = SyncPlayHud.attach(mBinding.syncHud);
+        // Layout variants without the status stack leave the binding empty; the HUD is optional.
+        if (mBinding.syncHud != null) syncHud = SyncPlayHud.attach(mBinding.syncHud);
         SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
     }
 
@@ -499,7 +501,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.action.chapter.setOnClickListener(view -> onChapter());
         mBinding.control.action.episodes.setOnClickListener(view -> onEpisodes());
         mBinding.control.action.together.setOnClickListener(view -> onTogether());
-        mBinding.control.action.more.setOnClickListener(view -> onMore());
+        mBinding.control.action.moreAction.setOnClickListener(view -> onMoreAction());
         mBinding.control.chatSend.setOnClickListener(view -> submitChat());
         mBinding.control.chatStyle.setOnClickListener(view -> onChatStyle());
         mBinding.control.chatInput.setOnEditorActionListener((view, action, event) -> {
@@ -1103,7 +1105,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     /** Opens the control sheet, which holds the actions removed from the compacted action row. */
-    private void onMore() {
+    private void onMoreAction() {
         onSetting();
         setR1Callback();
     }
@@ -1113,15 +1115,21 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         if (!SyncPlayManager.get().isConnected()) return;
         CharSequence text = mBinding.control.chatInput.getText();
         if (text == null || text.toString().trim().isEmpty()) return;
+        // A rejected message keeps the focus so the text can be sent again after the pause.
+        if (!SyncPlayManager.get().sendChat(text.toString())) return;
         // Room chat is rendered as danmaku, so a hidden danmaku layer would swallow the comment.
-        if (!DanmakuSetting.isShow()) onDanmakuShow();
-        if (SyncPlayManager.get().sendChat(text.toString())) mBinding.control.chatInput.setText("");
+        enableDanmakuForChat();
+        mBinding.control.chatInput.setText("");
+        // Releasing the focus lets the control overlay hide itself again.
+        Util.hideKeyboard(mBinding.control.chatInput);
+        mBinding.control.chatInput.clearFocus();
         setR1Callback();
     }
 
-    /** Joining or leaving the room changes whether the overlay can offer the comment bar. */
+    /** Leaving the room ends the comment bar and puts the danmaku switch back where it was. */
     @Override
     public void onSessionChanged() {
+        if (SyncPlayManager.get().getRoom().isEmpty()) restoreDanmaku();
         if (isVisible(mBinding.control.getRoot())) updateChatBar();
     }
 
@@ -1130,8 +1138,27 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         setR1Callback();
     }
 
+    /** The room chat needs the danmaku layer; the switch itself is restored after the room. */
+    private void enableDanmakuForChat() {
+        if (DanmakuSetting.isShow()) return;
+        danmakuRestore = true;
+        setDanmakuShow(true);
+    }
+
+    private void restoreDanmaku() {
+        if (!danmakuRestore) return;
+        danmakuRestore = false;
+        setDanmakuShow(false);
+    }
+
     private void onDanmakuShow() {
-        DanmakuSetting.putShow(!DanmakuSetting.isShow());
+        // A manual switch is the user's own choice and must not be reverted with the room.
+        danmakuRestore = false;
+        setDanmakuShow(!DanmakuSetting.isShow());
+    }
+
+    private void setDanmakuShow(boolean show) {
+        DanmakuSetting.putShow(show);
         checkDanmakuImg();
         syncDanmakuEnabled();
     }
@@ -1351,7 +1378,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
      * control sheet already offers move there instead of staying in the crowded action row.
      */
     private void updateChatBar() {
-        boolean chat = isFullscreen() && !isLock() && SyncPlayManager.get().isConnected();
+        boolean chat = isFullscreen() && !isLock() && SyncPlayManager.get().isSyncing();
         mBinding.control.chat.setVisibility(chat ? View.VISIBLE : View.GONE);
         applyActionCrowded(chat);
     }
@@ -1362,23 +1389,25 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         if (crowded) {
             View[] hidden = {mBinding.control.action.player, mBinding.control.action.decode, mBinding.control.action.repeat, mBinding.control.action.scale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed, mBinding.control.action.danmaku, mBinding.control.action.edition, mBinding.control.action.chapter};
             for (View view : hidden) view.setVisibility(View.GONE);
-            mBinding.control.action.more.setVisibility(View.VISIBLE);
+            mBinding.control.action.moreAction.setVisibility(View.VISIBLE);
             return;
         }
         if (!changed) return;
         View[] shown = {mBinding.control.action.player, mBinding.control.action.decode, mBinding.control.action.repeat, mBinding.control.action.scale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed};
         for (View view : shown) view.setVisibility(View.VISIBLE);
-        mBinding.control.action.more.setVisibility(View.GONE);
+        mBinding.control.action.moreAction.setVisibility(View.GONE);
         mBinding.control.action.danmaku.setVisibility(DanmakuSetting.isLoad() ? View.VISIBLE : View.GONE);
         setMediaOptionVisible();
     }
 
     private void hideControl() {
-        App.removeCallbacks(mR1);
+        // Clearing the focus first keeps the soft keyboard in step; the focus listener posts the
+        // hide again, so the pending callback is dropped afterwards instead of before.
         if (mBinding.control.chatInput.hasFocus()) {
             Util.hideKeyboard(mBinding.control.chatInput);
             mBinding.control.chatInput.clearFocus();
         }
+        App.removeCallbacks(mR1);
         mBinding.control.getRoot().setVisibility(View.GONE);
     }
 
@@ -1917,6 +1946,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         super.onStop();
         SyncPlayManager.get().clearEpisodeHandler(syncEpisodeHandler);
         SyncPlayManager.get().removeListener(this);
+        // Room messages are invisible while the screen is in the background: let them fall back to toasts.
+        SyncPlayManager.get().setHudEnabled(false);
         if (PlayerSetting.isBackgroundOff()) mClock.stop();
         if (!isAudioOnly()) setStop(true);
     }
@@ -1937,6 +1968,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     protected void onDestroy() {
         if (isFinishing()) SyncPlayManager.get().leave();
+        restoreDanmaku();
         SyncPlayManager.get().setHudEnabled(false);
         if (syncOverlay != null) syncOverlay.detach();
         if (syncHud != null) syncHud.detach();

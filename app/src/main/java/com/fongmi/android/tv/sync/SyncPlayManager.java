@@ -91,9 +91,6 @@ public final class SyncPlayManager {
         default void onBufferingChanged() {
         }
 
-        default void onChatChanged() {
-        }
-
         default void onNoticeChanged() {
         }
     }
@@ -124,7 +121,6 @@ public final class SyncPlayManager {
     private static final long RECONNECT_BASE = 2000;
     private static final long RECONNECT_MAX_DELAY = 16000;
     private static final long CHAT_INTERVAL = 1200;
-    private static final int CHAT_LOG_MAX = 30;
     /** A status row stays on screen long enough to be read, then yields to the next one. */
     private static final long NOTICE_DURATION = 4000;
 
@@ -192,7 +188,6 @@ public final class SyncPlayManager {
     private volatile boolean reconnecting;
     private volatile int reconnectAttempt;
     private volatile long lastChatAt;
-    private final List<String> chatLog = new CopyOnWriteArrayList<>();
     private final Map<String, Runnable> bufferingHardTimeouts = new ConcurrentHashMap<>();
     private volatile boolean hudEnabled;
     private volatile String notice = "";
@@ -266,14 +261,17 @@ public final class SyncPlayManager {
         return users.length;
     }
 
-    /** True while the user is in a room; a reconnecting session still belongs to the room. */
-    public boolean isInRoom() {
-        return !TextUtils.isEmpty(room) || connecting || reconnecting;
+    /**
+     * True while the room can drive this device. A configured room that never connected is not
+     * included: the user is watching alone and keeps the playback rate.
+     */
+    public boolean isSyncing() {
+        return isConnected() || reconnecting;
     }
 
     /** Speed belongs to the room while watching together: the tempo layer owns the rate. */
     public boolean isSpeedLocked() {
-        return isInRoom();
+        return isSyncing();
     }
 
     public boolean isHudEnabled() {
@@ -284,7 +282,9 @@ public final class SyncPlayManager {
     public void setHudEnabled(boolean enabled) {
         if (hudEnabled == enabled) return;
         hudEnabled = enabled;
+        // The buffering card yields to the HUD row, so leaving fullscreen has to repaint both.
         dispatchNotice();
+        dispatchBuffering();
     }
 
     public String getNotice() {
@@ -423,7 +423,6 @@ public final class SyncPlayManager {
         username = "";
         endpoint = "";
         localItem = null;
-        chatLog.clear();
     }
 
     /**
@@ -463,10 +462,6 @@ public final class SyncPlayManager {
         dispatchNotice();
     }
 
-    public List<String> getChatLog() {
-        return new ArrayList<>(chatLog);
-    }
-
     /** Sends a chat message to the room; it comes back from the server and is rendered once. */
     public boolean sendChat(@Nullable String text) {
         SyncPlayClient current = client;
@@ -484,11 +479,8 @@ public final class SyncPlayManager {
     private void appendChat(String name, String message) {
         String line = TextUtils.isEmpty(name) ? message : name + ": " + message;
         log("chat %s", line);
-        chatLog.add(line);
-        while (chatLog.size() > CHAT_LOG_MAX) chatLog.remove(0);
         Player target = player;
         if (target != null) target.sendDanmaku(line);
-        for (Listener listener : listeners) listener.onChatChanged();
     }
 
     private void clearBuffering() {
@@ -1062,8 +1054,8 @@ public final class SyncPlayManager {
         // Stop right away instead of waiting for the paused state, so nobody runs ahead of the
         // member that fills its buffer.
         pauseForBuffering();
+        // The buffering card and the HUD wait row carry the state; a notice row would say it twice.
         dispatchBuffering();
-        notice(ResUtil.getString(R.string.sync_play_buffering, name));
         scheduleBufferingTimeout(name);
         scheduleBufferingHardTimeout(name);
     }

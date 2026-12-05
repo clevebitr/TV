@@ -10,10 +10,12 @@ import androidx.annotation.NonNull;
 import com.fongmi.android.tv.R;
 
 /**
- * Overlay that explains why the room is paused while somebody is buffering.
+ * Card that explains why the room is paused while somebody is buffering.
  * <p>
  * It is added to the video container of the player screen so it is hidden together with the video
- * and never covers the controls: it only tells the user that the playback is waiting for a slow member.
+ * and never covers the controls. The mobile player draws the same message as a row of its status
+ * HUD while that HUD is on screen, so this card only renders where there is no HUD: the TV player
+ * and the mobile window outside fullscreen.
  */
 public final class SyncPlayOverlay implements SyncPlayManager.Listener {
 
@@ -46,7 +48,7 @@ public final class SyncPlayOverlay implements SyncPlayManager.Listener {
     }
 
     public void render() {
-        String message = manager.getBufferingMessage();
+        String message = manager.isHudEnabled() ? "" : manager.getBufferingMessage();
         boolean show = !message.isEmpty();
         if (show && !message.contentEquals(text.getText())) text.setText(message);
         if (root.getVisibility() != (show ? View.VISIBLE : View.GONE)) root.setVisibility(show ? View.VISIBLE : View.GONE);

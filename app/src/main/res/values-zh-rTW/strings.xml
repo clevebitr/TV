@@ -343,7 +343,6 @@
     <string name="sync_play_confirm">儲存</string>
     <string name="sync_play_room_invalid">房間號為 6-11 位數字</string>
     <string name="sync_play_room_empty">請輸入房間號</string>
-    <string name="sync_play_buffering">%1$s 正在緩衝…</string>
     <string name="sync_play_buffering_self">網路較慢，正在緩衝，已暫停房間</string>
     <string name="sync_play_buffering_done">%1$s 緩衝完成</string>
     <string name="sync_play_buffering_timeout">%1$s 緩衝逾時，繼續播放</string>
