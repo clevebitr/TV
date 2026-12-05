@@ -105,6 +105,8 @@ public final class SyncPlayManager {
     private static final long SEEK_BUFFER_GRACE = 6000;
     private static final long TEMPO_DRIFT = 1500;
     private static final long TEMPO_RESET = 150;
+    /** 倍速微调的自检间隔：房间安静时也要能走完一次收敛。 */
+    private static final long TEMPO_CHECK_INTERVAL = 2000;
     private static final float TEMPO_SLOW = 0.95f;
     private static final float TEMPO_FAST = 1.05f;
     private static final long REMOTE_WINDOW = 1500;
@@ -192,6 +194,7 @@ public final class SyncPlayManager {
     private volatile boolean hudEnabled;
     private volatile String notice = "";
     private volatile int noticeToken;
+    private final Runnable tempoCheck = this::checkTempo;
 
     private SyncPlayManager() {
     }
@@ -652,6 +655,7 @@ public final class SyncPlayManager {
         }
         if (tempo == value) return;
         tempo = value;
+        scheduleTempoCheck();
         log("tempo %.2f", value);
         // The overlay carries the tempo row itself, so only the toast fallback needs a sentence.
         if (hudEnabled) dispatchNotice();
@@ -659,10 +663,38 @@ public final class SyncPlayManager {
     }
 
     private void resetTempo() {
+        App.removeCallbacks(tempoCheck);
         tempo = 1f;
         Player target = player;
         if (target != null && target.hasMedia()) target.setSyncTempo(1f);
         dispatchNotice();
+    }
+
+    /**
+     * 倍速只在收到远端状态时才会被重新评估，房间安静下来就再没有状态进来，微调会一直挂着。
+     * 非 1 倍速时按固定间隔自检一次漂移，收敛后自行回到 1 倍速。
+     */
+    private void scheduleTempoCheck() {
+        App.removeCallbacks(tempoCheck);
+        if (tempo != 1f) App.post(tempoCheck, TEMPO_CHECK_INTERVAL);
+    }
+
+    private void checkTempo() {
+        Player target = player;
+        if (target == null || !target.hasMedia() || roomPositionAt == 0) {
+            resetTempo();
+            return;
+        }
+        if (roomPaused || !target.isPlayWhenReady() || target.isBuffering()) {
+            applyTempo(target, 1f);
+            scheduleTempoCheck();
+            return;
+        }
+        long drift = target.getPosition() - Math.round(estimateRoomPosition() * 1000);
+        long magnitude = Math.abs(drift);
+        if (magnitude <= TEMPO_RESET) applyTempo(target, 1f);
+        else if (magnitude > TEMPO_DRIFT) applyTempo(target, drift > 0 ? TEMPO_SLOW : TEMPO_FAST);
+        scheduleTempoCheck();
     }
 
     /** Latency aware dead band: a laggy link makes the remote position estimate jitter. */

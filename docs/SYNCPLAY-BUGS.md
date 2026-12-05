@@ -494,6 +494,7 @@ E/AndroidRuntime: FATAL EXCEPTION: main
 - 状态 HUD：`view_sync_hud.xml`（`SyncPlayHud`）挂在 `activity_video.xml` 的 `video` 容器里、**控制叠层之前**，右对齐、`marginTop/marginEnd = 12dp`；呈现方式是 12sp 白字加文字阴影，没有底板，单行截断，`maxWidth = 220dp`，以求尽量不挡画面。三行独立增减：倍速行、等待行（`sync_play_overlay_wait`）、通知行（暂停/继续/进出房/换集等）。控制叠层可见时 `SyncPlayHud#setSuppressed(true)` 整体让位，避免与顶栏右侧按钮互压。
 - 缓冲提示只有一个入口：HUD 显示时（全屏）由等待行承担，居中卡片 `SyncPlayOverlay` 自动让位；HUD 不在时（TV 端、手机未全屏）仍由该卡片提示；`addRemoteBuffering()` 不再额外发一条通知行。
 - `SyncPlayManager` 增加 `hudEnabled/notice`：全屏且前台时状态文案进 HUD（4 秒后自动消失，连续消息覆盖上一条），其余情形回落 `Notify.show()`。`onStop()` 会关闭 HUD，后台播放时的房间提示仍走 Toast。
+- 倍速自检：倍速只在收到远端状态时才会被重新评估，而客户端不周期性发包，房间安静下来微调就会一直挂着。因此 `tempo != 1` 时每 2 秒用 `estimateRoomPosition()` 重算一次漂移：`|drift| ≤ TEMPO_RESET` 回 1 倍速，反向超过 `TEMPO_DRIFT` 则反向微调，播放状态变化时直接复位。
 - `applyTempo()` 不再弹 Toast：倍速变化只推 `onNoticeChanged` 让 HUD 刷新，回到容差并 `resetTempo()` 后该行自动消失。
 - 倍速锁定：`SyncPlayManager#isSpeedLocked()` 以 `isSyncing()`（已连接或重连中）为判据，房间配置存在但从未连上时照常可调。为真时动作条的倍速项隐藏、`onSpeed()` 提示「房间内无法调整倍速」、长按加速手势（`onSpeedUp/onSpeedEnd`）直接忽略、`ControlDialog` 的倍速滑杆禁用并回弹。
 - 手机端收纳：动作条在房间内被压缩（隐藏播放器/解码/循环/缩放/片头片尾/倍速/弹幕源/版本/章节），空出的位置放「更多」，点击打开既有的 `ControlDialog`；`刷新` 与 `重播` 面板没有对应入口，因此仍留在动作条。该面板的可见性改由 `PlaybackAction.hasXxx(player)` 推导，不再镜像被压缩的动作条。
