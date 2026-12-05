@@ -489,6 +489,7 @@ E/AndroidRuntime: FATAL EXCEPTION: main
 - 评论组件从面板搬到播放叠夹层：`view_control_vod_action.xml` 新增 `chat` 行（样式按钮 + 输入框 + 发送），宽 300dp，夹在动作条的「缩放」与「字幕」之间，动作条 `gravity=center_vertical` 让文字项与输入框同一中线、行高随内容自适应；`dialog_sync_play.xml` 与 `SyncPlayDialog` 中的聊天区（标题、日志、预设短语、输入框）全部删除，面板只保留房间信息与用户列表。
 - 显示条件：`isFullscreen() && !isLock() && SyncPlayManager.isSyncing()`，其余情形恒隐藏；重连期间保持可见，避免输入中被打断。发送走既有的 `SyncPlayManager#sendChat()`，服务端回显后由 `Player#sendDanmaku()` 渲染，发送者同样只有一条。
 - 房间聊天以弹幕承载，因此发送时若弹幕开关处于关闭状态会临时打开；离开房间或退出播放页后恢复原值，用户手动切换过则以手动为准。
+- 控制叠层的自动隐藏以软键盘为信号：键盘弹出且输入框有焦点时不计时，键盘收起后重新计时；点击画面仍可立即收起。
 - 样式按钮打开 `DanmakuSettingDialog`，字号、透明度、描边、投影、样式与颜色均可边看边调。
 - 状态 HUD：新增 `view_sync_hud.xml`（`SyncPlayHud`）挂在 `activity_video.xml` 的 `video` 容器最上层，右对齐、`marginTop = ?attr/actionBarSize`（正好在返回键下方），底色沿用长按快进指示器的 `shape_widget`。三行独立增减：倍速行（图标 + `1.05` 之类）、等待行（`sync_play_overlay_wait`）、通知行（暂停/继续/进出房/换集等）。
 - 缓冲提示只有一个入口：HUD 显示时（全屏）由等待行承担，居中卡片 `SyncPlayOverlay` 自动让位；HUD 不在时（TV 端、手机未全屏）仍由该卡片提示；`addRemoteBuffering()` 不再额外发一条通知行。

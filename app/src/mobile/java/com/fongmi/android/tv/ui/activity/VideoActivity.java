@@ -8,6 +8,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -209,6 +210,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private boolean fullscreen;
     private boolean useParse;
     private boolean rotate;
+    private boolean imeVisible;
     private int orientation;
     private Runnable mR1;
     private Runnable mR2;
@@ -443,7 +445,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mObservePlayer = this::onPlayerObserved;
         mObserveSearch = this::onSearchObserved;
         mClock = Clock.create();
-        mR1 = this::hideControl;
+        mR1 = this::hideControlOnTimeout;
         mR2 = this::setTraffic;
         mR3 = this::setOrient;
         mR4 = this::showEmpty;
@@ -510,7 +512,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
             return true;
         });
         mBinding.control.action.chatInput.setOnFocusChangeListener((view, focused) -> {
-            if (!focused && isVisible(mBinding.control.getRoot())) setR1Callback();
+            if (!isVisible(mBinding.control.getRoot())) return;
+            // Typing owns the overlay: a hide already scheduled has to be dropped.
+            if (focused) App.removeCallbacks(mR1);
+            else setR1Callback();
         });
         mBinding.control.action.text.setOnLongClickListener(view -> onTextLong());
         mBinding.control.action.ending.setOnLongClickListener(view -> onEndingReset());
@@ -525,7 +530,24 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         ViewGroup.LayoutParams lp = mBinding.statusBar.getLayoutParams();
         lp.height = top;
         mBinding.statusBar.setLayoutParams(lp);
+        checkIme(insets.isVisible(WindowInsetsCompat.Type.ime()));
         return insets;
+    }
+
+    /** The soft keyboard is the only reliable sign that the user is actually typing. */
+    private void checkIme(boolean visible) {
+        if (imeVisible == visible) return;
+        imeVisible = visible;
+        // Closing the keyboard ends the typing session, so the overlay may hide again.
+        if (!visible && isVisible(mBinding.control.getRoot())) setR1Callback();
+    }
+
+    /** While the comment bar is being typed in, the overlay must not close itself. */
+    private boolean isTyping() {
+        // Below API 30 the keyboard insets are not reported; fall back to the focus alone.
+        boolean known = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
+        if (known && !imeVisible) return false;
+        return mBinding.control.action.chatInput.hasFocus();
     }
 
     private void setRecyclerView() {
@@ -1425,9 +1447,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         if (isLand() && isAutoRotate()) setRequestedOrientation(PlaybackOrientation.getLandAutoRotateOrientation());
     }
 
+    /** The idle timer never closes the overlay while the comment bar is being typed in. */
+    private void hideControlOnTimeout() {
+        if (isTyping()) return;
+        hideControl();
+    }
+
     private void setR1Callback() {
-        // The comment bar must not disappear while the user is typing on it.
-        if (isScrubbing() || mBinding.control.action.chatInput.hasFocus()) return;
+        if (isScrubbing() || isTyping()) return;
         App.post(mR1, Constant.INTERVAL_HIDE);
     }
 
