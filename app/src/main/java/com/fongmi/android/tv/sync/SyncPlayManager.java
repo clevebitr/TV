@@ -195,6 +195,7 @@ public final class SyncPlayManager {
     private volatile String notice = "";
     private volatile int noticeToken;
     private final Runnable tempoCheck = this::checkTempo;
+    private boolean tempoChecking;
 
     private SyncPlayManager() {
     }
@@ -664,6 +665,7 @@ public final class SyncPlayManager {
 
     private void resetTempo() {
         App.removeCallbacks(tempoCheck);
+        tempoChecking = false;
         tempo = 1f;
         Player target = player;
         if (target != null && target.hasMedia()) target.setSyncTempo(1f);
@@ -675,11 +677,19 @@ public final class SyncPlayManager {
      * 非 1 倍速时按固定间隔自检一次漂移，收敛后自行回到 1 倍速。
      */
     private void scheduleTempoCheck() {
-        App.removeCallbacks(tempoCheck);
-        if (tempo != 1f) App.post(tempoCheck, TEMPO_CHECK_INTERVAL);
+        if (tempo == 1f) {
+            App.removeCallbacks(tempoCheck);
+            tempoChecking = false;
+            return;
+        }
+        // 已经挂表就不再重置，否则频繁的状态更新会把自检一直往后推。
+        if (tempoChecking) return;
+        tempoChecking = true;
+        App.post(tempoCheck, TEMPO_CHECK_INTERVAL);
     }
 
     private void checkTempo() {
+        tempoChecking = false;
         Player target = player;
         if (target == null || !target.hasMedia() || roomPositionAt == 0) {
             resetTempo();
