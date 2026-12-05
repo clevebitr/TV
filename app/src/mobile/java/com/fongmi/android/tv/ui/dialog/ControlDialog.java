@@ -17,9 +17,13 @@ import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Parse;
 import com.fongmi.android.tv.databinding.ActivityVideoBinding;
 import com.fongmi.android.tv.databinding.DialogControlBinding;
+import com.fongmi.android.tv.playback.PlaybackAction;
 import com.fongmi.android.tv.player.PlayerManager;
+import com.fongmi.android.tv.setting.DanmakuSetting;
+import com.fongmi.android.tv.sync.SyncPlayManager;
 import com.fongmi.android.tv.ui.adapter.ParseAdapter;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
+import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Timer;
 import com.google.android.material.slider.Slider;
@@ -119,6 +123,12 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     }
 
     private void setSpeed(@NonNull Slider slider, float value, boolean fromUser) {
+        // The tempo layer of the room owns the playback rate while watching together.
+        if (fromUser && SyncPlayManager.get().isSpeedLocked()) {
+            Notify.show(R.string.sync_play_speed_locked);
+            slider.setValue(Math.max(player.getUserSpeed(), 0.5f));
+            return;
+        }
         parent.control.action.speed.setText(player.setSpeed(value));
         if (history != null) history.setSpeed(player.getUserSpeed());
     }
@@ -167,9 +177,12 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
 
     public void setPlayer() {
         binding.speed.setValue(Math.max(player.getUserSpeed(), 0.5f));
+        binding.speed.setEnabled(!SyncPlayManager.get().isSpeedLocked());
         binding.player.setText(parent.control.action.player.getText());
-        binding.decode.setVisibility(parent.control.action.decode.getVisibility());
-        binding.danmaku.setVisibility(parent.control.action.danmaku.getVisibility());
+        // The action row is compacted while watching together, so the panels of this menu derive
+        // their rows from the player instead of mirroring the row.
+        binding.decode.setVisibility(View.VISIBLE);
+        binding.danmaku.setVisibility(DanmakuSetting.isLoad() ? View.VISIBLE : View.GONE);
     }
 
     public void setParseVisible(boolean visible) {
@@ -178,15 +191,15 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     }
 
     public void setTrackVisible() {
-        binding.text.setVisibility(parent.control.action.text.getVisibility());
-        binding.audio.setVisibility(parent.control.action.audio.getVisibility());
-        binding.video.setVisibility(parent.control.action.video.getVisibility());
+        binding.text.setVisibility(PlaybackAction.hasTextTrack(player) ? View.VISIBLE : View.GONE);
+        binding.audio.setVisibility(PlaybackAction.hasAudioTrack(player) ? View.VISIBLE : View.GONE);
+        binding.video.setVisibility(PlaybackAction.hasVideoTrack(player) ? View.VISIBLE : View.GONE);
         binding.track.setVisibility(binding.text.getVisibility() == View.GONE && binding.audio.getVisibility() == View.GONE && binding.video.getVisibility() == View.GONE ? View.GONE : View.VISIBLE);
     }
 
     public void setMediaOptionVisible() {
-        binding.edition.setVisibility(parent.control.action.edition.getVisibility());
-        binding.chapter.setVisibility(parent.control.action.chapter.getVisibility());
+        binding.edition.setVisibility(PlaybackAction.hasEdition(player) ? View.VISIBLE : View.GONE);
+        binding.chapter.setVisibility(PlaybackAction.hasChapter(player) ? View.VISIBLE : View.GONE);
     }
 
     @Override

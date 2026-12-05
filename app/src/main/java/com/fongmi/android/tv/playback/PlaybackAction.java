@@ -78,15 +78,15 @@ public final class PlaybackAction {
         return player == null ? "" : player.getSpeedText();
     }
 
-    private static boolean hasTextTrack(PlayerManager player) {
+    public static boolean hasTextTrack(PlayerManager player) {
         return player != null && (player.haveTrack(C.TRACK_TYPE_TEXT) || player.isVod());
     }
 
-    private static boolean hasAudioTrack(PlayerManager player) {
+    public static boolean hasAudioTrack(PlayerManager player) {
         return player != null && player.haveTrack(C.TRACK_TYPE_AUDIO);
     }
 
-    private static boolean hasVideoTrack(PlayerManager player) {
+    public static boolean hasVideoTrack(PlayerManager player) {
         return player != null && player.haveTrack(C.TRACK_TYPE_VIDEO);
     }
 
@@ -94,11 +94,11 @@ public final class PlaybackAction {
         return player != null && player.isVod();
     }
 
-    private static boolean hasEdition(PlayerManager player) {
+    public static boolean hasEdition(PlayerManager player) {
         return player != null && player.haveEdition();
     }
 
-    private static boolean hasChapter(PlayerManager player) {
+    public static boolean hasChapter(PlayerManager player) {
         return player != null && player.haveChapter();
     }
 

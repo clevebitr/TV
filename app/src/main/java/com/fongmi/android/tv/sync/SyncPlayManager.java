@@ -93,6 +93,9 @@ public final class SyncPlayManager {
 
         default void onChatChanged() {
         }
+
+        default void onNoticeChanged() {
+        }
     }
 
     private static final long SEEK_DRIFT = 4000;
@@ -122,6 +125,8 @@ public final class SyncPlayManager {
     private static final long RECONNECT_MAX_DELAY = 16000;
     private static final long CHAT_INTERVAL = 1200;
     private static final int CHAT_LOG_MAX = 30;
+    /** A status row stays on screen long enough to be read, then yields to the next one. */
+    private static final long NOTICE_DURATION = 4000;
 
     private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "SyncPlay");
@@ -189,6 +194,9 @@ public final class SyncPlayManager {
     private volatile long lastChatAt;
     private final List<String> chatLog = new CopyOnWriteArrayList<>();
     private final Map<String, Runnable> bufferingHardTimeouts = new ConcurrentHashMap<>();
+    private volatile boolean hudEnabled;
+    private volatile String notice = "";
+    private volatile int noticeToken;
 
     private SyncPlayManager() {
     }
@@ -256,6 +264,35 @@ public final class SyncPlayManager {
 
     public int getUserCount() {
         return users.length;
+    }
+
+    /** True while the user is in a room; a reconnecting session still belongs to the room. */
+    public boolean isInRoom() {
+        return !TextUtils.isEmpty(room) || connecting || reconnecting;
+    }
+
+    /** Speed belongs to the room while watching together: the tempo layer owns the rate. */
+    public boolean isSpeedLocked() {
+        return isInRoom();
+    }
+
+    public boolean isHudEnabled() {
+        return hudEnabled;
+    }
+
+    /** The overlay is only usable in fullscreen; elsewhere status messages fall back to toasts. */
+    public void setHudEnabled(boolean enabled) {
+        if (hudEnabled == enabled) return;
+        hudEnabled = enabled;
+        dispatchNotice();
+    }
+
+    public String getNotice() {
+        return notice;
+    }
+
+    public float getTempo() {
+        return tempo;
     }
 
     public void connect(@NonNull SyncPlayEndpoint endpoint, boolean tls, @NonNull String room, @NonNull String nickname) {
@@ -419,8 +456,11 @@ public final class SyncPlayManager {
         switchUntil = 0;
         resumeGraceUntil = 0;
         clearBuffering();
+        notice = "";
+        noticeToken++;
         dispatchUsers();
         dispatchRtt();
+        dispatchNotice();
     }
 
     public List<String> getChatLog() {
@@ -428,16 +468,17 @@ public final class SyncPlayManager {
     }
 
     /** Sends a chat message to the room; it comes back from the server and is rendered once. */
-    public void sendChat(@Nullable String text) {
+    public boolean sendChat(@Nullable String text) {
         SyncPlayClient current = client;
-        if (current == null || TextUtils.isEmpty(text)) return;
+        if (current == null || TextUtils.isEmpty(text)) return false;
         long timestamp = SystemClock.elapsedRealtime();
         if (timestamp - lastChatAt < CHAT_INTERVAL) {
-            toast(ResUtil.getString(R.string.sync_play_chat_slow));
-            return;
+            notice(ResUtil.getString(R.string.sync_play_chat_slow));
+            return false;
         }
         lastChatAt = timestamp;
         current.sendChat(text.trim());
+        return true;
     }
 
     private void appendChat(String name, String message) {
@@ -507,7 +548,7 @@ public final class SyncPlayManager {
         }
         if (playWhenReady && !remoteBuffering.isEmpty()) {
             target.pause();
-            toast(ResUtil.getString(R.string.sync_play_buffering_wait, remoteBuffering.iterator().next()));
+            notice(ResUtil.getString(R.string.sync_play_buffering_wait, remoteBuffering.iterator().next()));
             return;
         }
         localUntil = SystemClock.elapsedRealtime() + REMOTE_WINDOW;
@@ -614,18 +655,22 @@ public final class SyncPlayManager {
             // Players without a speed command would be retried on every single state.
             tempoUnsupported = true;
             tempo = 1f;
+            dispatchNotice();
             return;
         }
         if (tempo == value) return;
         tempo = value;
         log("tempo %.2f", value);
-        if (value != 1f) toast(ResUtil.getString(R.string.sync_play_tempo, value));
+        // The overlay carries the tempo row itself, so only the toast fallback needs a sentence.
+        if (hudEnabled) dispatchNotice();
+        else if (value != 1f) Notify.show(ResUtil.getString(R.string.sync_play_tempo, value));
     }
 
     private void resetTempo() {
         tempo = 1f;
         Player target = player;
         if (target != null && target.hasMedia()) target.setSyncTempo(1f);
+        dispatchNotice();
     }
 
     /** Latency aware dead band: a laggy link makes the remote position estimate jitter. */
@@ -737,7 +782,7 @@ public final class SyncPlayManager {
         localUntil = SystemClock.elapsedRealtime() + REMOTE_WINDOW;
         localPlaying = false;
         dispatchBuffering();
-        toast(ResUtil.getString(R.string.sync_play_buffering_self));
+        notice(ResUtil.getString(R.string.sync_play_buffering_self));
     }
 
     /** Sends an unpause state for the buffering client before it leaves the room. */
@@ -959,7 +1004,7 @@ public final class SyncPlayManager {
             if (buffering) bufferingPaused = true;
             else {
                 bufferingPaused = false;
-                if (position > 0) toast(ResUtil.getString(R.string.sync_play_paused, setBy));
+                if (position > 0) notice(ResUtil.getString(R.string.sync_play_paused, setBy));
             }
         } else if (!state.paused() && !target.isPlayWhenReady()) {
             remotePaused = false;
@@ -969,9 +1014,9 @@ public final class SyncPlayManager {
             localPlaying = true;
             if (bufferingPaused && remoteBuffering.isEmpty()) {
                 bufferingPaused = false;
-                toast(ResUtil.getString(R.string.sync_play_buffering_done, setBy));
+                notice(ResUtil.getString(R.string.sync_play_buffering_done, setBy));
             } else if (!buffering && position > 0) {
-                toast(ResUtil.getString(R.string.sync_play_played, setBy));
+                notice(ResUtil.getString(R.string.sync_play_played, setBy));
             }
         }
         // The buffering period is over; a manual pause from now on belongs to the user.
@@ -1018,7 +1063,7 @@ public final class SyncPlayManager {
         // member that fills its buffer.
         pauseForBuffering();
         dispatchBuffering();
-        toast(ResUtil.getString(R.string.sync_play_buffering, name));
+        notice(ResUtil.getString(R.string.sync_play_buffering, name));
         scheduleBufferingTimeout(name);
         scheduleBufferingHardTimeout(name);
     }
@@ -1046,7 +1091,7 @@ public final class SyncPlayManager {
             if (hard != null) App.removeCallbacks(hard);
             log("remote buffering timeout: %s", name);
             dispatchBuffering();
-            toast(ResUtil.getString(R.string.sync_play_buffering_timeout, name));
+            notice(ResUtil.getString(R.string.sync_play_buffering_timeout, name));
             resumeIfBufferingPaused();
         };
         Runnable old = bufferingTimeouts.put(name, timeout);
@@ -1063,7 +1108,7 @@ public final class SyncPlayManager {
             if (!remoteBuffering.contains(name)) return;
             log("remote buffering stuck: %s", name);
             clearRemoteBuffering(name);
-            toast(ResUtil.getString(R.string.sync_play_buffering_stuck, name));
+            notice(ResUtil.getString(R.string.sync_play_buffering_stuck, name));
             resumeIfBufferingPaused();
         };
         Runnable old = bufferingHardTimeouts.put(name, timeout);
@@ -1167,10 +1212,10 @@ public final class SyncPlayManager {
                 pendingRemote = null;
                 pendingRemoteBy = "";
                 authority = null;
-                if (!TextUtils.isEmpty(by)) toast(ResUtil.getString(R.string.sync_play_file, by, item.getEpisode()));
+                if (!TextUtils.isEmpty(by)) notice(ResUtil.getString(R.string.sync_play_file, by, item.getEpisode()));
             } else {
                 switchPending = false;
-                if (notifyFailure) toast(ResUtil.getString(R.string.sync_play_switch_fail, item.getEpisode()));
+                if (notifyFailure) notice(ResUtil.getString(R.string.sync_play_switch_fail, item.getEpisode()));
             }
         } finally {
             applyingRemote = false;
@@ -1232,6 +1277,32 @@ public final class SyncPlayManager {
         for (Listener listener : listeners) listener.onRttChanged();
     }
 
+    private void dispatchNotice() {
+        for (Listener listener : listeners) listener.onNoticeChanged();
+    }
+
+    /**
+     * Reports a room status message. The player overlay shows it while the user watches in
+     * fullscreen; outside fullscreen there is no overlay to draw on, so it becomes a toast.
+     */
+    private void notice(String message) {
+        if (TextUtils.isEmpty(message)) return;
+        if (!hudEnabled) {
+            Notify.show(message);
+            return;
+        }
+        int token = ++noticeToken;
+        notice = message;
+        dispatchNotice();
+        App.post(() -> clearNotice(token), NOTICE_DURATION);
+    }
+
+    private void clearNotice(int token) {
+        if (token != noticeToken) return;
+        notice = "";
+        dispatchNotice();
+    }
+
     private void toast(String message) {
         if (!TextUtils.isEmpty(message)) Notify.show(message);
     }
@@ -1267,7 +1338,7 @@ public final class SyncPlayManager {
                 updateStatus(ResUtil.getString(R.string.sync_play_server_info, endpoint));
                 dispatchSession();
                 requestUsers();
-                if (!TextUtils.isEmpty(motd)) toast(motd);
+                if (!TextUtils.isEmpty(motd)) notice(motd);
             });
         }
 
@@ -1279,12 +1350,12 @@ public final class SyncPlayManager {
                 if ("init".equals(type)) {
                     if (TextUtils.isEmpty(name)) {
                         authority = null;
-                        toast(ResUtil.getString(R.string.sync_play_only_user));
+                        notice(ResUtil.getString(R.string.sync_play_only_user));
                         // The empty room must adopt our own episode as the room timeline.
                         onLocalMediaChanged();
                     } else {
                         authority = name;
-                        toast(ResUtil.getString(R.string.sync_play_follow_user, name));
+                        notice(ResUtil.getString(R.string.sync_play_follow_user, name));
                         requestUsers();
                     }
                     return;
@@ -1292,11 +1363,11 @@ public final class SyncPlayManager {
                 if (name.equals(username)) return;
                 if ("joined".equals(type)) {
                     addUser(name);
-                    toast(ResUtil.getString(R.string.sync_play_joined, name));
+                    notice(ResUtil.getString(R.string.sync_play_joined, name));
                 } else if ("left".equals(type)) {
                     onUserLeft(name);
                     removeUser(name);
-                    toast(ResUtil.getString(R.string.sync_play_left_user, name));
+                    notice(ResUtil.getString(R.string.sync_play_left_user, name));
                 }
                 requestUsers();
             });

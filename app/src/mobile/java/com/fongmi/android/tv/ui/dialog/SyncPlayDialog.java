@@ -7,7 +7,6 @@ import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -112,15 +111,6 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
         binding.saveServer.setOnClickListener(view -> saveServer());
         binding.leave.setOnClickListener(view -> SyncPlayManager.get().leave());
         binding.refresh.setOnClickListener(view -> SyncPlayManager.get().requestUsers());
-        binding.chatSend.setOnClickListener(view -> submitChat());
-        binding.chatWait.setOnClickListener(view -> sendChat(ResUtil.getString(R.string.sync_play_chat_wait)));
-        binding.chatStart.setOnClickListener(view -> sendChat(ResUtil.getString(R.string.sync_play_chat_start)));
-        binding.chatLol.setOnClickListener(view -> sendChat(ResUtil.getString(R.string.sync_play_chat_lol)));
-        binding.chatInput.setOnEditorActionListener((view, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_SEND && action != EditorInfo.IME_ACTION_DONE) return false;
-            submitChat();
-            return true;
-        });
         binding.tls.setOnCheckedChangeListener((button, checked) -> {
             if (binding == null || !customSelected) return;
             customTls = checked;
@@ -221,31 +211,6 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
         render();
     }
 
-    private void submitChat() {
-        if (binding == null) return;
-        String value = text(binding.chatInput);
-        if (value.isEmpty()) return;
-        sendChat(value);
-        binding.chatInput.setText("");
-    }
-
-    private void sendChat(String text) {
-        SyncPlayManager manager = SyncPlayManager.get();
-        if (!manager.isConnected()) return;
-        manager.sendChat(text);
-    }
-
-    private void renderChat() {
-        List<String> log = SyncPlayManager.get().getChatLog();
-        if (log.isEmpty()) {
-            binding.chatLog.setVisibility(View.GONE);
-            return;
-        }
-        List<String> tail = log.subList(Math.max(0, log.size() - 5), log.size());
-        binding.chatLog.setText(TextUtils.join("\n", tail));
-        binding.chatLog.setVisibility(View.VISIBLE);
-    }
-
     private boolean tlsValue() {
         if (!customSelected) return true;
         updateCustomAddress();
@@ -319,12 +284,6 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
         render();
     }
 
-    @Override
-    public void onChatChanged() {
-        if (getView() == null) return;
-        renderChat();
-    }
-
     private void render() {
         if (binding == null) return;
         SyncPlayManager manager = SyncPlayManager.get();
@@ -375,13 +334,6 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
         binding.info.setVisibility(TextUtils.isEmpty(room) ? View.GONE : View.VISIBLE);
         binding.latency.setText(latency);
         renderUsers(manager.getUsers(), manager.getUsername());
-        // Chat needs the socket, so it only appears while the room is actually connected.
-        boolean connected = manager.isConnected();
-        binding.chatTitle.setVisibility(connected ? View.VISIBLE : View.GONE);
-        binding.chatPresets.setVisibility(connected ? View.VISIBLE : View.GONE);
-        binding.chatRow.setVisibility(connected ? View.VISIBLE : View.GONE);
-        if (connected) renderChat();
-        else binding.chatLog.setVisibility(View.GONE);
         binding.leave.setEnabled(true);
     }
 

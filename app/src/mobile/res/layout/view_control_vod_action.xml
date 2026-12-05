@@ -30,6 +30,14 @@
             android:visibility="gone"
             tools:visibility="visible" />
 
+        <!-- Entry of the control sheet while the action row is compacted for the comment bar. -->
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/more"
+            style="@style/Control"
+            android:text="@string/play_more"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/player"
             style="@style/Control"

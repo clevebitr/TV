@@ -477,3 +477,28 @@ E/AndroidRuntime: FATAL EXCEPTION: main
 - 两端进同一房间，A 发一句话：B 立刻以弹幕形式看到，A 自己也看到一次（不是两次）。
 - 面板日志保留最近 5 条，重连后不清空、退出房间后清空。
 - 服务端 `--disable-chat` 时发送不报错、也不显示。
+
+---
+
+## 新增：评论叠夹层与状态 HUD — 已实现（待验证）
+
+**背景**：房间聊天原先放在「一起看」面板里，看剧时发一句话要先暂停全屏、唤出面板；同步状态（暂停、等待缓冲、倍速微调）只靠 Toast，全屏时既挡画面又留不住。
+
+**实现**
+
+- 评论组件从面板搬到播放叠夹层：`view_control_vod.xml` 新增 `chat` 行（样式按钮 + 输入框 + 发送），位于控制条 `seek` 之上；`dialog_sync_play.xml` 与 `SyncPlayDialog` 中的聊天区（标题、日志、预设短语、输入框）全部删除，面板只保留房间信息与用户列表。
+- 显示条件：`isFullscreen() && !isLock() && SyncPlayManager.isConnected()`，其余情形恒隐藏；发送走既有的 `SyncPlayManager#sendChat()`，服务端回显后由 `Player#sendDanmaku()` 渲染，发送者同样只有一条。
+- 样式按钮打开 `DanmakuSettingDialog`，字号、透明度、描边、投影、样式与颜色均可边看边调。
+- 状态 HUD：新增 `view_sync_hud.xml`（`SyncPlayHud`）挂在 `activity_video.xml` 的 `video` 容器最上层，右对齐、`marginTop = ?attr/actionBarSize`（正好在返回键下方），底色沿用长按快进指示器的 `shape_widget`。三行独立增减：倍速行（图标 + `1.05` 之类）、等待行（`sync_play_overlay_wait`）、通知行（暂停/继续/进出房/换集等）。
+- `SyncPlayManager` 增加 `hudEnabled/notice`：全屏时状态文案进 HUD（4 秒后自动消失，连续消息覆盖上一条），非全屏或无 HUD 时回落 `Notify.show()`，行为与改动前一致。
+- `applyTempo()` 不再弹 Toast：倍速变化只推 `onNoticeChanged` 让 HUD 刷新，回到容差并 `resetTempo()` 后该行自动消失。
+- 倍速锁定：`SyncPlayManager#isSpeedLocked()` 为真时，动作条的倍速项隐藏、`onSpeed()` 提示「房间内无法调整倍速」、长按加速手势（`onSpeedUp/onSpeedEnd`）直接忽略、`ControlDialog` 的倍速滑杆禁用并回弹。
+- 手机端收纳：动作条在房间内被压缩（隐藏播放器/解码/重播/重复/缩放/片头片尾/倍速/弹幕源/版本/章节），空出的位置放「更多」，点击打开既有的 `ControlDialog`；该面板的可见性改由 `PlaybackAction.hasXxx(player)` 推导，不再镜像被压缩的动作条。
+
+**验证要点**
+
+- 未进房间、房间未连上、锁屏状态下叠夹层都没有评论行。
+- 两端同房：A 在叠夹层发一句话，两端各出现一次弹幕；1.2 秒内连发只提示「发得太快了」，输入框内容保留。
+- 偏差进入 `TEMPO_DRIFT` 后右上角出现倍速行，追平后自动消失；与「房间暂停」同时发生时 HUD 自动增高为两行。
+- 退出全屏后状态提示恢复 Toast，倍速行不显示。
+- 房间内长按画面不再加速；设置面板的倍速滑杆不可拖动。

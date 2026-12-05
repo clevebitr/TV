@@ -29,6 +29,7 @@
     <string name="pause">暂停</string>
     <string name="play_op">片头</string>
     <string name="play_ed">片尾</string>
+    <string name="play_more">更多</string>
     <string name="play_exo">EXO</string>
     <string name="play_mpv">MPV</string>
     <string name="play_other">其它</string>
@@ -355,6 +356,9 @@
     <string name="sync_play_chat">房间聊天（以弹幕显示）</string>
     <string name="sync_play_chat_hint">发弹幕…</string>
     <string name="sync_play_chat_send">发送</string>
+    <string name="sync_play_chat_style">弹幕样式</string>
+    <string name="sync_play_speed_locked">一起看房间内无法调整倍速</string>
+    <string name="sync_play_hud_tempo">同步中 %1$s 倍</string>
     <string name="sync_play_chat_slow">发得太快了</string>
     <string name="sync_play_chat_wait">等我一下</string>
     <string name="sync_play_chat_start">开始了</string>

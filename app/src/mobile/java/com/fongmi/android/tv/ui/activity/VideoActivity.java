@@ -18,6 +18,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
@@ -49,6 +50,7 @@ import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.CastVideo;
 import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.bean.Episode;
+import com.fongmi.android.tv.sync.SyncPlayHud;
 import com.fongmi.android.tv.sync.SyncPlayItem;
 import com.fongmi.android.tv.sync.SyncPlayManager;
 import com.fongmi.android.tv.sync.SyncPlayOverlay;
@@ -82,6 +84,7 @@ import com.fongmi.android.tv.ui.dialog.CastDialog;
 import com.fongmi.android.tv.ui.dialog.ChapterDialog;
 import com.fongmi.android.tv.ui.dialog.ControlDialog;
 import com.fongmi.android.tv.ui.dialog.DanmakuDialog;
+import com.fongmi.android.tv.ui.dialog.DanmakuSettingDialog;
 import com.fongmi.android.tv.ui.dialog.EditionDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeGridDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeListDialog;
@@ -119,7 +122,7 @@ import java.io.File;
 import java.util.List;
 import java.util.Objects;
 
-public class VideoActivity extends PlaybackActivity implements Clock.Callback, CustomKeyDown.Listener, TrackDialog.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener {
+public class VideoActivity extends PlaybackActivity implements Clock.Callback, CustomKeyDown.Listener, TrackDialog.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, SyncPlayManager.Listener {
 
     private ActivityVideoBinding mBinding;
 
@@ -130,6 +133,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private int pendingIndex = -1;
     private Episode syncEpisode;
     private SyncPlayOverlay syncOverlay;
+    private SyncPlayHud syncHud;
+    private boolean actionCrowded;
     private boolean syncSwitching;
     private long syncSwitchAt;
     private String syncSwitchName;
@@ -449,6 +454,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         showProgress();
         setAnimator();
         syncOverlay = SyncPlayOverlay.attach(mBinding.video);
+        syncHud = SyncPlayHud.attach(mBinding.syncHud);
+        SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
     }
 
     @Override
@@ -492,6 +499,17 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.action.chapter.setOnClickListener(view -> onChapter());
         mBinding.control.action.episodes.setOnClickListener(view -> onEpisodes());
         mBinding.control.action.together.setOnClickListener(view -> onTogether());
+        mBinding.control.action.more.setOnClickListener(view -> onMore());
+        mBinding.control.chatSend.setOnClickListener(view -> submitChat());
+        mBinding.control.chatStyle.setOnClickListener(view -> onChatStyle());
+        mBinding.control.chatInput.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEND && action != EditorInfo.IME_ACTION_DONE) return false;
+            submitChat();
+            return true;
+        });
+        mBinding.control.chatInput.setOnFocusChangeListener((view, focused) -> {
+            if (!focused && isVisible(mBinding.control.getRoot())) setR1Callback();
+        });
         mBinding.control.action.text.setOnLongClickListener(view -> onTextLong());
         mBinding.control.action.ending.setOnLongClickListener(view -> onEndingReset());
         mBinding.control.action.opening.setOnLongClickListener(view -> onOpeningReset());
@@ -1084,6 +1102,34 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         SyncPlayDialog.create().show(this);
     }
 
+    /** Opens the control sheet, which holds the actions removed from the compacted action row. */
+    private void onMore() {
+        onSetting();
+        setR1Callback();
+    }
+
+    /** Sends the text of the comment bar to the room; it comes back as danmaku on every member. */
+    private void submitChat() {
+        if (!SyncPlayManager.get().isConnected()) return;
+        CharSequence text = mBinding.control.chatInput.getText();
+        if (text == null || text.toString().trim().isEmpty()) return;
+        // Room chat is rendered as danmaku, so a hidden danmaku layer would swallow the comment.
+        if (!DanmakuSetting.isShow()) onDanmakuShow();
+        if (SyncPlayManager.get().sendChat(text.toString())) mBinding.control.chatInput.setText("");
+        setR1Callback();
+    }
+
+    /** Joining or leaving the room changes whether the overlay can offer the comment bar. */
+    @Override
+    public void onSessionChanged() {
+        if (isVisible(mBinding.control.getRoot())) updateChatBar();
+    }
+
+    private void onChatStyle() {
+        DanmakuSettingDialog.create().player(player()).show(this);
+        setR1Callback();
+    }
+
     private void onDanmakuShow() {
         DanmakuSetting.putShow(!DanmakuSetting.isShow());
         checkDanmakuImg();
@@ -1109,6 +1155,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void onSpeed() {
+        if (SyncPlayManager.get().isSpeedLocked()) {
+            Notify.show(R.string.sync_play_speed_locked);
+            return;
+        }
         mVod.setSpeed(PlaybackAction.addSpeed(player(), mBinding.control.action.speed));
         setR1Callback();
     }
@@ -1290,13 +1340,46 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.bottom.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.back.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.top.setVisibility(isLock() ? View.GONE : View.VISIBLE);
+        updateChatBar();
         mBinding.control.getRoot().setVisibility(View.VISIBLE);
         setR1Callback();
     }
 
+    /**
+     * The comment bar only exists inside a connected room, and it needs the fullscreen overlay to
+     * have room next to the player. The freed space goes to the comment bar: the actions that the
+     * control sheet already offers move there instead of staying in the crowded action row.
+     */
+    private void updateChatBar() {
+        boolean chat = isFullscreen() && !isLock() && SyncPlayManager.get().isConnected();
+        mBinding.control.chat.setVisibility(chat ? View.VISIBLE : View.GONE);
+        applyActionCrowded(chat);
+    }
+
+    private void applyActionCrowded(boolean crowded) {
+        boolean changed = actionCrowded != crowded;
+        actionCrowded = crowded;
+        if (crowded) {
+            View[] hidden = {mBinding.control.action.player, mBinding.control.action.decode, mBinding.control.action.repeat, mBinding.control.action.scale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed, mBinding.control.action.danmaku, mBinding.control.action.edition, mBinding.control.action.chapter};
+            for (View view : hidden) view.setVisibility(View.GONE);
+            mBinding.control.action.more.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (!changed) return;
+        View[] shown = {mBinding.control.action.player, mBinding.control.action.decode, mBinding.control.action.repeat, mBinding.control.action.scale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed};
+        for (View view : shown) view.setVisibility(View.VISIBLE);
+        mBinding.control.action.more.setVisibility(View.GONE);
+        mBinding.control.action.danmaku.setVisibility(DanmakuSetting.isLoad() ? View.VISIBLE : View.GONE);
+        setMediaOptionVisible();
+    }
+
     private void hideControl() {
-        mBinding.control.getRoot().setVisibility(View.GONE);
         App.removeCallbacks(mR1);
+        if (mBinding.control.chatInput.hasFocus()) {
+            Util.hideKeyboard(mBinding.control.chatInput);
+            mBinding.control.chatInput.clearFocus();
+        }
+        mBinding.control.getRoot().setVisibility(View.GONE);
     }
 
     private void hideSheet() {
@@ -1314,7 +1397,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     private void setR1Callback() {
-        if (isScrubbing()) return;
+        // The comment bar must not disappear while the user is typing on it.
+        if (isScrubbing() || mBinding.control.chatInput.hasFocus()) return;
         App.post(mR1, Constant.INTERVAL_HIDE);
     }
 
@@ -1591,10 +1675,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     private void setTrackVisible() {
         PlaybackAction.setTracks(player(), mBinding.control.action.text, mBinding.control.action.audio, mBinding.control.action.video);
+        applyActionCrowded(actionCrowded);
     }
 
     private void setMediaOptionVisible() {
         PlaybackAction.setMediaOptions(player(), mBinding.control.action.edition, mBinding.control.action.chapter);
+        applyActionCrowded(actionCrowded);
     }
 
     private MediaMetadata buildMetadata() {
@@ -1621,6 +1707,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     private void setFullscreen(boolean fullscreen) {
         Util.toggleFullscreen(this, this.fullscreen = fullscreen);
+        // Outside fullscreen the player overlay has no room for the status stack.
+        SyncPlayManager.get().setHudEnabled(fullscreen && !isInPictureInPictureMode());
     }
 
     public boolean isUseParse() {
@@ -1667,6 +1755,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     @Override
     public void onSpeedUp() {
+        // The room owns the playback rate, so the long press must not change it.
+        if (SyncPlayManager.get().isSpeedLocked()) return;
         if (!player().isPlaying()) return;
         mBinding.widget.speed.setVisibility(View.VISIBLE);
         mBinding.widget.speed.startAnimation(ResUtil.getAnim(R.anim.forward));
@@ -1676,6 +1766,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     public void onSpeedEnd() {
         mBinding.widget.speed.clearAnimation();
+        if (SyncPlayManager.get().isSpeedLocked()) return;
         PlaybackAction.setSpeed(player(), mBinding.control.action.speed, mHistory.getSpeed());
     }
 
@@ -1773,6 +1864,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, @NonNull Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        SyncPlayManager.get().setHudEnabled(!isInPictureInPictureMode && isFullscreen());
         if (!isFullscreen()) setVideoView(isInPictureInPictureMode);
         updateTabletChrome();
         resizeTablet();
@@ -1811,7 +1903,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     protected void onStart() {
         super.onStart();
         SyncPlayManager.get().setEpisodeHandler(syncEpisodeHandler);
+        SyncPlayManager.get().addListener(this);
+        SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
         if (syncOverlay != null) syncOverlay.render();
+        if (syncHud != null) syncHud.render();
         mClock.stop().start();
         setAudioOnly(false);
         setStop(false);
@@ -1821,6 +1916,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     protected void onStop() {
         super.onStop();
         SyncPlayManager.get().clearEpisodeHandler(syncEpisodeHandler);
+        SyncPlayManager.get().removeListener(this);
         if (PlayerSetting.isBackgroundOff()) mClock.stop();
         if (!isAudioOnly()) setStop(true);
     }
@@ -1841,7 +1937,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     @Override
     protected void onDestroy() {
         if (isFinishing()) SyncPlayManager.get().leave();
+        SyncPlayManager.get().setHudEnabled(false);
         if (syncOverlay != null) syncOverlay.detach();
+        if (syncHud != null) syncHud.detach();
         mClock.release();
         saveHistory(true);
         Timer.get().reset();
