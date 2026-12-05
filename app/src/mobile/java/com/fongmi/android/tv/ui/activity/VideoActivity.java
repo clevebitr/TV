@@ -502,14 +502,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
         mBinding.control.action.episodes.setOnClickListener(view -> onEpisodes());
         mBinding.control.action.together.setOnClickListener(view -> onTogether());
         mBinding.control.action.moreAction.setOnClickListener(view -> onMoreAction());
-        mBinding.control.chatSend.setOnClickListener(view -> submitChat());
-        mBinding.control.chatStyle.setOnClickListener(view -> onChatStyle());
-        mBinding.control.chatInput.setOnEditorActionListener((view, action, event) -> {
+        mBinding.control.action.chatSend.setOnClickListener(view -> submitChat());
+        mBinding.control.action.chatStyle.setOnClickListener(view -> onChatStyle());
+        mBinding.control.action.chatInput.setOnEditorActionListener((view, action, event) -> {
             if (action != EditorInfo.IME_ACTION_SEND && action != EditorInfo.IME_ACTION_DONE) return false;
             submitChat();
             return true;
         });
-        mBinding.control.chatInput.setOnFocusChangeListener((view, focused) -> {
+        mBinding.control.action.chatInput.setOnFocusChangeListener((view, focused) -> {
             if (!focused && isVisible(mBinding.control.getRoot())) setR1Callback();
         });
         mBinding.control.action.text.setOnLongClickListener(view -> onTextLong());
@@ -1113,16 +1113,16 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     /** Sends the text of the comment bar to the room; it comes back as danmaku on every member. */
     private void submitChat() {
         if (!SyncPlayManager.get().isConnected()) return;
-        CharSequence text = mBinding.control.chatInput.getText();
+        CharSequence text = mBinding.control.action.chatInput.getText();
         if (text == null || text.toString().trim().isEmpty()) return;
         // A rejected message keeps the focus so the text can be sent again after the pause.
         if (!SyncPlayManager.get().sendChat(text.toString())) return;
         // Room chat is rendered as danmaku, so a hidden danmaku layer would swallow the comment.
         enableDanmakuForChat();
-        mBinding.control.chatInput.setText("");
+        mBinding.control.action.chatInput.setText("");
         // Releasing the focus lets the control overlay hide itself again.
-        Util.hideKeyboard(mBinding.control.chatInput);
-        mBinding.control.chatInput.clearFocus();
+        Util.hideKeyboard(mBinding.control.action.chatInput);
+        mBinding.control.action.chatInput.clearFocus();
         setR1Callback();
     }
 
@@ -1373,13 +1373,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     }
 
     /**
-     * The comment bar only exists inside a connected room, and it needs the fullscreen overlay to
-     * have room next to the player. The freed space goes to the comment bar: the actions that the
-     * control sheet already offers move there instead of staying in the crowded action row.
+     * The comment bar only exists inside a connected room, and it lives in the action row, where it
+     * needs horizontal room. The freed space goes to the comment bar: the actions that the control
+     * sheet already offers move there instead of staying in the crowded action row.
      */
     private void updateChatBar() {
         boolean chat = isFullscreen() && !isLock() && SyncPlayManager.get().isSyncing();
-        mBinding.control.chat.setVisibility(chat ? View.VISIBLE : View.GONE);
+        mBinding.control.action.chat.setVisibility(chat ? View.VISIBLE : View.GONE);
         applyActionCrowded(chat);
     }
 
@@ -1403,9 +1403,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
     private void hideControl() {
         // Clearing the focus first keeps the soft keyboard in step; the focus listener posts the
         // hide again, so the pending callback is dropped afterwards instead of before.
-        if (mBinding.control.chatInput.hasFocus()) {
-            Util.hideKeyboard(mBinding.control.chatInput);
-            mBinding.control.chatInput.clearFocus();
+        if (mBinding.control.action.chatInput.hasFocus()) {
+            Util.hideKeyboard(mBinding.control.action.chatInput);
+            mBinding.control.action.chatInput.clearFocus();
         }
         App.removeCallbacks(mR1);
         mBinding.control.getRoot().setVisibility(View.GONE);
@@ -1427,7 +1427,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, C
 
     private void setR1Callback() {
         // The comment bar must not disappear while the user is typing on it.
-        if (isScrubbing() || mBinding.control.chatInput.hasFocus()) return;
+        if (isScrubbing() || mBinding.control.action.chatInput.hasFocus()) return;
         App.post(mR1, Constant.INTERVAL_HIDE);
     }
 

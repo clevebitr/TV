@@ -486,7 +486,7 @@ E/AndroidRuntime: FATAL EXCEPTION: main
 
 **实现**
 
-- 评论组件从面板搬到播放叠夹层：`view_control_vod.xml` 新增 `chat` 行（样式按钮 + 输入框 + 发送），位于控制条 `seek` 之上；`dialog_sync_play.xml` 与 `SyncPlayDialog` 中的聊天区（标题、日志、预设短语、输入框）全部删除，面板只保留房间信息与用户列表。
+- 评论组件从面板搬到播放叠夹层：`view_control_vod_action.xml` 新增 `chat` 行（样式按钮 + 输入框 + 发送），宽 300dp，夹在动作条的「缩放」与「字幕」之间，动作条 `gravity=center_vertical` 让文字项与输入框同一中线、行高随内容自适应；`dialog_sync_play.xml` 与 `SyncPlayDialog` 中的聊天区（标题、日志、预设短语、输入框）全部删除，面板只保留房间信息与用户列表。
 - 显示条件：`isFullscreen() && !isLock() && SyncPlayManager.isSyncing()`，其余情形恒隐藏；重连期间保持可见，避免输入中被打断。发送走既有的 `SyncPlayManager#sendChat()`，服务端回显后由 `Player#sendDanmaku()` 渲染，发送者同样只有一条。
 - 房间聊天以弹幕承载，因此发送时若弹幕开关处于关闭状态会临时打开；离开房间或退出播放页后恢复原值，用户手动切换过则以手动为准。
 - 样式按钮打开 `DanmakuSettingDialog`，字号、透明度、描边、投影、样式与颜色均可边看边调。
