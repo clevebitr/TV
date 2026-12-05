@@ -45,11 +45,18 @@
 ### 导航栏
 
 `activity_home.xml` 与 `activity_search.xml` 都同时包含底部导航与左侧导航栏，运行时只显示其一：
-`ResUtil.isPad` 且横屏时显示 `NavigationRailView`，其余情况显示底部导航。
-两套导航共用 `menu_nav`，菜单项显隐、选中状态与直播长按快捷方式同步维护。
+`ResUtil.isPad` 且横屏时显示 `NavigationRailView`，其余情况显示底部导航。两套导航共用 `menu_nav`。
+
+目的地只有一份状态（`HomeActivity#current`）：`change()` 先切 fragment，再由 `renderNav()` 把菜单项可见性与
+选中项一次写给两个导航栏，两者之间不再互相复制选中态。重建或主题切换后以 fragment manager 的主 fragment 为准
+重算当前目的地，避免出现「内容在设置页、导航高亮在影视」这类错位。`renderNav()` 通过 `applying` 标志位
+屏蔽自身的监听回调，取代原先「摘掉监听再装回」的写法。
+
+目的地与回退关系由 `MENU_IDS`、`PARENTS` 两张表描述：设置子页（2~5）高亮「设置」，返回键按 `PARENTS` 上溯，
+`onBackInvoked` 不再依赖魔法数字与 `isVisible(n)` 判断。
 
 搜索页的侧边栏点击「影视」或「设置」时通过 `HomeActivity.showTab` 关闭搜索页并切到首页对应标签，
-点击「直播」直接打开直播页；搜索页自身不是导航目的地，不做选中项同步。
+点击「直播」直接打开直播页；搜索页自身不是导航目的地，高亮沿用来源大区（默认影视）。
 
 ### 横竖屏切换
 

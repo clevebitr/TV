@@ -15,6 +15,7 @@ import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
 import androidx.core.graphics.drawable.IconCompat;
 import androidx.core.splashscreen.SplashScreen;
+import androidx.fragment.app.Fragment;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.App;
@@ -60,6 +61,16 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private ActivityHomeBinding mBinding;
     private int orientation;
 
+    private static final int TAB_VOD = 0;
+    private static final int TAB_SETTING = 1;
+    /** Menu entry of each destination; a settings sub page highlights its tab. */
+    private static final int[] MENU_IDS = {R.id.vod, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting};
+    /** Destination the back key returns to; -1 marks a tab root. */
+    private static final int[] PARENTS = {-1, -1, TAB_SETTING, TAB_SETTING, 2, 2};
+
+    private int current = TAB_VOD;
+    private boolean applying;
+
     @Override
     protected ViewBinding getBinding() {
         return mBinding = ActivityHomeBinding.inflate(getLayoutInflater());
@@ -96,12 +107,15 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         for (NavigationBarView nav : navViews()) nav.setOnItemSelectedListener(this);
         PermissionUtil.requestNotify(this);
         initFragment(savedInstanceState);
+        // A restored session shows whatever fragment came back; the bars may hold stale ids.
+        if (savedInstanceState != null) current = restoreCurrent();
         int position = getIntent().getIntExtra("position", -1);
         if (position >= 0) {
             getIntent().removeExtra("position");
             change(position);
         }
         setPadNavigation();
+        renderNav();
         Updater.create().start(this);
         initConfig();
     }
@@ -118,8 +132,9 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         return new NavigationBarView[]{mBinding.navigation, mBinding.rail};
     }
 
+    /** The bar that is actually on screen, not the one the current configuration suggests. */
     private NavigationBarView nav() {
-        return isPadLand() ? mBinding.rail : mBinding.navigation;
+        return mBinding.rail.getVisibility() == View.VISIBLE ? mBinding.rail : mBinding.navigation;
     }
 
     private boolean isPadLand() {
@@ -130,17 +145,32 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         boolean pad = isPadLand();
         mBinding.rail.setVisibility(pad ? View.VISIBLE : View.GONE);
         mBinding.navigation.setVisibility(pad ? View.GONE : View.VISIBLE);
-        syncNavigation(pad ? mBinding.navigation : mBinding.rail, pad ? mBinding.rail : mBinding.navigation);
     }
 
-    private void syncNavigation(NavigationBarView from, NavigationBarView to) {
-        int id = from.getSelectedItemId();
-        if (id == View.NO_ID) return;
-        MenuItem item = to.getMenu().findItem(id);
-        if (item == null || !item.isVisible()) return;
-        to.setOnItemSelectedListener(null);
-        to.setSelectedItemId(id);
-        to.setOnItemSelectedListener(this);
+    /**
+     * The destination is the only state: both bars are renderers of it, so a restored or rebuilt
+     * session cannot end up with a highlight that disagrees with the visible page.
+     */
+    private void renderNav() {
+        int id = MENU_IDS[Math.min(Math.max(current, 0), MENU_IDS.length - 1)];
+        applying = true;
+        for (NavigationBarView bar : navViews()) {
+            bar.getMenu().findItem(R.id.vod).setVisible(true);
+            bar.getMenu().findItem(R.id.setting).setVisible(true);
+            bar.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
+            bar.setSelectedItemId(id);
+        }
+        applying = false;
+    }
+
+    /** Index of the destination that the restored fragment manager is actually showing. */
+    private int restoreCurrent() {
+        Fragment primary = getSupportFragmentManager().getPrimaryNavigationFragment();
+        if (primary == null) return TAB_VOD;
+        for (int position = PARENTS.length - 1; position >= 0; position--) {
+            if (primary == mManager.getFragment(position)) return position;
+        }
+        return TAB_VOD;
     }
 
     private void checkAction(Intent intent) {
@@ -207,12 +237,8 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private void setNavigation() {
-        for (NavigationBarView nav : navViews()) {
-            nav.getMenu().findItem(R.id.vod).setVisible(true);
-            nav.getMenu().findItem(R.id.setting).setVisible(true);
-            nav.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
-        }
         setPadNavigation();
+        renderNav();
     }
 
     private boolean openLive() {
@@ -227,9 +253,11 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         return true;
     }
 
-    public void change(int position) {
-        if (position < 2) nav().setSelectedItemId(position == 0 ? R.id.vod : R.id.setting);
-        else mManager.change(position);
+    public boolean change(int position) {
+        current = position;
+        mManager.change(position);
+        renderNav();
+        return true;
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
@@ -260,8 +288,10 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
 
     @Override
     public boolean onNavigationItemSelected(@NonNull MenuItem item) {
-        if (item.getItemId() == R.id.setting) return mManager.change(1);
-        if (item.getItemId() == R.id.vod) return mManager.change(0);
+        // renderNav() also selects items; that must not read as a user tap.
+        if (applying) return true;
+        if (item.getItemId() == R.id.setting) return change(TAB_SETTING);
+        if (item.getItemId() == R.id.vod) return change(TAB_VOD);
         if (item.getItemId() == R.id.live) return openLive();
         return false;
     }
@@ -284,13 +314,12 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     protected void onBackInvoked() {
         if (!nav().getMenu().findItem(R.id.vod).isVisible()) {
             setNavigation();
-        } else if (mManager.isVisible(4) || mManager.isVisible(5)) {
-            change(2);
-        } else if (mManager.isVisible(3) || mManager.isVisible(2)) {
-            change(1);
-        } else if (mManager.isVisible(1)) {
-            change(0);
-        } else if (mManager.canBack(0)) {
+            return;
+        }
+        int parent = current >= 0 && current < PARENTS.length ? PARENTS[current] : -1;
+        if (parent >= 0) {
+            change(parent);
+        } else if (mManager.canBack(TAB_VOD)) {
             if (PlaybackService.isRunning()) moveTaskToBack(true);
             else super.onBackInvoked();
         }

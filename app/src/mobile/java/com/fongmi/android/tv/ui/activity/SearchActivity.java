@@ -57,6 +57,8 @@ public class SearchActivity extends BaseActivity implements NavigationBarView.On
         rail.getMenu().findItem(R.id.vod).setVisible(true);
         rail.getMenu().findItem(R.id.setting).setVisible(true);
         rail.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
+        // 搜索页不是导航目的地，高亮沿用来源大区（默认影视），避免侧边栏一项都不选中。
+        rail.setSelectedItemId(getIntent().getIntExtra("position", 0) == 1 ? R.id.setting : R.id.vod);
         rail.setOnItemSelectedListener(this);
         rail.setOnItemReselectedListener(this::onNavigation);
     }

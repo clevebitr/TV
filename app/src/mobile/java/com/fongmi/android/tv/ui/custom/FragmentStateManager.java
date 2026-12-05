@@ -44,11 +44,6 @@ public class FragmentStateManager {
         return (BaseFragment) fm.findFragmentByTag(getTag(position));
     }
 
-    public boolean isVisible(int position) {
-        Fragment fragment = getFragment(position);
-        return fragment != null && fragment.isVisible();
-    }
-
     public boolean canBack(int position) {
         BaseFragment fragment = getFragment(position);
         return fragment != null && fragment.canBack();
