@@ -3,21 +3,23 @@ package com.fongmi.android.tv.ui.activity;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
-import android.view.MenuItem;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
-import androidx.annotation.NonNull;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.R;
-import com.fongmi.android.tv.api.config.LiveConfig;
 import com.fongmi.android.tv.databinding.ActivitySearchBinding;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.fragment.SearchFragment;
 import com.fongmi.android.tv.utils.ResUtil;
-import com.google.android.material.navigation.NavigationBarView;
 
-public class SearchActivity extends BaseActivity implements NavigationBarView.OnItemSelectedListener {
+public class SearchActivity extends BaseActivity {
+
+    /** Material caps expanded-window content at 840dp; the search column follows the same rule. */
+    private static final int MAX_CONTENT_WIDTH = 840;
 
     public static void start(Activity activity) {
         start(activity, "");
@@ -40,45 +42,25 @@ public class SearchActivity extends BaseActivity implements NavigationBarView.On
 
     @Override
     protected void initView(Bundle savedInstanceState) {
-        initRail();
+        setContentWidth();
         if (savedInstanceState == null) {
             getSupportFragmentManager().beginTransaction().replace(R.id.container, SearchFragment.newInstance(getKeyword()), SearchFragment.class.getSimpleName()).commit();
         }
     }
 
-    private void initRail() {
-        NavigationBarView rail = findViewById(R.id.rail);
-        if (rail == null) return;
-        if (!ResUtil.isPad(this) || !ResUtil.isLand(this)) {
-            rail.setVisibility(View.GONE);
-            return;
-        }
-        rail.setVisibility(View.VISIBLE);
-        rail.getMenu().findItem(R.id.vod).setVisible(true);
-        rail.getMenu().findItem(R.id.setting).setVisible(true);
-        rail.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
-        // 搜索页不是导航目的地，高亮沿用来源大区（默认影视），避免侧边栏一项都不选中。
-        rail.setSelectedItemId(getIntent().getIntExtra("position", 0) == 1 ? R.id.setting : R.id.vod);
-        rail.setOnItemSelectedListener(this);
-        rail.setOnItemReselectedListener(this::onNavigation);
-    }
-
-    @Override
-    public boolean onNavigationItemSelected(@NonNull MenuItem item) {
-        onNavigation(item);
-        return true;
-    }
-
-    private void onNavigation(MenuItem item) {
-        if (item.getItemId() == R.id.vod) {
-            HomeActivity.showTab(this, 0);
-            finish();
-        } else if (item.getItemId() == R.id.setting) {
-            HomeActivity.showTab(this, 1);
-            finish();
-        } else if (item.getItemId() == R.id.live) {
-            LiveActivity.start(this);
-        }
+    /**
+     * A tablet window is far wider than a search column should be, so the content is capped and
+     * centred instead of stretching the field and the results across the whole screen.
+     */
+    private void setContentWidth() {
+        if (!ResUtil.isPad(this) || !ResUtil.isLand(this)) return;
+        View container = findViewById(R.id.container);
+        int max = ResUtil.dp2px(MAX_CONTENT_WIDTH);
+        if (container == null || getResources().getDisplayMetrics().widthPixels <= max) return;
+        ViewGroup.LayoutParams params = container.getLayoutParams();
+        params.width = max;
+        if (params instanceof FrameLayout.LayoutParams layout) layout.gravity = Gravity.CENTER_HORIZONTAL;
+        container.setLayoutParams(params);
     }
 
     @Override
