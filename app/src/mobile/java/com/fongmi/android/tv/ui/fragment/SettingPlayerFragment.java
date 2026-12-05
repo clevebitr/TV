@@ -47,6 +47,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
 
     @Override
     protected void initView() {
+        ResUtil.capContentWidth(mBinding.getRoot());
         setVisible();
         setPlaybackModeText();
         format = new DecimalFormat("0.#");

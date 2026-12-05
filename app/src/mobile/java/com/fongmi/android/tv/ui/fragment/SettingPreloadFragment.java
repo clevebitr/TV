@@ -15,6 +15,7 @@ import com.fongmi.android.tv.setting.PreloadSetting;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.dialog.PreloadDialog;
 import com.fongmi.android.tv.utils.FileUtil;
+import com.fongmi.android.tv.utils.ResUtil;
 
 public class SettingPreloadFragment extends BaseFragment {
 
@@ -31,6 +32,7 @@ public class SettingPreloadFragment extends BaseFragment {
 
     @Override
     protected void initView() {
+        ResUtil.capContentWidth(mBinding.getRoot());
         refresh();
     }
 

@@ -10,6 +10,7 @@ import androidx.viewbinding.ViewBinding;
 import com.fongmi.android.tv.databinding.FragmentSettingDecodeBinding;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.ui.base.BaseFragment;
+import com.fongmi.android.tv.utils.ResUtil;
 
 public class SettingDecodeFragment extends BaseFragment {
 
@@ -26,6 +27,7 @@ public class SettingDecodeFragment extends BaseFragment {
 
     @Override
     protected void initView() {
+        ResUtil.capContentWidth(mBinding.getRoot());
         refresh();
     }
 

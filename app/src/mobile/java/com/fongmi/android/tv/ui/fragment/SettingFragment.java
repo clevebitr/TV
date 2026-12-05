@@ -96,6 +96,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
 
     @Override
     protected void initView() {
+        ResUtil.capContentWidth(mBinding.getRoot());
         EventBus.getDefault().register(this);
         mBinding.vod.setValue(VodConfig.getDesc());
         mBinding.live.setValue(LiveConfig.getDesc());

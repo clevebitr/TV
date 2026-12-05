@@ -15,6 +15,7 @@ import com.fongmi.android.tv.impl.DanmakuListener;
 import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.dialog.DanmakuApiDialog;
+import com.fongmi.android.tv.utils.ResUtil;
 
 public class SettingDanmakuFragment extends BaseFragment implements DanmakuListener {
 
@@ -35,6 +36,7 @@ public class SettingDanmakuFragment extends BaseFragment implements DanmakuListe
 
     @Override
     protected void initView() {
+        ResUtil.capContentWidth(mBinding.getRoot());
         mBinding.danmakuApi.setValue(getApiStatus());
         mBinding.danmakuAuto.setChecked(DanmakuSetting.isAuto());
         mBinding.danmakuLoad.setChecked(DanmakuSetting.isLoad());
