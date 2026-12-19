@@ -183,4 +183,12 @@ public class PlayerSetting {
     public static void putDv7HevcFallback(boolean fallback) {
         Prefers.put("dv7_hevc_fallback", fallback);
     }
+
+    public static boolean isGestureSwitch() {
+        return Prefers.getBoolean("gesture_switch");
+    }
+
+    public static void putGestureSwitch(boolean gestureSwitch) {
+        Prefers.put("gesture_switch", gestureSwitch);
+    }
 }

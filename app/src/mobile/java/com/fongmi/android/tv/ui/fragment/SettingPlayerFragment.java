@@ -53,6 +53,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
         format = new DecimalFormat("0.#");
         setSpeedText(PlayerSetting.getSpeed());
         mBinding.adblock.setChecked(Setting.isAdblock());
+        mBinding.gestureSwitch.setChecked(PlayerSetting.isGestureSwitch());
         mBinding.mpvVulkan.setChecked(PlayerSetting.isMpvVulkan());
         mBinding.mpvGpuNext.setChecked(PlayerSetting.isMpvGpuNext());
         mBinding.scale.setValue((scale = ResUtil.getStringArray(R.array.select_scale))[PlayerSetting.getScale()]);
@@ -73,6 +74,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
         mBinding.speed.setOnClickListener(this::onSpeed);
         mBinding.background.setOnClickListener(this::onBackground);
         mBinding.adblock.setOnSwitchChangedListener(this::setAdblock);
+        mBinding.gestureSwitch.setOnSwitchChangedListener(this::setGestureSwitch);
         mBinding.preload.setOnClickListener(this::onPreload);
         mBinding.decode.setOnClickListener(this::onDecode);
         mBinding.ua.setOnClickListener(this::onUa);
@@ -162,6 +164,10 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, S
 
     private void setAdblock(boolean checked) {
         Setting.putAdblock(checked);
+    }
+
+    private void setGestureSwitch(boolean checked) {
+        PlayerSetting.putGestureSwitch(checked);
     }
 
     private void onPreload(View view) {
