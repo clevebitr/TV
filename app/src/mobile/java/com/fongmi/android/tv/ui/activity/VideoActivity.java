@@ -44,6 +44,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.transition.ChangeBounds;
 import androidx.transition.TransitionManager;
 import androidx.viewbinding.ViewBinding;
+import androidx.window.core.layout.WindowWidthSizeClass;
 
 import com.bumptech.glide.request.transition.Transition;
 import com.fongmi.android.tv.App;
@@ -141,7 +142,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private long syncSwitchAt;
     private String syncSwitchName;
     private boolean imeVisible;
-    private int orientation;
+    private boolean layoutRecreationRequested;
 
     private final SyncPlayManager.EpisodeHandler syncEpisodeHandler = new SyncPlayManager.EpisodeHandler() {
 
@@ -357,19 +358,36 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private boolean isLand() {
-        return mBinding.getRoot().getTag().equals("land");
+        return "land".equals(mBinding.getRoot().getTag());
     }
 
     private boolean isPort() {
-        return mBinding.getRoot().getTag().equals("port");
+        return "port".equals(mBinding.getRoot().getTag());
     }
 
-    private boolean isPadLand() {
-        return ResUtil.isPad(this) && isLand();
+    private boolean isWindowLandscape() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    @Override
+    protected void onAdaptiveLayoutChanged(@NonNull WindowWidthSizeClass widthSizeClass) {
+        if (updateAdaptiveLayout(getResources().getConfiguration())) return;
+        updatePortHeight();
+    }
+
+    private boolean updateAdaptiveLayout(@NonNull Configuration config) {
+        if (layoutRecreationRequested) return true;
+        if (isWebPlaybackActive()) return false;
+        boolean dualPane = config.orientation == Configuration.ORIENTATION_LANDSCAPE && isWindowAtLeastMedium();
+        if (dualPane == isLand()) return false;
+        if (isFullscreen() || isInPictureInPictureMode()) return false;
+        layoutRecreationRequested = true;
+        recreate();
+        return true;
     }
 
     private void resizeTablet() {
-        if (!isPadLand() || isFullscreen() || isInPictureInPictureMode()) return;
+        if (!isLand() || isFullscreen() || isInPictureInPictureMode()) return;
         int width = mBinding.getRoot().getWidth();
         int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
         if (width <= 0 || height <= 0) return;
@@ -389,7 +407,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void updateTabletHeight() {
-        if (!isPadLand() || isFullscreen() || isInPictureInPictureMode()) return;
+        if (!isLand() || isFullscreen() || isInPictureInPictureMode()) return;
         int width = mBinding.getRoot().getWidth();
         int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
         int left = Math.round(width * 0.7f);
@@ -475,7 +493,6 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mScaleFeedback = new PinchScaleFeedback(mBinding.widget.scale);
         mSeekFeedback = new TapSeekFeedback(mBinding.video, mInput::cancelSeekTaps);
         mFrameParams = mBinding.video.getLayoutParams();
-        orientation = getResources().getConfiguration().orientation;
         initPortHeight();
         mBinding.getRoot().addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> resizeTablet());
         mBinding.progressLayout.showProgress();
@@ -1072,7 +1089,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void checkLand() {
-        if (isPort() && ResUtil.isLand(this)) enterFullscreen();
+        if (isPort() && isWindowLandscape()) enterFullscreen();
     }
 
     private void showEmpty() {
@@ -1844,11 +1861,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void changeHeight(VideoSize size) {
-        if (isPadLand()) {
+        if (isLand()) {
             updateTabletHeight();
             return;
         }
-        if (isLand() || isFullscreen() || isInPictureInPictureMode()) return;
+        if (isFullscreen() || isInPictureInPictureMode()) return;
         int videoWidth = size.width;
         int videoHeight = size.height;
         int finalHeight = getPortHeight(videoWidth, videoHeight);
@@ -1860,11 +1877,21 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private int getPortHeight(int videoWidth, int videoHeight) {
-        int width = ResUtil.getScreenWidth();
-        int minHeight = ResUtil.dp2px(150);
-        int maxHeight = Math.max(minHeight, ResUtil.getScreenHeight() / 2);
+        int width = getWindowWidthPx();
+        int minHeight = ResUtil.dp2px(this, 150);
+        int maxHeight = Math.max(minHeight, getWindowHeightPx() / 2);
         int calculated = videoWidth > 0 && videoHeight > 0 ? Math.round(width * (float) videoHeight / videoWidth) : Math.round(width * 9f / 16f);
         return Math.clamp(calculated, minHeight, maxHeight);
+    }
+
+    private int getWindowWidthPx() {
+        int widthDp = getWindowWidthDp();
+        if (widthDp <= 0) widthDp = getResources().getConfiguration().screenWidthDp;
+        return ResUtil.dp2px(this, widthDp);
+    }
+
+    private int getWindowHeightPx() {
+        return ResUtil.dp2px(this, getResources().getConfiguration().screenHeightDp);
     }
 
     private void initPortHeight() {
@@ -1873,6 +1900,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (height == mFrameParams.height) return;
         mFrameParams.height = height;
         mBinding.video.setLayoutParams(mFrameParams);
+    }
+
+    private void updatePortHeight() {
+        if (!isPort() || isFullscreen() || isInPictureInPictureMode()) return;
+        if (isNativePlaybackCurrent()) changeHeight(player().getPlayer().getVideoSize());
+        else initPortHeight();
     }
 
     @Override
@@ -2112,6 +2145,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (!isFullscreen()) setVideoView(true);
         dismissDialogs();
         hideControl();
+        updateTabletChrome();
         SyncPlayManager.get().setHudEnabled(false);
     }
 
@@ -2126,17 +2160,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (updateAdaptiveLayout(newConfig)) return;
         if (isWebPlaybackActive()) return;
-        if (ResUtil.isPad(this) && orientation != newConfig.orientation) {
-            orientation = newConfig.orientation;
-            if (!isFullscreen() && !isInPictureInPictureMode()) {
-                recreate();
-                return;
-            }
-        }
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT && !isRotate() && !isLock()) exitFullscreen();
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) enterFullscreen();
         if (isFullscreen()) Util.hideSystemUI(this);
+        updatePortHeight();
     }
 
     @Override

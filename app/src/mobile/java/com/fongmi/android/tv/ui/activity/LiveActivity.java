@@ -21,6 +21,7 @@ import com.fongmi.android.tv.ui.custom.PlayerSeekView;
 import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewbinding.ViewBinding;
+import androidx.window.core.layout.WindowWidthSizeClass;
 
 import com.bumptech.glide.request.transition.Transition;
 import com.fongmi.android.tv.App;
@@ -167,8 +168,7 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
         super.initView(savedInstanceState);
         mInput = TouchInput.create(this, mBinding.player, this);
         mScaleFeedback = new PinchScaleFeedback(mBinding.widget.scale);
-        setPadding(mBinding.control.getRoot());
-        setPadding(mBinding.recycler, true);
+        applyInsetPadding();
         mHides = new ArrayList<>();
         mR1 = this::hideControl;
         mR2 = this::setTraffic;
@@ -295,7 +295,7 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
     private void setWidth(Live live) {
         int padding = ResUtil.dp2px(48);
         if (live.getWidth() == 0) for (Group item : live.getGroups()) live.setWidth(Math.max(live.getWidth(), ResUtil.getTextWidth(item.getName(), 14)));
-        int width = live.getWidth() == 0 ? 0 : Math.min(live.getWidth() + padding, ResUtil.getScreenWidth() / 4);
+        int width = live.getWidth() == 0 ? 0 : Math.min(live.getWidth() + padding, getWindowWidthPx() / 4);
         setWidth(mBinding.group, width);
     }
 
@@ -305,8 +305,25 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
         int padding = ResUtil.dp2px(60);
         if (group.isKeep()) group.setWidth(0);
         if (group.getWidth() == 0) for (Channel item : group.getChannel()) group.setWidth(Math.max(group.getWidth(), (item.getLogo().isEmpty() ? 0 : logo) + ResUtil.getTextWidth(item.getNumber() + item.getName(), 14)));
-        int width = group.getWidth() == 0 ? 0 : Math.min(group.getWidth() + padding, ResUtil.getScreenWidth() / 2);
+        int width = group.getWidth() == 0 ? 0 : Math.min(group.getWidth() + padding, getWindowWidthPx() / 2);
         setWidth(mBinding.channel, width);
+    }
+
+    private int getWindowWidthPx() {
+        int widthDp = getWindowWidthDp();
+        if (widthDp <= 0) widthDp = getResources().getConfiguration().screenWidthDp;
+        return ResUtil.dp2px(this, widthDp);
+    }
+
+    private void updateListWidths() {
+        if (mGroupAdapter == null || mGroupAdapter.getItemCount() == 0) return;
+        setWidth(getHome());
+        if (mGroup != null) setWidth(mGroup);
+    }
+
+    @Override
+    protected void onAdaptiveLayoutChanged(@NonNull WindowWidthSizeClass widthSizeClass) {
+        updateListWidths();
     }
 
     private void setWidth(View view, int width) {
@@ -1043,7 +1060,11 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
 
     public void setRotate(boolean rotate) {
         this.rotate = rotate;
-        if (rotate) {
+        applyInsetPadding();
+    }
+
+    private void applyInsetPadding() {
+        if (isRotate()) {
             noPadding(mBinding.recycler);
             noPadding(mBinding.control.getRoot());
         } else {
@@ -1172,6 +1193,8 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         Util.hideSystemUI(this);
+        applyInsetPadding();
+        updateListWidths();
     }
 
     @Override
