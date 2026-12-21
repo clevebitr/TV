@@ -37,7 +37,6 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
 
     @Override
     protected void initView() {
-        ResUtil.capContentWidth(mBinding.getRoot());
         mBinding.adblock.setChecked(Setting.isAdblock());
         mBinding.gestureSwitch.setChecked(PlayerSetting.isGestureSwitch());
         mBinding.buffer.setValue(String.valueOf(PlayerSetting.getBuffer()));

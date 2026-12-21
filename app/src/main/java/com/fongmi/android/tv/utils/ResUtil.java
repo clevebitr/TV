@@ -95,19 +95,34 @@ public class ResUtil {
     }
 
     /**
-     * Caps a content column on wide tablet windows and centres it. Grids are not capped: their
-     * column count and card size follow the screen width, so they stay full bleed.
+     * Caps a content column at {@link #CONTENT_WIDTH_MAX} and centres it, and gives the view the
+     * full available width again as soon as the window is narrower. The width is resolved from the
+     * current window rather than the device screen, so split screen and free-form windows stay
+     * usable instead of keeping a fixed wide column. Grids are not capped: their column count and
+     * card size follow the window width, so they stay full bleed.
      */
     public static void capContentWidth(View view) {
-        if (view == null || !isPad(view.getContext())) return;
-        int max = dp2px(CONTENT_WIDTH_MAX);
-        if (getScreenWidth(view.getContext()) <= max) return;
+        if (view == null) return;
+        Context context = view.getContext();
+        int max = dp2px(context, CONTENT_WIDTH_MAX);
+        int window = getWindowWidth(context);
+        if (window <= 0) return;
+        boolean capped = window > max;
         ViewGroup.LayoutParams params = view.getLayoutParams();
         if (params == null) return;
-        params.width = max;
-        if (params instanceof FrameLayout.LayoutParams frame) frame.gravity = Gravity.CENTER_HORIZONTAL;
-        if (params instanceof LinearLayout.LayoutParams linear) linear.gravity = Gravity.CENTER_HORIZONTAL;
+        int width = capped ? max : ViewGroup.LayoutParams.MATCH_PARENT;
+        if (params.width == width) return;
+        if (!capped && params.width != max) return;
+        params.width = width;
+        if (params instanceof FrameLayout.LayoutParams frame) frame.gravity = capped ? Gravity.CENTER_HORIZONTAL : Gravity.NO_GRAVITY;
+        else if (params instanceof LinearLayout.LayoutParams linear) linear.gravity = capped ? Gravity.CENTER_HORIZONTAL : Gravity.NO_GRAVITY;
         view.setLayoutParams(params);
+    }
+
+    private static int getWindowWidth(Context context) {
+        WindowManager windowManager = context.getSystemService(WindowManager.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && windowManager != null) return windowManager.getCurrentWindowMetrics().getBounds().width();
+        return dp2px(context, context.getResources().getConfiguration().screenWidthDp);
     }
 
     public static int sp2px(int sp) {

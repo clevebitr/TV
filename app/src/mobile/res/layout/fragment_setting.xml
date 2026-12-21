@@ -21,201 +21,210 @@
         android:fillViewport="true"
         android:overScrollMode="never">
 
-        <androidx.appcompat.widget.LinearLayoutCompat
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="16dp">
+            android:layout_height="wrap_content">
 
-            <com.fongmi.android.tv.ui.widget.SettingSectionView
-                android:layout_width="match_parent"
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="@string/setting_section_config" />
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="16dp"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintWidth_max="840dp">
 
-            <com.fongmi.android.tv.ui.widget.SettingGroupView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                <com.fongmi.android.tv.ui.widget.SettingSectionView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_section_config" />
 
-                <androidx.appcompat.widget.LinearLayoutCompat
-                    style="@style/Widget.App.Setting.Row">
+                <com.fongmi.android.tv.ui.widget.SettingGroupView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        style="@style/Widget.App.Setting.Row">
+
+                        <com.fongmi.android.tv.ui.widget.SettingItemView
+                            android:id="@+id/vod"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:settingChevron="false"
+                            app:settingTitle="@string/setting_vod" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/vodHome"
+                            style="@style/Widget.App.Setting.IconButton"
+                            app:icon="@drawable/ic_setting_home" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/vodHistory"
+                            style="@style/Widget.App.Setting.IconButton"
+                            app:icon="@drawable/ic_setting_history" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
+
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        style="@style/Widget.App.Setting.Row">
+
+                        <com.fongmi.android.tv.ui.widget.SettingItemView
+                            android:id="@+id/live"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:settingChevron="false"
+                            app:settingTitle="@string/setting_live" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/liveHome"
+                            style="@style/Widget.App.Setting.IconButton"
+                            app:icon="@drawable/ic_setting_home" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/liveHistory"
+                            style="@style/Widget.App.Setting.IconButton"
+                            app:icon="@drawable/ic_setting_history" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
+
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        style="@style/Widget.App.Setting.Row">
+
+                        <com.fongmi.android.tv.ui.widget.SettingItemView
+                            android:id="@+id/wall"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:settingChevron="false"
+                            app:settingTitle="@string/setting_wall" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/wallDefault"
+                            style="@style/Widget.App.Setting.IconButton"
+                            app:icon="@drawable/ic_setting_home" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/wallRefresh"
+                            style="@style/Widget.App.Setting.IconButton"
+                            app:icon="@drawable/ic_setting_refresh" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
+                </com.fongmi.android.tv.ui.widget.SettingGroupView>
+
+                <com.fongmi.android.tv.ui.widget.SettingSectionView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/setting_section_appearance" />
+
+                <com.fongmi.android.tv.ui.widget.SettingGroupView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
                     <com.fongmi.android.tv.ui.widget.SettingItemView
-                        android:id="@+id/vod"
-                        android:layout_width="0dp"
+                        android:id="@+id/themeColor"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        app:settingChevron="false"
-                        app:settingTitle="@string/setting_vod" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/vodHome"
-                        style="@style/Widget.App.Setting.IconButton"
-                        app:icon="@drawable/ic_setting_home" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/vodHistory"
-                        style="@style/Widget.App.Setting.IconButton"
-                        app:icon="@drawable/ic_setting_history" />
-                </androidx.appcompat.widget.LinearLayoutCompat>
-
-                <androidx.appcompat.widget.LinearLayoutCompat
-                    style="@style/Widget.App.Setting.Row">
+                        app:settingTitle="@string/setting_theme_color" />
 
                     <com.fongmi.android.tv.ui.widget.SettingItemView
-                        android:id="@+id/live"
-                        android:layout_width="0dp"
+                        android:id="@+id/background"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        app:settingChevron="false"
-                        app:settingTitle="@string/setting_live" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/liveHome"
-                        style="@style/Widget.App.Setting.IconButton"
-                        app:icon="@drawable/ic_setting_home" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/liveHistory"
-                        style="@style/Widget.App.Setting.IconButton"
-                        app:icon="@drawable/ic_setting_history" />
-                </androidx.appcompat.widget.LinearLayoutCompat>
-
-                <androidx.appcompat.widget.LinearLayoutCompat
-                    style="@style/Widget.App.Setting.Row">
+                        app:settingTitle="@string/setting_background_color" />
 
                     <com.fongmi.android.tv.ui.widget.SettingItemView
-                        android:id="@+id/wall"
-                        android:layout_width="0dp"
+                        android:id="@+id/blur"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        app:settingChevron="false"
-                        app:settingTitle="@string/setting_wall" />
+                        app:settingTitle="@string/setting_wall_blur" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wallDefault"
-                        style="@style/Widget.App.Setting.IconButton"
-                        app:icon="@drawable/ic_setting_home" />
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/size"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/setting_size" />
+                </com.fongmi.android.tv.ui.widget.SettingGroupView>
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wallRefresh"
-                        style="@style/Widget.App.Setting.IconButton"
-                        app:icon="@drawable/ic_setting_refresh" />
-                </androidx.appcompat.widget.LinearLayoutCompat>
-            </com.fongmi.android.tv.ui.widget.SettingGroupView>
-
-            <com.fongmi.android.tv.ui.widget.SettingSectionView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/setting_section_appearance" />
-
-            <com.fongmi.android.tv.ui.widget.SettingGroupView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/themeColor"
+                <com.fongmi.android.tv.ui.widget.SettingSectionView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_theme_color" />
+                    android:text="@string/setting_section_player" />
 
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/background"
+                <com.fongmi.android.tv.ui.widget.SettingGroupView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/player"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/setting_player" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/module"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/setting_module" />
+                </com.fongmi.android.tv.ui.widget.SettingGroupView>
+
+                <com.fongmi.android.tv.ui.widget.SettingSectionView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_background_color" />
+                    android:text="@string/setting_section_other" />
 
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/blur"
+                <com.fongmi.android.tv.ui.widget.SettingGroupView
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_wall_blur" />
+                    android:layout_height="wrap_content">
 
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/size"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_size" />
-            </com.fongmi.android.tv.ui.widget.SettingGroupView>
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/incognito"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/setting_incognito" />
 
-            <com.fongmi.android.tv.ui.widget.SettingSectionView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/setting_section_player" />
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/doh"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/setting_doh" />
 
-            <com.fongmi.android.tv.ui.widget.SettingGroupView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/cache"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/setting_cache" />
 
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/player"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_player" />
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:padding="12dp">
 
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/module"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_module" />
-            </com.fongmi.android.tv.ui.widget.SettingGroupView>
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/backup"
+                            style="@style/Widget.App.Setting.Button"
+                            android:text="@string/setting_backup" />
 
-            <com.fongmi.android.tv.ui.widget.SettingSectionView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/setting_section_other" />
+                        <android.widget.Space
+                            android:layout_width="12dp"
+                            android:layout_height="1dp" />
 
-            <com.fongmi.android.tv.ui.widget.SettingGroupView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/restore"
+                            style="@style/Widget.App.Setting.Button"
+                            android:text="@string/setting_restore" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
 
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/incognito"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:settingSwitch="true"
-                    app:settingTitle="@string/setting_incognito" />
-
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/doh"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_doh" />
-
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/cache"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_cache" />
-
-                <androidx.appcompat.widget.LinearLayoutCompat
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/backup"
-                        style="@style/Widget.App.Setting.Button"
-                        android:text="@string/setting_backup" />
-
-                    <android.widget.Space
-                        android:layout_width="12dp"
-                        android:layout_height="1dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/restore"
-                        style="@style/Widget.App.Setting.Button"
-                        android:text="@string/setting_restore" />
-                </androidx.appcompat.widget.LinearLayoutCompat>
-
-                <com.fongmi.android.tv.ui.widget.SettingItemView
-                    android:id="@+id/version"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:settingTitle="@string/setting_version" />
-            </com.fongmi.android.tv.ui.widget.SettingGroupView>
-        </androidx.appcompat.widget.LinearLayoutCompat>
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/version"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/setting_version" />
+                </com.fongmi.android.tv.ui.widget.SettingGroupView>
+            </androidx.appcompat.widget.LinearLayoutCompat>
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </androidx.core.widget.NestedScrollView>
 </androidx.appcompat.widget.LinearLayoutCompat>

@@ -10,7 +10,6 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.ActivitySearchBinding;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.fragment.SearchFragment;
-import com.fongmi.android.tv.utils.ResUtil;
 
 public class SearchActivity extends BaseActivity {
 
@@ -35,7 +34,6 @@ public class SearchActivity extends BaseActivity {
 
     @Override
     protected void initView(Bundle savedInstanceState) {
-        ResUtil.capContentWidth(findViewById(R.id.container));
         if (savedInstanceState == null) {
             getSupportFragmentManager().beginTransaction().replace(R.id.container, SearchFragment.newInstance(getKeyword()), SearchFragment.class.getSimpleName()).commit();
         }

@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.ui.fragment;
 
+import android.content.Context;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -16,6 +17,7 @@ import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.viewbinding.ViewBinding;
+import androidx.window.core.layout.WindowWidthSizeClass;
 
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Collect;
@@ -27,6 +29,7 @@ import com.fongmi.android.tv.model.SiteViewModel;
 import com.fongmi.android.tv.ui.activity.FolderActivity;
 import com.fongmi.android.tv.ui.activity.VideoActivity;
 import com.fongmi.android.tv.ui.activity.WebActivity;
+import com.fongmi.android.tv.ui.adaptive.AdaptiveWindow;
 import com.fongmi.android.tv.ui.adapter.CollectAdapter;
 import com.fongmi.android.tv.ui.adapter.SearchAdapter;
 import com.fongmi.android.tv.ui.base.BaseFragment;
@@ -38,7 +41,16 @@ import java.util.List;
 
 public class CollectFragment extends BaseFragment implements MenuProvider, CollectAdapter.OnClickListener, SearchAdapter.OnClickListener, CustomScroller.Callback {
 
+    private static final int RAIL_MIN_DP = 120;
+    private static final int RAIL_COMPACT_MIN_DP = 88;
+    private static final int RAIL_COMPACT_SHARE_PERCENT = 32;
+    private static final int RAIL_TEXT_SPACE_DP = 48;
+    private static final int RAIL_GRID_GAP_DP = 40;
+
     private final List<Collect> mCollects = new ArrayList<>();
+    private final View.OnLayoutChangeListener mAdaptiveLayoutListener = (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+        if (right - left != oldRight - oldLeft) applyAdaptiveLayout();
+    };
     private FragmentCollectBinding mBinding;
     private CollectAdapter mCollectAdapter;
     private SearchAdapter mSearchAdapter;
@@ -80,7 +92,8 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
         setRecyclerView();
         setViewModel();
         setSites();
-        setWidth();
+        mBinding.getRoot().addOnLayoutChangeListener(mAdaptiveLayoutListener);
+        applyAdaptiveLayout();
         search();
     }
 
@@ -103,7 +116,6 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
         mBinding.recycler.setHasFixedSize(true);
         mBinding.recycler.addOnScrollListener(mScroller);
         mBinding.recycler.setAdapter(mSearchAdapter = new SearchAdapter(this));
-        ((GridLayoutManager) (mBinding.recycler.getLayoutManager())).setSpanCount(getCount());
     }
 
     private void setViewModel() {
@@ -117,15 +129,44 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
         mSites = VodConfig.get().getSites().stream().filter(Site::isSearchable).toList();
     }
 
-    private void setWidth() {
+    private void applyAdaptiveLayout() {
+        if (mBinding == null || mSites == null) return;
+        int widthPx = availableWidthPx();
+        if (widthPx <= 0) return;
+        WindowWidthSizeClass widthClass = widthClass();
+        int count = columnCount(widthClass);
+        GridLayoutManager manager = (GridLayoutManager) mBinding.recycler.getLayoutManager();
+        if (manager != null) manager.setSpanCount(count);
+        applyRailWidth(widthPx, count, widthClass);
+    }
+
+    private int availableWidthPx() {
+        View root = mBinding.getRoot();
+        if (root.getWidth() > 0) return root.getWidth();
+        if (getActivity() == null) return 0;
+        return ResUtil.dp2px(requireContext(), AdaptiveWindow.widthDp(requireActivity()));
+    }
+
+    private WindowWidthSizeClass widthClass() {
+        return getActivity() == null ? WindowWidthSizeClass.COMPACT : AdaptiveWindow.widthClass(requireActivity());
+    }
+
+    private int columnCount(WindowWidthSizeClass widthClass) {
+        if (WindowWidthSizeClass.EXPANDED.equals(widthClass)) return 3;
+        if (WindowWidthSizeClass.MEDIUM.equals(widthClass)) return 2;
+        return 1;
+    }
+
+    private void applyRailWidth(int widthPx, int count, WindowWidthSizeClass widthClass) {
+        Context context = requireContext();
         int width = 0;
-        int space = ResUtil.dp2px(48);
-        int maxWidth = ResUtil.getScreenWidth() / (getCount() + 1) - ResUtil.dp2px(40);
         for (Site site : mSites) width = Math.max(width, ResUtil.getTextWidth(site.getName(), 14));
-        int contentWidth = width + space;
-        int minWidth = ResUtil.dp2px(120);
-        int finalWidth = Math.clamp(contentWidth, minWidth, Math.max(minWidth, maxWidth));
+        boolean compact = WindowWidthSizeClass.COMPACT.equals(widthClass);
+        int minWidth = ResUtil.dp2px(context, compact ? RAIL_COMPACT_MIN_DP : RAIL_MIN_DP);
+        int maxWidth = compact ? Math.max(minWidth, widthPx * RAIL_COMPACT_SHARE_PERCENT / 100) : Math.max(minWidth, widthPx / (count + 1) - ResUtil.dp2px(context, RAIL_GRID_GAP_DP));
+        int finalWidth = Math.clamp(width + ResUtil.dp2px(context, RAIL_TEXT_SPACE_DP), minWidth, maxWidth);
         ViewGroup.LayoutParams params = mBinding.collect.getLayoutParams();
+        if (params.width == finalWidth) return;
         params.width = finalWidth;
         mBinding.collect.setLayoutParams(params);
     }
@@ -135,12 +176,6 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
         mCollects.clear();
         mCollects.add(Collect.all());
         mCollectAdapter.setItems(new ArrayList<>(mCollects), () -> mViewModel.searchContent(mSites, getKeyword(), false));
-    }
-
-    private int getCount() {
-        int count = ResUtil.isLand(requireActivity()) ? 2 : 1;
-        if (ResUtil.isPad()) count++;
-        return count;
     }
 
     private void setCollect(Result result) {
