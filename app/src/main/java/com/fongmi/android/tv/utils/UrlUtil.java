@@ -46,6 +46,12 @@ public class UrlUtil {
         return uri != null && "proxy".equals(uri.getScheme()) ? Uri.parse(resolveProxy(uri.toString())) : uri;
     }
 
+    public static boolean isProxyM3u8(@Nullable String url) {
+        if (url == null) return false;
+        Uri uri = Uri.parse(resolveProxy(url));
+        return "/proxy".equals(uri.getPath()) && "m3u8".equalsIgnoreCase(uri.getQueryParameter("do"));
+    }
+
     public static String convert(String url) {
         String scheme = UriUtil.scheme(url);
         String prefix = scheme + "://";

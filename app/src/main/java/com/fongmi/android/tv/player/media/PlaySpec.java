@@ -16,6 +16,7 @@ import com.fongmi.android.tv.bean.Timeshift;
 import com.fongmi.android.tv.player.PlaybackReporter;
 import com.fongmi.android.tv.player.extractor.SabrSource;
 import com.fongmi.android.tv.setting.Setting;
+import com.fongmi.android.tv.utils.UrlUtil;
 import com.github.catvod.utils.Auth;
 import com.github.catvod.utils.UriUtil;
 import com.google.common.net.HttpHeaders;
@@ -185,7 +186,8 @@ public class PlaySpec {
     public String getFormat() {
         if (sabr != null) return MimeTypes.APPLICATION_MPD;
         String mime = format == null ? "" : format.trim();
-        return mime.isEmpty() || "application/octet-stream".equalsIgnoreCase(mime) ? null : normalizeFormat(mime);
+        if (!mime.isEmpty() && !"application/octet-stream".equalsIgnoreCase(mime)) return normalizeFormat(mime);
+        return UrlUtil.isProxyM3u8(url) ? MimeTypes.APPLICATION_M3U8 : null;
     }
 
     private static String normalizeFormat(String format) {
