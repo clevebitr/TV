@@ -1,10 +1,10 @@
-# 平板播放页与平板导航栏
+# 手机与平板自适应布局
 
 ## 综述
 
-手机版在 `sw600dp` 横屏平板上改用双栏播放页：左侧 70% 宽度放播放器与简介，右侧 30% 放线路、
-清晰度与选集；播放器高度按视频比例计算，信息区至少保留 15%。首页在同一条件下显示左侧导航栏，
-搜索页不带全局导航。手机与平板竖屏仍用原布局。
+手机版按当前窗口宽度分档与横竖屏状态适配手机、平板、分屏和自由窗口：Compact 使用单栏与底部导航，
+Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽度达到 600dp 且横屏时使用双栏
+播放与选集布局。布局判断依据当前窗口尺寸，不依据设备屏幕的 `sw600dp` 属性。
 
 ## 目录
 
@@ -20,9 +20,9 @@
 
 ### 生效条件
 
-播放页使用资源限定符 `layout-sw600dp-land/activity_video.xml`，只在最小宽度不小于 600dp 且横屏时生效。
-平板竖屏回落到默认布局，与手机一致；手机横屏仍走全屏播放的旧逻辑。
-布局根节点的 `android:tag` 仍为 `land`，`VideoActivity.isLand()` 与 `isPort()` 依赖该标记。
+播放页双栏布局使用 `layout-w600dp-land/activity_video.xml`，在当前窗口宽度不小于 600dp 且横屏时生效；
+窗口宽度不足 600dp（分屏、小窗、自由窗口）或竖屏时回落到默认 `layout/activity_video.xml`。
+布局根节点的 `android:tag` 为 `land`，单栏布局为 `port`，`VideoActivity.isLand()` 与 `isPort()` 依赖该标记。
 
 ### 播放页版式
 
@@ -37,25 +37,30 @@
 `VideoActivity.resizeTablet` 在根布局尺寸变化时按 70/30 分配宽度，并复用 `mFrameParams`。
 `updateTabletHeight` 用播放器宽高比换算高度，再以可用高度的 85% 封顶，剩余高度给信息区；
 视频尺寸变化时由 `changeHeight` 重新计算。视频尺寸未知时按 16:9 作为默认比例。
-竖屏播放器的默认高度同样取 16:9，并限制在 150dp 与半屏之间。状态栏高度取自 `statusBar` 视图，全屏隐藏系统栏时比例仍然正确。
+竖屏播放器的默认高度按当前窗口宽度取 16:9，并限制在 150dp 与半屏之间，窗口变化时重新计算。
+状态栏高度取自 `statusBar` 视图，全屏隐藏系统栏时比例仍然正确。
 
 ### 内容宽度
 
-大屏上按内容形态分两类，规则收在 `ResUtil#capContentWidth`：
+大屏上按内容形态分两类：
 
-- 网格类（首页、收藏、历史、类型页、搜索结果）：通栏。列数与卡片尺寸由 `Product.getColumn/getSpec`
-  按屏幕宽度计算，限宽会破坏「大屏多放几列」并让卡片尺寸与容器不符。
-- 表单类（搜索页、设置页及四个设置子页）：限宽到 840dp 并居中，手机与非平板窗口维持通栏。
+- 网格类（首页、收藏、历史、类型页、搜索结果）：保持通栏。列数与卡片尺寸按当前窗口宽度与
+  `PlayerSetting.getSize()` 计算，在布局变化后恢复首可见项与偏移。
+- 表单类（设置页及设置子页、搜索页、模块页、字幕服务页）：内容列最大宽度约 840dp 并居中；
+  使用声明式 `ConstraintLayout` 约束或 `ResUtil.capContentWidth`，窗口变窄时自动恢复全宽。
+
+`ResUtil.capContentWidth` 以当前窗口宽度判断，不再读取 `ResUtil.isPad()` 或整屏尺寸。
 
 ### 全屏与画中画
 
 进入全屏或画中画时播放器铺满，`updateTabletChrome` 把右侧面板与信息区设为不可见；
-退出后恢复可见，并重新执行尺寸计算。
+退出后恢复可见，并重新执行尺寸计算。PiP 进入时隐藏控制条与侧栏，保持播放状态。
 
 ### 导航栏
 
-`activity_home.xml` 同时包含底部导航与左侧导航栏，运行时只显示其一：`ResUtil.isPad` 且横屏时显示
-`NavigationRailView`，其余情况显示底部导航。两套导航共用 `menu_nav`。
+`activity_home.xml` 同时包含底部导航与左侧导航栏，运行时只显示其一：
+`HomeActivity` 通过 `BaseActivity.isWindowAtLeastMedium()`（`WindowWidthSizeClass`）判断，
+Compact 显示底部导航，Medium/Expanded 显示 `NavigationRailView`。两套导航共用 `menu_nav`。
 
 目的地只有一份状态（`HomeActivity#current`）：`change()` 先切 fragment，再由 `renderNav()` 把菜单项可见性与
 选中项一次写给两个导航栏，两者之间不再互相复制选中态。重建或主题切换后以 fragment manager 的主 fragment 为准
@@ -66,11 +71,11 @@
 `onBackInvoked` 不再依赖魔法数字与 `isVisible(n)` 判断。
 
 搜索页不带全局导航：搜索是独立的模态页，`activity_search.xml` 只保留一个 `FragmentContainerView`，
-侧边栏随窗口一起滑入的问题因此消失，离开搜索页仍可走返回键或系统返回。平板横屏下
-`SearchActivity` 调用 `ResUtil.capContentWidth` 把内容限宽到 840dp 并居中，避免输入框与结果铺满整屏。
+侧边栏随窗口一起滑入的问题因此消失，离开搜索页仍可走返回键或系统返回。搜索内容列最大宽度约 840dp。
 
 ### 横竖屏切换
 
-`HomeActivity` 与 `VideoActivity` 都在 manifest 中接管了 `orientation` 配置变更，不会自动重建，
-而布局限定符只在重建时重新解析。因此 `VideoActivity` 在平板横竖屏切换时主动 `recreate`；
-全屏或画中画期间不重建，避免播放界面被收起。`HomeActivity` 不重建，只切换导航栏形态。
+`HomeActivity` 与 `VideoActivity` 都在 manifest 中接管了 `orientation` 配置变更，不会自动重建；
+`BaseActivity` 在 `onConfigurationChanged`、`onMultiWindowModeChanged` 中重新计算窗口宽度分档并触发
+`onAdaptiveLayoutChanged`。`VideoActivity` 在双栏/单栏形态需要切换时主动 `recreate`，
+全屏或画中画期间不重建；`HomeActivity` 不重建，只切换导航栏形态。

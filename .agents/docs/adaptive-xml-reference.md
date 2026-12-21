@@ -134,7 +134,8 @@ XML 不能直接复用）；第三方 Stance（Android 0.1.0 未正式发布且�
 
 ### 已知教训
 
-`app/src/mobile/res/layout-sw600dp-land/activity_video.xml` 曾在切换官方 Media3 后残留
-`app:surface_type="none"`，导致播放只有声音、画面黑屏；现已改为 `surface_view`，默认
-`app/src/mobile/res/layout/activity_video.xml` 同样使用 `surface_view`。
+播放页曾由 `layout-sw600dp-land/activity_video.xml` 承载平板横屏双栏布局，在切换官方 Media3 后因残留
+`app:surface_type="none"` 导致只有声音、画面黑屏；现已迁移为按当前窗口宽度生效的
+`app/src/mobile/res/layout-w600dp-land/activity_video.xml`，双栏布局与默认
+`app/src/mobile/res/layout/activity_video.xml` 均使用 `surface_view`。
 后续不应再维护此类独立平板横屏布局副本，以免播放器属性与主布局失配。
