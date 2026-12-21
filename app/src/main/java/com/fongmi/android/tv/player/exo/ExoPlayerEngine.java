@@ -4,7 +4,6 @@ import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.Format;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 
@@ -25,7 +24,7 @@ public final class ExoPlayerEngine implements PlayerEngine {
     public ExoPlayerEngine(Player.Listener listener) {
         trackSelector = new DefaultTrackSelector(App.get());
         trackSelector.setParameters(TrackUtil.buildSelectionParameters(trackSelector.buildUponParameters().setTunnelingEnabled(OutputSetting.isTunnelingEnabled())));
-        player = new ExoPlayer.Builder(App.get(), new DefaultRenderersFactory(App.get()).setEnableDecoderFallback(true))
+        player = new ExoPlayer.Builder(App.get(), new FongmiRenderersFactory(App.get()).setEnableDecoderFallback(true))
                 .setTrackSelector(trackSelector)
                 .setLoadControl(ExoUtil.buildLoadControl())
                 .setMediaSourceFactory(new ExoMediaSourceFactory())

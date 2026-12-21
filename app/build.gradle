@@ -51,6 +51,12 @@ android {
         viewBinding = true
     }
 
+    sourceSets {
+        main {
+            java.srcDirs += 'src/main/vendored/java'
+        }
+    }
+
     signingConfigs {
         release {
             storeFile file(localProps['storeFile'])

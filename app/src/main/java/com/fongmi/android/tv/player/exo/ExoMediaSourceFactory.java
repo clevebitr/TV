@@ -21,8 +21,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy;
+import androidx.media3.extractor.heif.HeifExtractor;
+import androidx.media3.extractor.jpeg.JpegExtractor;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.player.exo.extractor.FongmiExtractorsFactory;
 import com.fongmi.android.tv.player.extractor.SabrSource;
 import com.fongmi.android.tv.player.media.ConcatenatingUrl;
 import com.fongmi.android.tv.player.media.MediaSegment;
@@ -107,7 +110,12 @@ final class ExoMediaSourceFactory implements MediaSource.Factory {
     public MediaSource createMediaSource(@NonNull MediaItem item) {
         List<MediaSegment> segments = ConcatenatingUrl.parse(item.localConfiguration.uri.toString(), UriUtil::uri);
         boolean sabr = item.localConfiguration.tag instanceof SabrSource;
-        DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(createDataSource(item));
+        FongmiExtractorsFactory extractorsFactory = new FongmiExtractorsFactory();
+        if (item.localConfiguration.imageDurationMs != C.TIME_UNSET) {
+            extractorsFactory.setJpegExtractorFlags(JpegExtractor.FLAG_READ_IMAGE);
+            extractorsFactory.setHeifExtractorFlags(HeifExtractor.FLAG_READ_IMAGE);
+        }
+        DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(createDataSource(item), extractorsFactory);
         factory.setLoadErrorHandlingPolicy(sabr ? SabrDataSource.LOAD_POLICY : loadErrorHandlingPolicy);
         factory.setDrmSessionManagerProvider(this::createDrmSessionManager);
         if (segments.isEmpty()) return factory.createMediaSource(item);
