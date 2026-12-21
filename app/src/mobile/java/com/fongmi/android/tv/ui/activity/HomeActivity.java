@@ -19,6 +19,7 @@ import androidx.core.splashscreen.SplashScreen;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.viewbinding.ViewBinding;
+import androidx.window.core.layout.WindowWidthSizeClass;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
@@ -52,7 +53,6 @@ import com.fongmi.android.tv.ui.fragment.SettingPlayerFragment;
 import com.fongmi.android.tv.ui.fragment.SettingPreloadFragment;
 import com.fongmi.android.tv.ui.fragment.VodFragment;
 import com.fongmi.android.tv.utils.Notify;
-import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.PermissionUtil;
 import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.net.OkHttp;
@@ -140,7 +140,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             getIntent().removeExtra("position");
             change(position);
         }
-        setPadNavigation();
+        setAdaptiveNavigation();
         renderNav();
         Updater.get().start(this, false);
         checkPermission();
@@ -162,14 +162,15 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         return mBinding.rail.getVisibility() == View.VISIBLE ? mBinding.rail : mBinding.navigation;
     }
 
-    private boolean isPadLand() {
-        return ResUtil.isPad(this) && ResUtil.isLand(this);
+    private void setAdaptiveNavigation() {
+        boolean rail = isWindowAtLeastMedium();
+        mBinding.rail.setVisibility(rail ? View.VISIBLE : View.GONE);
+        mBinding.navigation.setVisibility(rail ? View.GONE : View.VISIBLE);
     }
 
-    private void setPadNavigation() {
-        boolean pad = isPadLand();
-        mBinding.rail.setVisibility(pad ? View.VISIBLE : View.GONE);
-        mBinding.navigation.setVisibility(pad ? View.GONE : View.VISIBLE);
+    @Override
+    protected void onAdaptiveLayoutChanged(@NonNull WindowWidthSizeClass widthSizeClass) {
+        setAdaptiveNavigation();
     }
 
     private void renderNav() {
@@ -292,7 +293,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private void setNavigation() {
-        setPadNavigation();
+        setAdaptiveNavigation();
         renderNav();
     }
 
@@ -375,7 +376,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             orientation = newConfig.orientation;
             RefreshEvent.home();
         }
-        setPadNavigation();
+        setAdaptiveNavigation();
     }
 
     @Override

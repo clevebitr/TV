@@ -2,6 +2,7 @@ package com.fongmi.android.tv.ui.base;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,11 +13,14 @@ import android.view.ViewGroup;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.fragment.app.FragmentActivity;
 import androidx.viewbinding.ViewBinding;
+import androidx.window.core.layout.WindowWidthSizeClass;
 
 import com.fongmi.android.tv.setting.Setting;
+import com.fongmi.android.tv.ui.adaptive.AdaptiveWindow;
 import com.fongmi.android.tv.ui.custom.CustomWallView;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.google.android.material.color.DynamicColors;
@@ -28,6 +32,8 @@ import org.greenrobot.eventbus.ThreadMode;
 
 public abstract class BaseActivity extends AppCompatActivity {
 
+    private WindowWidthSizeClass adaptiveWidthClass = WindowWidthSizeClass.COMPACT;
+
     protected abstract ViewBinding getBinding();
 
     @Override
@@ -35,6 +41,7 @@ public abstract class BaseActivity extends AppCompatActivity {
         enableEdgeToEdge();
         enableDynamicColor();
         super.onCreate(savedInstanceState);
+        adaptiveWidthClass = AdaptiveWindow.widthClass(this);
         setContentView(getBinding().getRoot());
         EventBus.getDefault().register(this);
         initView(savedInstanceState);
@@ -69,6 +76,41 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     protected boolean isGone(View view) {
         return view.getVisibility() == View.GONE;
+    }
+
+    @NonNull
+    protected WindowWidthSizeClass getWindowWidthClass() {
+        return adaptiveWidthClass;
+    }
+
+    protected int getWindowWidthDp() {
+        return AdaptiveWindow.widthDp(this);
+    }
+
+    protected boolean isWindowAtLeastMedium() {
+        return WindowWidthSizeClass.MEDIUM.equals(adaptiveWidthClass) || WindowWidthSizeClass.EXPANDED.equals(adaptiveWidthClass);
+    }
+
+    protected void onAdaptiveLayoutChanged(@NonNull WindowWidthSizeClass widthSizeClass) {
+    }
+
+    private void updateAdaptiveLayout() {
+        WindowWidthSizeClass widthClass = AdaptiveWindow.widthClass(this);
+        if (adaptiveWidthClass.equals(widthClass)) return;
+        adaptiveWidthClass = widthClass;
+        onAdaptiveLayoutChanged(widthClass);
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateAdaptiveLayout();
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode);
+        updateAdaptiveLayout();
     }
 
     protected void setPadding(ViewGroup layout) {

@@ -148,6 +148,10 @@ dependencies {
     leanbackImplementation libs.leanback
     leanbackImplementation libs.androidautosize
     mobileImplementation libs.biometric
+    mobileImplementation libs.constraintlayout
+    mobileImplementation libs.slidingpanelayout
+    mobileImplementation libs.window
+    mobileImplementation libs.window.core
     mobileImplementation libs.zxing.android.embedded
     annotationProcessor libs.room.compiler
     annotationProcessor libs.eventbus.annotation.processor
