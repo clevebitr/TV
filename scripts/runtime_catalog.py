@@ -453,14 +453,15 @@ def write_catalog(output, catalog):
             temporary.unlink()
 
 
-def publish(directory, output, aapt2="aapt2", url_base=DEFAULT_URL, base_catalog=None):
+def publish(directory, output, aapt2="aapt2", url_base=DEFAULT_URL, base_catalog=None, partial=False):
     url_base = url_base.rstrip("/")
     url = urlsplit(url_base)
     if url.scheme not in ("https", "http") or not url.netloc or url.query or url.fragment:
         raise ValueError("URL base must be an HTTP(S) directory without query or fragment")
-    selected = input_modules(directory) if base_catalog is not None else MODULES
+    has_base = base_catalog is not None
+    selected = input_modules(directory) if has_base or partial else MODULES
     allow_missing = {"silero", "newpipe"} | ({"ocr"} if "ocr" in selected else set())
-    catalog = read_catalog(base_catalog, allow_missing, replacing_newpipe="newpipe" in selected) if base_catalog is not None else {"schema": 1, "modules": []}
+    catalog = read_catalog(base_catalog, allow_missing, replacing_newpipe="newpipe" in selected) if has_base else {"schema": 1, "modules": []}
     modules = {module["id"]: module for module in catalog["modules"]}
     copies = []
     for module in selected:
@@ -484,9 +485,10 @@ def main():
     parser.add_argument("--aapt2", default="aapt2", help="Android SDK aapt2 executable")
     parser.add_argument("--url-base", default=DEFAULT_URL, help="Release asset directory URL")
     parser.add_argument("--base-catalog", type=Path, help="Existing full catalog whose unchanged module entries are preserved")
+    parser.add_argument("--partial", action="store_true", help="Publish a catalog containing only the module APK pairs present in directory")
     args = parser.parse_args()
     try:
-        publish(args.directory, args.output, args.aapt2, args.url_base, args.base_catalog)
+        publish(args.directory, args.output, args.aapt2, args.url_base, args.base_catalog, args.partial)
     except (OSError, ValueError, KeyError, BadZipFile, subprocess.CalledProcessError) as error:
         parser.exit(1, f"error: {error}\n")
     print(f"Created {args.output / 'catalog.json'} and versioned runtime APKs")

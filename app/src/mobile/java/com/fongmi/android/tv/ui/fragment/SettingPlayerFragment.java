@@ -25,7 +25,6 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
 
     private FragmentSettingPlayerBinding mBinding;
     private String[] background;
-    private String[] engine;
 
     public static SettingPlayerFragment newInstance() {
         return new SettingPlayerFragment();
@@ -38,26 +37,22 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
 
     @Override
     protected void initView() {
-        setVisible();
-        mBinding.adblockText.setText(Setting.getSwitch(Setting.isAdblock()));
-        mBinding.bufferText.setText(String.valueOf(PlayerSetting.getBuffer()));
-        mBinding.backgroundText.setText((background = ResUtil.getStringArray(R.array.select_background))[PlayerSetting.getBackground()]);
+        ResUtil.capContentWidth(mBinding.getRoot());
+        mBinding.adblock.setChecked(Setting.isAdblock());
+        mBinding.gestureSwitch.setChecked(PlayerSetting.isGestureSwitch());
+        mBinding.buffer.setValue(String.valueOf(PlayerSetting.getBuffer()));
+        mBinding.background.setValue((background = ResUtil.getStringArray(R.array.select_background))[PlayerSetting.getBackground()]);
     }
 
     @Override
     protected void initEvent() {
         mBinding.output.setOnClickListener(this::onOutput);
-        mBinding.adblock.setOnClickListener(this::setAdblock);
+        mBinding.preload.setOnClickListener(this::onPreload);
         mBinding.background.setOnClickListener(this::onBackground);
         mBinding.buffer.setOnClickListener(this::onBuffer);
-        mBinding.preload.setOnClickListener(this::onPreload);
+        mBinding.adblock.setOnSwitchChangedListener(this::setAdblock);
+        mBinding.gestureSwitch.setOnSwitchChangedListener(this::setGestureSwitch);
         mBinding.ua.setOnClickListener(this::onUa);
-    }
-
-    private void setVisible() {
-        boolean exo = PlayerSetting.isExo();
-        mBinding.mpvConf.setVisibility(exo ? View.GONE : View.VISIBLE);
-        mBinding.buffer.setVisibility(exo ? View.VISIBLE : View.GONE);
     }
 
     private void onBuffer(View view) {
@@ -66,21 +61,24 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
 
     @Override
     public void setBuffer(int times) {
-        mBinding.bufferText.setText(String.valueOf(times));
+        mBinding.buffer.setValue(String.valueOf(times));
         PlayerSetting.putBuffer(times);
     }
 
     private void onBackground(View view) {
         new MaterialAlertDialogBuilder(requireActivity()).setTitle(R.string.player_background).setNegativeButton(R.string.dialog_negative, null).setSingleChoiceItems(background, PlayerSetting.getBackground(), (dialog, which) -> {
-            mBinding.backgroundText.setText(background[which]);
+            mBinding.background.setValue(background[which]);
             PlayerSetting.putBackground(which);
             dialog.dismiss();
         }).show();
     }
 
-    private void setAdblock(View view) {
-        Setting.putAdblock(!Setting.isAdblock());
-        mBinding.adblockText.setText(Setting.getSwitch(Setting.isAdblock()));
+    private void setAdblock(boolean checked) {
+        Setting.putAdblock(checked);
+    }
+
+    private void setGestureSwitch(boolean checked) {
+        PlayerSetting.putGestureSwitch(checked);
     }
 
     private void onPreload(View view) {

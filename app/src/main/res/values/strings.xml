@@ -732,5 +732,125 @@
     <string name="content_translation_ocr_japanese">Japanese</string>
     <string name="content_translation_ocr_korean">Korean</string>
     <string name="content_translation_ocr_progress">Recognizing subtitles %1$d</string>
+    <string name="play_more">More</string>
+    <string name="play_decode">Hard</string>
+    <string name="offset_text">Text offset</string>
+    <string name="offset_audio">Audio offset</string>
+    <string name="offset_setting">Offset settings</string>
+    <string name="play_ready">Ready to play: <xliff:g name="name">%s</xliff:g></string>
+    <string name="play_switch_parse">Switching parse to <xliff:g name="name">%s</xliff:g></string>
+    <string name="setting_background_color">Background color</string>
+    <string name="setting_section_config">Configuration</string>
+    <string name="setting_section_appearance">Appearance</string>
+    <string name="setting_section_player">Playback</string>
+    <string name="setting_section_advanced">Advanced</string>
+    <string name="setting_section_other">Other</string>
+    <string name="setting_wall_blur">Background blur</string>
+    <string name="player_scale">Scale</string>
+    <string name="player_libass">libass</string>
+    <string name="player_caption">Caption style</string>
+    <string name="player_audio_decode">Audio software decode</string>
+    <string name="player_video_decode">Video software decode</string>
+    <string name="player_dv7_fallback">DV7 fallback</string>
+    <string name="player_gesture_switch">Swipe to switch</string>
+    <string name="player_speed">Press speed</string>
+    <string name="player_decode_setting">Decode setting</string>
+    <string name="error_decode_fallback">Hardware decoding failed, switched to software decoding</string>
+    <string-array name="select_decode">
+        <item>Soft</item>
+        <item>Hard</item>
+    </string-array>
 
+
+
+
+
+    <string-array name="select_caption">
+        <item>Default</item>
+        <item>System</item>
+    </string-array>
+
+
+    <string-array name="select_blur">
+        <item>Off</item>
+        <item>Light</item>
+        <item>Strong</item>
+    </string-array>
+
+
+    <!-- Sync play -->
+    <string name="sync_play_title">Watch together</string>
+    <string name="sync_play_open">Watch together</string>
+    <string name="sync_play_server">Server</string>
+    <string name="sync_play_server_info">Server: %1$s</string>
+    <string name="sync_play_tls">STARTTLS</string>
+    <string name="sync_play_latency_value">%1$d ms</string>
+    <string name="sync_play_latency_fail">Failed</string>
+    <string name="sync_play_test">Test</string>
+    <string name="sync_play_nickname">Nickname</string>
+    <string name="sync_play_room">Room</string>
+    <string name="sync_play_join">Join room</string>
+    <string name="sync_play_create">Create room</string>
+    <string name="sync_play_leave">Leave room</string>
+    <string name="sync_play_refresh">Refresh</string>
+    <string name="sync_play_users">Users</string>
+    <string name="sync_play_users_empty">No other user in this room</string>
+    <string name="sync_play_you">You</string>
+    <string name="sync_play_connecting">Connecting to %1$s</string>
+    <string name="sync_play_connected">Room: %1$s</string>
+    <string name="sync_play_left">Left the room</string>
+    <string name="sync_play_connect_fail">Sync play failed: %1$s</string>
+    <string name="sync_play_switch_fail">Cannot switch to %1$s: episode or source not found</string>
+    <string name="sync_play_source_changed">Switched to source %1$s</string>
+    <string name="sync_play_disconnected">Sync play disconnected: %1$s</string>
+    <string name="sync_play_reconnecting">Disconnected; retrying in %1$d s</string>
+    <string name="sync_play_only_user">You are the only user in this room</string>
+    <string name="sync_play_follow_user">Following the progress of %1$s</string>
+    <string name="sync_play_joined">%1$s joined the room</string>
+    <string name="sync_play_left_user">%1$s left the room</string>
+    <string name="sync_play_paused">%1$s paused the playback</string>
+    <string name="sync_play_played">%1$s started the playback</string>
+    <string name="sync_play_file">%1$s switched to %2$s</string>
+    <string name="sync_play_invalid_endpoint">Invalid server address</string>
+    <string name="sync_play_room_required">Enter a room name</string>
+    <string name="sync_play_nickname_required">Enter a nickname</string>
+    <string name="sync_play_subtitle">Watch together with friends</string>
+    <string name="sync_play_create_room_button">Create room</string>
+    <string name="sync_play_join_room_button">Join room</string>
+    <string name="sync_play_server_title">Sync server</string>
+    <string name="sync_play_back">Back</string>
+    <string name="sync_play_regenerate">Regenerate</string>
+    <string name="sync_play_copy">Copy</string>
+    <string name="sync_play_paste">Paste</string>
+    <string name="sync_play_paste_empty">Clipboard is empty</string>
+    <string name="sync_play_copied">Copied</string>
+    <string name="sync_play_create_join">Create and join</string>
+    <string name="sync_play_join_submit">Join room</string>
+    <string name="sync_play_room_hint">6-11 digits</string>
+    <string name="sync_play_room_create_desc">Share this room number with friends</string>
+    <string name="sync_play_room_join_desc">Enter your friend\'s room number</string>
+    <string name="sync_play_nickname_desc">Visible to other users in the room</string>
+    <string name="sync_play_create_room_title">Create room</string>
+    <string name="sync_play_join_room_title">Join room</string>
+    <string name="sync_play_server_desc">Everyone in the room must use the same server</string>
+    <string name="sync_play_custom_server">Custom server</string>
+    <string name="sync_play_server_address">Server address</string>
+    <string name="sync_play_test_all">Test all</string>
+    <string name="sync_play_confirm">Save</string>
+    <string name="sync_play_room_invalid">Room number must be 6-11 digits</string>
+    <string name="sync_play_room_empty">Enter the room number</string>
+    <string name="sync_play_buffering_self">Network is slow; buffering. The room is paused.</string>
+    <string name="sync_play_buffering_done">%1$s finished buffering</string>
+    <string name="sync_play_buffering_timeout">%1$s is still buffering, resuming playback</string>
+    <string name="sync_play_buffering_stuck">%1$s stayed buffered too long, resuming playback</string>
+    <string name="sync_play_chat_hint">Send a danmaku…</string>
+    <string name="sync_play_chat_send">Send</string>
+    <string name="sync_play_chat_style">Danmaku style</string>
+    <string name="sync_play_speed_locked">Speed is locked while watching together</string>
+    <string name="sync_play_hud_tempo">Syncing %1$s×</string>
+    <string name="sync_play_chat_slow">Slow down a little</string>
+    <string name="sync_play_buffering_wait">Waiting for %1$s to finish buffering</string>
+    <string name="sync_play_buffering_tag">Buffering</string>
+    <string name="sync_play_overlay_wait">Waiting for %1$s to buffer…</string>
+    <string name="sync_play_tempo">Speed nudged to %1$.2f× to stay in sync</string>
 </resources>

@@ -695,5 +695,123 @@
     <string name="content_translation_ocr_japanese">日文</string>
     <string name="content_translation_ocr_korean">韩文</string>
     <string name="content_translation_ocr_progress">正在识别字幕 %1$d</string>
+    <string name="play_more">更多</string>
+    <string name="play_decode">硬解</string>
+    <string name="offset_text">字幕偏移</string>
+    <string name="offset_audio">音轨偏移</string>
+    <string name="offset_setting">偏移设置</string>
+    <string name="play_ready">准备播放：<xliff:g name="name">%s</xliff:g></string>
+    <string name="play_switch_parse">正在切换解析至「<xliff:g name="name">%s</xliff:g>」</string>
+    <string name="setting_background_color">背景颜色</string>
+    <string name="setting_section_config">配置</string>
+    <string name="setting_section_appearance">外观</string>
+    <string name="setting_section_player">播放</string>
+    <string name="setting_section_advanced">高级</string>
+    <string name="setting_section_other">其他</string>
+    <string name="setting_wall_blur">背景模糊</string>
+    <string name="player_scale">缩放比例</string>
+    <string name="player_libass">字幕渲染</string>
+    <string name="player_caption">字幕样式</string>
+    <string name="player_audio_decode">音频软解</string>
+    <string name="player_video_decode">视频软解</string>
+    <string name="player_dv7_fallback">DV7回退</string>
+    <string name="player_gesture_switch">上下滑切换</string>
+    <string name="player_speed">长按倍速</string>
+    <string name="player_decode_setting">解码设置</string>
+    <string name="error_decode_fallback">硬解失败，已切换软解</string>
+    <string-array name="select_decode">
+        <item>软解</item>
+        <item>硬解</item>
+    </string-array>
 
+
+
+    <string-array name="select_caption">
+        <item>预设</item>
+        <item>系统</item>
+    </string-array>
+
+
+    <string-array name="select_blur">
+        <item>关</item>
+        <item>轻</item>
+        <item>强</item>
+    </string-array>
+
+
+    <!-- Sync play -->
+    <string name="sync_play_title">一起看</string>
+    <string name="sync_play_open">一起看</string>
+    <string name="sync_play_server">服务器</string>
+    <string name="sync_play_server_info">服务器：%1$s</string>
+    <string name="sync_play_tls">STARTTLS</string>
+    <string name="sync_play_latency_value">%1$d 毫秒</string>
+    <string name="sync_play_latency_fail">连接失败</string>
+    <string name="sync_play_test">测试</string>
+    <string name="sync_play_nickname">昵称</string>
+    <string name="sync_play_room">房间</string>
+    <string name="sync_play_join">加入房间</string>
+    <string name="sync_play_create">创建房间</string>
+    <string name="sync_play_leave">退出房间</string>
+    <string name="sync_play_refresh">刷新</string>
+    <string name="sync_play_users">房间用户</string>
+    <string name="sync_play_users_empty">房间内暂无其他用户</string>
+    <string name="sync_play_you">你</string>
+    <string name="sync_play_connecting">正在连接 %1$s</string>
+    <string name="sync_play_connected">房间：%1$s</string>
+    <string name="sync_play_left">已退出房间</string>
+    <string name="sync_play_connect_fail">一起看连接失败：%1$s</string>
+    <string name="sync_play_switch_fail">无法切换到 %1$s：未找到该剧集或播放源</string>
+    <string name="sync_play_source_changed">已切换到播放源「%1$s」</string>
+    <string name="sync_play_disconnected">一起看已断开：%1$s</string>
+    <string name="sync_play_reconnecting">连接断开，%1$d 秒后重连</string>
+    <string name="sync_play_only_user">您当前是房间中的唯一用户</string>
+    <string name="sync_play_follow_user">当前以 %1$s 的进度为准</string>
+    <string name="sync_play_joined">%1$s 加入了房间</string>
+    <string name="sync_play_left_user">%1$s 离开了房间</string>
+    <string name="sync_play_paused">%1$s 暂停了播放</string>
+    <string name="sync_play_played">%1$s 开始了播放</string>
+    <string name="sync_play_file">%1$s 切换到 %2$s</string>
+    <string name="sync_play_invalid_endpoint">服务器地址不合法</string>
+    <string name="sync_play_room_required">请输入房间名称</string>
+    <string name="sync_play_nickname_required">请输入昵称</string>
+    <string name="sync_play_subtitle">和朋友一起同步看剧</string>
+    <string name="sync_play_create_room_button">创建房间</string>
+    <string name="sync_play_join_room_button">加入房间</string>
+    <string name="sync_play_server_title">同步服务器</string>
+    <string name="sync_play_back">返回</string>
+    <string name="sync_play_regenerate">重新生成</string>
+    <string name="sync_play_copy">复制</string>
+    <string name="sync_play_paste">粘贴</string>
+    <string name="sync_play_paste_empty">剪贴板为空</string>
+    <string name="sync_play_copied">已复制</string>
+    <string name="sync_play_create_join">创建并加入</string>
+    <string name="sync_play_join_submit">加入房间</string>
+    <string name="sync_play_room_hint">6-11 位数字</string>
+    <string name="sync_play_room_create_desc">把房间号分享给好友</string>
+    <string name="sync_play_room_join_desc">输入好友的房间号</string>
+    <string name="sync_play_nickname_desc">房间内的其他用户可见</string>
+    <string name="sync_play_create_room_title">创建房间</string>
+    <string name="sync_play_join_room_title">加入房间</string>
+    <string name="sync_play_server_desc">房间成员需使用同一台服务器</string>
+    <string name="sync_play_custom_server">自定义服务器</string>
+    <string name="sync_play_server_address">服务器地址</string>
+    <string name="sync_play_test_all">全部测速</string>
+    <string name="sync_play_confirm">保存</string>
+    <string name="sync_play_room_invalid">房间号为 6-11 位数字</string>
+    <string name="sync_play_room_empty">请输入房间号</string>
+    <string name="sync_play_buffering_self">网络较慢，正在缓冲，已暂停房间</string>
+    <string name="sync_play_buffering_done">%1$s 缓冲完成</string>
+    <string name="sync_play_buffering_timeout">%1$s 缓冲超时，继续播放</string>
+    <string name="sync_play_buffering_wait">正在等待 %1$s 缓冲完成</string>
+    <string name="sync_play_buffering_tag">缓冲中</string>
+    <string name="sync_play_overlay_wait">正在等待 %1$s 缓冲…</string>
+    <string name="sync_play_tempo">同步偏差较大，已自动调速为 %1$.2f 倍</string>
+    <string name="sync_play_buffering_stuck">%1$s 缓冲过久，已继续播放</string>
+    <string name="sync_play_chat_hint">发弹幕…</string>
+    <string name="sync_play_chat_send">发送</string>
+    <string name="sync_play_chat_style">弹幕样式</string>
+    <string name="sync_play_speed_locked">一起看房间内无法调整倍速</string>
+    <string name="sync_play_hud_tempo">同步中 %1$s 倍</string>
+    <string name="sync_play_chat_slow">发得太快了</string>
 </resources>

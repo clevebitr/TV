@@ -20,9 +20,9 @@ android {
         applicationId "com.fongmi.android.tv"
         minSdk libs.versions.minSdk.get().toInteger()
         targetSdk libs.versions.targetSdk.get().toInteger()
-        versionCode 598
-        versionName "5.9.8"
-        manifestPlaceholders.runtimeCatalog = providers.gradleProperty('tvRuntimeCatalog').getOrElse('https://github.com/FongMi/Release/releases/download/module/catalog.json')
+        versionCode providers.gradleProperty('tvVersionCode').map { it.toInteger() }.getOrElse(598)
+        versionName providers.gradleProperty('tvVersionName').getOrElse("5.9.8-syncplay")
+        manifestPlaceholders.runtimeCatalog = providers.gradleProperty('tvRuntimeCatalog').getOrElse('https://github.com/clevebitr/TV-Release/releases/download/module/catalog.json')
         javaCompileOptions {
             annotationProcessorOptions {
                 arguments = ["room.schemaLocation": "$projectDir/schemas".toString(), "eventBusIndex": "com.fongmi.android.tv.event.EventIndex"]

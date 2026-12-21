@@ -1,0 +1,162 @@
+name: Build and Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version name, e.g. 5.5.7 (default: app/build.gradle)"
+        required: false
+        type: string
+      version_code:
+        description: "Version code (default: app/build.gradle)"
+        required: false
+        type: string
+      draft:
+        description: "Create the release as draft"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install SDK components
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          if [ -z "${SDK_ROOT}" ] || [ ! -d "${SDK_ROOT}" ]; then
+            echo "::error::No Android SDK found on the runner."
+            exit 1
+          fi
+          echo "SDK root: ${SDK_ROOT}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          SDKMGR=$(ls "${SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)
+          if [ -z "${SDKMGR}" ]; then
+            echo "::error::sdkmanager not found in ${SDK_ROOT}/cmdline-tools"
+            exit 1
+          fi
+          compile_sdk=$(grep -oP '^compileSdk\s*=\s*"\K[^"]+' gradle/libs.versions.toml)
+          build_tools=$(grep -oP '^buildTools\s*=\s*"\K[^"]+' gradle/libs.versions.toml 2>/dev/null || true)
+          if [ -z "${build_tools}" ]; then build_tools="${compile_sdk}.0.0"; fi
+          echo "compileSdk=${compile_sdk} buildTools=${build_tools}"
+          yes | "${SDKMGR}" --licenses > /dev/null || true
+          "${SDKMGR}" --install "platform-tools" "build-tools;${build_tools}" "platforms;android-${compile_sdk}" \
+            || "${SDKMGR}" --install "platform-tools" "build-tools;${build_tools}" "platforms;android-${compile_sdk}.0"
+          # Newer SDK channels publish minor platform versions (android-37.0); link them for AGP.
+          if [ ! -d "${SDK_ROOT}/platforms/android-${compile_sdk}" ] && [ -d "${SDK_ROOT}/platforms/android-${compile_sdk}.0" ]; then
+            ln -sfn "${SDK_ROOT}/platforms/android-${compile_sdk}.0" "${SDK_ROOT}/platforms/android-${compile_sdk}"
+          fi
+          ls -1 "${SDK_ROOT}/platforms"
+
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          name="${{ inputs.version }}"
+          code="${{ inputs.version_code }}"
+          if [ -z "${name}" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            name="${GITHUB_REF_NAME#v}"
+          fi
+          if [ -z "${name}" ]; then
+            name=$(sed -n -e 's/.*versionName[[:space:]]\+"\([^"]*\)".*/\1/p' -e 's/.*versionName.*getOrElse("\([^"]*\)").*/\1/p' app/build.gradle | head -n 1)
+          fi
+          if [ -z "${code}" ]; then
+            code=$(sed -n -e 's/.*versionCode[[:space:]]\+\([0-9][0-9]*\).*/\1/p' -e 's/.*versionCode.*getOrElse(\([0-9][0-9]*\)).*/\1/p' app/build.gradle | head -n 1)
+          fi
+          if [ -z "${code}" ]; then
+            code=$(date +%Y%m%d%H)
+          fi
+          echo "version=${name}" >> "$GITHUB_OUTPUT"
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${name}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version ${name} (${code})"
+
+      - name: Prepare signing config
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/keys"
+          if [ -n "${KEYSTORE}" ]; then
+            printf '%s' "${KEYSTORE}" | base64 -d > "${HOME}/keys/release.jks"
+            alias="${KEY_ALIAS:-release}"
+            keypass="${KEY_PASSWORD:-${STORE_PASSWORD}}"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, signing with a temporary key."
+            keytool -genkeypair -keystore "${HOME}/keys/release.jks" -alias release \
+              -storepass release123 -keypass release123 -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=TV, OU=TV, O=TV, L=TV, S=TV, C=TW" > /dev/null 2>&1
+            STORE_PASSWORD=release123
+            alias=release
+            keypass=release123
+          fi
+          {
+            echo "sdk.dir=${ANDROID_SDK_ROOT}"
+            echo "storeFile=${HOME}/keys/release.jks"
+            echo "storePassword=${STORE_PASSWORD}"
+            echo "keyAlias=${alias}"
+            echo "keyPassword=${keypass}"
+          } > local.properties
+
+      - name: Build release APKs
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace \
+            -PtvVersionName="${{ steps.version.outputs.version }}" \
+            -PtvVersionCode="${{ steps.version.outputs.code }}" \
+            assembleRelease
+
+      - name: Collect APKs
+        run: |
+          set -euo pipefail
+          mkdir -p Release/apk
+          find app/build/outputs/apk -name "*.apk" -exec cp -v {} Release/apk/ \;
+          ls -l Release/apk
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ steps.version.outputs.version }}
+          path: Release/apk/*.apk
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          # A tag push runs the workflow file stored in that tag, so the tag has to contain the
+          # current workflow; dispatching from the branch always uses the branch (and its caches).
+          # RELEASE_TOKEN is optional: a workflow that keeps failing with "Resource not accessible
+          # by integration" needs a token that can create releases.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          # Keep a manually created tag on the commit that was actually built instead of the
+          # repository default branch (that is how 5.5.6-5.5.9 all ended up pointing at one commit).
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.version.outputs.version }}
+          draft: ${{ inputs.draft || false }}
+          generate_release_notes: true
+          files: Release/apk/*.apk

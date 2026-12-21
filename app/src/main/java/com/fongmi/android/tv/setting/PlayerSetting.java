@@ -97,4 +97,12 @@ public class PlayerSetting {
     public static void putBuffer(int buffer) {
         Prefers.put("buffer", Math.clamp(buffer, MIN_BUFFER, MAX_BUFFER));
     }
+
+    public static boolean isGestureSwitch() {
+        return Prefers.getBoolean("gesture_switch");
+    }
+
+    public static void putGestureSwitch(boolean gestureSwitch) {
+        Prefers.put("gesture_switch", gestureSwitch);
+    }
 }

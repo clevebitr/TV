@@ -25,7 +25,7 @@ public final class PlaybackAction {
 
     public static void adjustSpeed(PlayerManager player, TextView view, boolean increase) {
         float adjustment = increase ? SPEED_ADJUSTMENT : -SPEED_ADJUSTMENT;
-        showSpeedHint(view, player.setSpeed(player.getSpeed() + adjustment));
+        showSpeedHint(view, player.setSpeed(player.getUserSpeed() + adjustment));
     }
 
     public static boolean startSpeedPress(PlayerManager player, TextView view) {
@@ -96,15 +96,15 @@ public final class PlaybackAction {
         return ResUtil.getStringArray(R.array.select_engine)[getEngine(player)];
     }
 
-    private static boolean hasTextTrack(PlayerManager player) {
+    public static boolean hasTextTrack(PlayerManager player) {
         return player != null && (player.haveTrack(C.TRACK_TYPE_TEXT) || player.isVod());
     }
 
-    private static boolean hasAudioTrack(PlayerManager player) {
+    public static boolean hasAudioTrack(PlayerManager player) {
         return player != null && player.haveTrack(C.TRACK_TYPE_AUDIO);
     }
 
-    private static boolean hasVideoTrack(PlayerManager player) {
+    public static boolean hasVideoTrack(PlayerManager player) {
         return player != null && player.haveTrack(C.TRACK_TYPE_VIDEO);
     }
 

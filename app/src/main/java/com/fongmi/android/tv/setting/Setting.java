@@ -9,7 +9,14 @@ public class Setting {
     private static final int MIN_WALL = 0;
     private static final int MAX_WALL = 4;
     private static final int MIN_WALL_TYPE = 0;
-    private static final int MAX_WALL_TYPE = 2;
+    private static final int MAX_WALL_TYPE = 3;
+    /** 壁纸类型：资源图 / GIF / 视频 / 纯色。 */
+    private static final int TYPE_RES = 0;
+    private static final int TYPE_COLOR = 3;
+    /** 与旧的内置纯灰壁纸 wallpaper_4 一致，升级后观感不变。 */
+    private static final int DEFAULT_BACKGROUND_COLOR = 0xFF404040;
+    private static final int MIN_WALL_BLUR = 0;
+    private static final int MAX_WALL_BLUR = 2;
     private static final int MIN_SITE_MODE = 0;
     private static final int MAX_SITE_MODE = 1;
     private static final int MIN_SYNC_MODE = 0;
@@ -67,6 +74,27 @@ public class Setting {
         Prefers.put("wall_type", Math.clamp(type, MIN_WALL_TYPE, MAX_WALL_TYPE));
     }
 
+    /**
+     * 纯色背景：壁纸类型为纯色，或用户从未选过壁纸（新装默认纯色）。
+     * 选过壁纸的老用户保持原有壁纸，不受默认值变更影响。
+     */
+    public static boolean isWallSolid() {
+        if (getWallType() == TYPE_COLOR) return true;
+        return getWallType() == TYPE_RES && !Prefers.getPrefers().contains("wall");
+    }
+
+    public static void setWallSolid(boolean solid) {
+        putWallType(solid ? TYPE_COLOR : TYPE_RES);
+    }
+
+    public static int getBackgroundColor() {
+        return Prefers.getInt("background_color", DEFAULT_BACKGROUND_COLOR);
+    }
+
+    public static void putBackgroundColor(int color) {
+        Prefers.put("background_color", color);
+    }
+
     public static int getThemeColor() {
         return Prefers.getInt("theme_color", -1);
     }
@@ -76,11 +104,31 @@ public class Setting {
     }
 
     public static int getWallColor() {
-        return Prefers.getInt("wall_color", 0);
+        // 纯色背景下没有壁纸可以取色，主题种子色直接跟随背景色。
+        return isWallSolid() ? getBackgroundColor() : Prefers.getInt("wall_color", 0);
     }
 
     public static void putWallColor(int color) {
         Prefers.put("wall_color", color);
+    }
+
+    public static int getWallBlur() {
+        return Math.clamp(Prefers.getInt("wall_blur"), MIN_WALL_BLUR, MAX_WALL_BLUR);
+    }
+
+    public static void putWallBlur(int blur) {
+        Prefers.put("wall_blur", Math.clamp(blur, MIN_WALL_BLUR, MAX_WALL_BLUR));
+    }
+
+    public static int getWallBlurRadius() {
+        switch (getWallBlur()) {
+            case 1:
+                return ResUtil.dp2px(12);
+            case 2:
+                return ResUtil.dp2px(24);
+            default:
+                return 0;
+        }
     }
 
     public static int getDynamicColor() {

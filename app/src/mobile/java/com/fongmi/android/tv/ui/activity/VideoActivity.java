@@ -10,15 +10,19 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.style.ClickableSpan;
+import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 
@@ -56,6 +60,10 @@ import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.sync.SyncPlayHud;
+import com.fongmi.android.tv.sync.SyncPlayItem;
+import com.fongmi.android.tv.sync.SyncPlayManager;
+import com.fongmi.android.tv.sync.SyncPlayOverlay;
 import com.fongmi.android.tv.databinding.ActivityVideoBinding;
 import com.fongmi.android.tv.db.AppDatabase;
 import com.fongmi.android.tv.event.CastEvent;
@@ -94,6 +102,7 @@ import com.fongmi.android.tv.ui.dialog.InfoDialog;
 import com.fongmi.android.tv.ui.dialog.ParseDialog;
 import com.fongmi.android.tv.ui.dialog.ReceiveDialog;
 import com.fongmi.android.tv.ui.dialog.SpeedSettingDialog;
+import com.fongmi.android.tv.ui.dialog.SyncPlayDialog;
 import com.fongmi.android.tv.ui.dialog.TrackDialog;
 import com.fongmi.android.tv.utils.Clock;
 import com.fongmi.android.tv.utils.FileChooser;
@@ -113,11 +122,76 @@ import org.greenrobot.eventbus.ThreadMode;
 import java.util.List;
 import java.util.Objects;
 
-public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener {
+public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, SyncPlayManager.Listener {
 
     private ActivityVideoBinding mBinding;
     private VideoViewModel mViewModel;
     private VodPlaybackController mVod;
+
+    private static final long SOURCE_SWITCH_GUARD = 15000;
+
+    private String pendingEpisode;
+    private String pendingSite;
+    private int pendingIndex = -1;
+    private Episode syncEpisode;
+    private SyncPlayOverlay syncOverlay;
+    private SyncPlayHud syncHud;
+    private boolean actionCrowded;
+    private boolean syncSwitching;
+    private long syncSwitchAt;
+    private String syncSwitchName;
+    private boolean imeVisible;
+    private int orientation;
+
+    private final SyncPlayManager.EpisodeHandler syncEpisodeHandler = new SyncPlayManager.EpisodeHandler() {
+
+        private long lastSwitchAt;
+        private String lastSite = "";
+
+        @Override
+        public SyncPlayItem getCurrentItem() {
+            Site site = getSite();
+            History history = mHistory;
+            Episode item = syncEpisode;
+            if (item == null && mEpisodeAdapter != null && mEpisodeAdapter.getItemCount() > 0) item = mEpisodeAdapter.getActivated();
+            String episode = item == null || item.getName() == null ? "" : item.getName();
+            String siteKey = site == null ? "" : site.getKey();
+            String vodId = history != null && siteKey.equals(history.getSiteKey()) ? history.getVodId() : "";
+            String vodName = history == null ? "" : history.getVodName();
+            int index = mEpisodeAdapter == null || item == null ? -1 : mEpisodeAdapter.getItems().indexOf(item);
+            return new SyncPlayItem(episode, siteKey, vodId, index, vodName);
+        }
+
+        @Override
+        public boolean switchTo(SyncPlayItem item) {
+            if (mVod == null || !item.hasEpisode()) return false;
+            Site site = getSite();
+            String current = site == null ? "" : site.getKey();
+            String vodName = mHistory == null ? "" : mHistory.getVodName();
+            boolean sameVod = !item.hasVodName() || vodName.isEmpty() || item.getVodName().equals(vodName);
+            Log.d("SyncPlay", "switchTo episode=" + item.getEpisode() + " site=" + item.getSite() + " vod=" + item.getVodId() + " index=" + item.getIndex() + " sameVod=" + sameVod);
+            if (sameVod && mVod.selectEpisode(item.getEpisode(), item.getIndex())) return true;
+            if (!item.hasSource() || item.getSite().equals(current)) return false;
+            if (item.getSite().equals(lastSite) && SystemClock.elapsedRealtime() - lastSwitchAt < SOURCE_SWITCH_GUARD) return true;
+            Site target = VodConfig.get().getSite(item.getSite());
+            if (target == null || target.getKey().isEmpty()) return false;
+            lastSite = current;
+            lastSwitchAt = SystemClock.elapsedRealtime();
+            pendingEpisode = item.getEpisode();
+            pendingIndex = item.getIndex();
+            pendingSite = item.getSite();
+            syncSwitching = true;
+            syncSwitchAt = SystemClock.elapsedRealtime();
+            syncSwitchName = item.getEpisode();
+            Vod vod = new Vod();
+            vod.setSite(target);
+            vod.setId(item.getVodId());
+            vod.setName(mHistory == null ? "" : mHistory.getVodName());
+            mVod.selectSource(vod);
+            Notify.show(ResUtil.getString(R.string.sync_play_source_changed, target.getName()));
+            return true;
+        }
+    };
     private FlagAdapter mFlagAdapter;
     private EpisodeAdapter mEpisodeAdapter;
     private QualityAdapter mQualityAdapter;
@@ -290,6 +364,66 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         return mBinding.getRoot().getTag().equals("port");
     }
 
+    private boolean isPadLand() {
+        return ResUtil.isPad(this) && isLand();
+    }
+
+    private void resizeTablet() {
+        if (!isPadLand() || isFullscreen() || isInPictureInPictureMode()) return;
+        int width = mBinding.getRoot().getWidth();
+        int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
+        if (width <= 0 || height <= 0) return;
+        int left = Math.round(width * 0.7f);
+        RelativeLayout.LayoutParams video = (RelativeLayout.LayoutParams) mFrameParams;
+        RelativeLayout.LayoutParams panel = (RelativeLayout.LayoutParams) mBinding.swipeLayout.getLayoutParams();
+        if (video.width != left) {
+            video.width = left;
+            mBinding.video.setLayoutParams(video);
+        }
+        if (panel.width != width - left || panel.height != height) {
+            panel.width = width - left;
+            panel.height = height;
+            mBinding.swipeLayout.setLayoutParams(panel);
+        }
+        updateTabletHeight();
+    }
+
+    private void updateTabletHeight() {
+        if (!isPadLand() || isFullscreen() || isInPictureInPictureMode()) return;
+        int width = mBinding.getRoot().getWidth();
+        int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
+        int left = Math.round(width * 0.7f);
+        if (left <= 0 || height <= 0) return;
+        int maxHeight = Math.round(height * 0.85f);
+        int videoHeight = Math.min(maxHeight, Math.round(left * 9f / 16f));
+        if (service() != null) {
+            int videoWidth = player().getVideoWidth();
+            int ratioHeight = player().getVideoHeight();
+            if (videoWidth > 0 && ratioHeight > 0) videoHeight = Math.min(maxHeight, Math.round(left * (float) ratioHeight / videoWidth));
+        }
+        RelativeLayout.LayoutParams video = (RelativeLayout.LayoutParams) mFrameParams;
+        if (video.height != videoHeight) {
+            video.height = videoHeight;
+            mBinding.video.setLayoutParams(video);
+        }
+        View info = findViewById(R.id.infoPanel);
+        if (info == null) return;
+        RelativeLayout.LayoutParams infoParams = (RelativeLayout.LayoutParams) info.getLayoutParams();
+        if (infoParams.width != left || infoParams.height != height - videoHeight) {
+            infoParams.width = left;
+            infoParams.height = height - videoHeight;
+            info.setLayoutParams(infoParams);
+        }
+    }
+
+    private void updateTabletChrome() {
+        if (!isLand()) return;
+        int visibility = !isFullscreen() && !isInPictureInPictureMode() ? View.VISIBLE : View.INVISIBLE;
+        mBinding.swipeLayout.setVisibility(visibility);
+        View info = findViewById(R.id.infoPanel);
+        if (info != null) info.setVisibility(visibility);
+    }
+
     @Override
     protected ViewBinding getBinding() {
         return mBinding = ActivityVideoBinding.inflate(getLayoutInflater());
@@ -341,10 +475,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mScaleFeedback = new PinchScaleFeedback(mBinding.widget.scale);
         mSeekFeedback = new TapSeekFeedback(mBinding.video, mInput::cancelSeekTaps);
         mFrameParams = mBinding.video.getLayoutParams();
+        orientation = getResources().getConfiguration().orientation;
+        initPortHeight();
+        mBinding.getRoot().addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> resizeTablet());
         mBinding.progressLayout.showProgress();
         mBinding.swipeLayout.setEnabled(false);
         mClock = Clock.create();
-        mR1 = this::hideControl;
+        mR1 = this::hideControlOnTimeout;
         mR2 = this::setTraffic;
         mR3 = this::setOrient;
         mR4 = this::showEmpty;
@@ -354,6 +491,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         setViewModel();
         showProgress();
         setAnimator();
+        syncOverlay = SyncPlayOverlay.attach(mBinding.video);
+        if (mBinding.syncHud != null) syncHud = SyncPlayHud.attach(mBinding.syncHud);
+        SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
         renderFallbackName(getName());
         checkId();
     }
@@ -397,6 +537,20 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.action.opening.setOnLongClickListener(view -> onOpeningReset());
         mBinding.video.setOnTouchListener((view, event) -> mInput.onTouchEvent(event));
         mBinding.control.action.getRoot().setOnTouchListener(this::onActionTouch);
+        mBinding.control.action.together.setOnClickListener(view -> onTogether());
+        mBinding.control.action.moreAction.setOnClickListener(view -> onMoreAction());
+        mBinding.control.action.chatSend.setOnClickListener(view -> submitChat());
+        mBinding.control.action.chatStyle.setVisibility(View.GONE);
+        mBinding.control.action.chatInput.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEND && action != EditorInfo.IME_ACTION_DONE) return false;
+            submitChat();
+            return true;
+        });
+        mBinding.control.action.chatInput.setOnFocusChangeListener((view, focused) -> {
+            if (!isVisible(mBinding.control.getRoot())) return;
+            if (focused) App.removeCallbacks(mR1);
+            else setR1Callback();
+        });
         mBinding.swipeLayout.setOnRefreshListener(this::onSwipeRefresh);
     }
 
@@ -405,7 +559,20 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         ViewGroup.LayoutParams lp = mBinding.statusBar.getLayoutParams();
         lp.height = top;
         mBinding.statusBar.setLayoutParams(lp);
+        checkIme(insets.isVisible(WindowInsetsCompat.Type.ime()));
         return insets;
+    }
+
+    private void checkIme(boolean visible) {
+        if (imeVisible == visible) return;
+        imeVisible = visible;
+        if (!visible && isVisible(mBinding.control.getRoot())) setR1Callback();
+    }
+
+    private boolean isTyping() {
+        boolean known = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R;
+        if (known && !imeVisible) return false;
+        return mBinding.control.action.chatInput.hasFocus();
     }
 
     private void setRecyclerView() {
@@ -680,6 +847,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         startPositionMs = ExternalPlayback.takePosition(getIntent(), startPositionMs);
         if (startWebPlayback(mBinding.video, result, metadata)) return;
         startPlayer(getHistoryKey(), result, useParse, getSite().getTimeout(), startPositionMs, metadata);
+        SyncPlayManager.get().onLocalMediaChanged(syncEpisodeHandler.getCurrentItem());
     }
 
     @Override
@@ -748,7 +916,24 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void renderEpisodes(List<Episode> items) {
+        syncSwitching = false;
         setEpisodeAdapter(items);
+        selectPendingEpisode(items);
+        SyncPlayManager.get().flushPendingRemote();
+    }
+
+    private void selectPendingEpisode(List<Episode> items) {
+        String name = pendingEpisode;
+        if (name == null) return;
+        Site site = getSite();
+        if (site == null || !site.getKey().equals(pendingSite)) return;
+        int index = pendingIndex;
+        pendingEpisode = null;
+        pendingSite = null;
+        pendingIndex = -1;
+        App.post(() -> {
+            if (mVod != null && !mVod.selectEpisode(name, index)) Notify.show(ResUtil.getString(R.string.sync_play_switch_fail, name));
+        });
     }
 
     @Override
@@ -759,6 +944,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void renderEpisodeSelection(Episode item) {
+        syncEpisode = item;
         notifyItemChanged(mBinding.episode, mEpisodeAdapter);
         scrollToPosition(mBinding.episode, mEpisodeAdapter.getPosition());
     }
@@ -873,6 +1059,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void finishVod() {
+        if (syncSwitching && SystemClock.elapsedRealtime() - syncSwitchAt < 15000) {
+            syncSwitching = false;
+            Notify.show(ResUtil.getString(R.string.sync_play_switch_fail, syncSwitchName == null ? "" : syncSwitchName));
+            return;
+        }
         finish();
     }
 
@@ -1092,6 +1283,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void onSpeed() {
+        if (SyncPlayManager.get().isSpeedLocked()) {
+            Notify.show(R.string.sync_play_speed_locked);
+            return;
+        }
         SpeedSettingDialog.create().show(this);
         hideControl();
     }
@@ -1169,6 +1364,32 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         EpisodeListDialog.create().episodes(mEpisodeAdapter.getItems()).show(this);
     }
 
+    private void onTogether() {
+        hideControl();
+        SyncPlayDialog.create().show(this);
+    }
+
+    private void onMoreAction() {
+        onSetting();
+        setR1Callback();
+    }
+
+    private void submitChat() {
+        if (!SyncPlayManager.get().isConnected()) return;
+        CharSequence text = mBinding.control.action.chatInput.getText();
+        if (text == null || text.toString().trim().isEmpty()) return;
+        if (!SyncPlayManager.get().sendChat(text.toString())) return;
+        mBinding.control.action.chatInput.setText("");
+        Util.hideKeyboard(mBinding.control.action.chatInput);
+        mBinding.control.action.chatInput.clearFocus();
+        setR1Callback();
+    }
+
+    @Override
+    public void onSessionChanged() {
+        if (isVisible(mBinding.control.getRoot())) updateChatBar();
+    }
+
     private boolean onActionTouch(View v, MotionEvent e) {
         setR1Callback();
         return false;
@@ -1190,6 +1411,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         setFullscreen(true);
         if (isLand() && !player().isPortrait()) setTransition();
         setVideoView(true);
+        updateTabletChrome();
         setRequestedOrientation(PlaybackOrientation.getEnterFullscreenOrientation(player().isPortrait()));
         mBinding.control.heading.setVisibility(View.VISIBLE);
         setRotate(player().isPortrait());
@@ -1207,6 +1429,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.episode.postDelayed(() -> mBinding.episode.scrollToPosition(mEpisodeAdapter.getPosition()), 100);
         mBinding.control.heading.setVisibility(View.INVISIBLE);
         setVideoView(false);
+        updateTabletChrome();
+        resizeTablet();
         App.post(mR3, 2000);
         setRotate(false);
         hideControl();
@@ -1268,13 +1492,47 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.bottom.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.back.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.top.setVisibility(isLock() ? View.GONE : View.VISIBLE);
+        updateChatBar();
         mBinding.control.getRoot().setVisibility(View.VISIBLE);
+        if (syncHud != null) syncHud.setSuppressed(true);
         setR1Callback();
     }
 
+    private void updateChatBar() {
+        boolean chat = isFullscreen() && !isLock() && SyncPlayManager.get().isSyncing();
+        mBinding.control.action.chat.setVisibility(chat ? View.VISIBLE : View.GONE);
+        applyActionCrowded(chat);
+    }
+
+    private void applyActionCrowded(boolean crowded) {
+        boolean changed = actionCrowded != crowded;
+        actionCrowded = crowded;
+        if (crowded) {
+            View[] hidden = {mBinding.control.action.player, mBinding.control.action.decoder, mBinding.control.action.repeat, mBinding.control.action.scale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed, mBinding.control.action.danmaku, mBinding.control.action.edition, mBinding.control.action.chapter};
+            for (View view : hidden) view.setVisibility(View.GONE);
+            mBinding.control.action.moreAction.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (!changed) return;
+        View[] shown = {mBinding.control.action.player, mBinding.control.action.decoder, mBinding.control.action.repeat, mBinding.control.action.scale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed};
+        for (View view : shown) view.setVisibility(View.VISIBLE);
+        mBinding.control.action.moreAction.setVisibility(View.GONE);
+        setMediaOptionVisible();
+    }
+
     private void hideControl() {
-        mBinding.control.getRoot().setVisibility(View.GONE);
+        if (mBinding.control.action.chatInput.hasFocus()) {
+            Util.hideKeyboard(mBinding.control.action.chatInput);
+            mBinding.control.action.chatInput.clearFocus();
+        }
         App.removeCallbacks(mR1);
+        mBinding.control.getRoot().setVisibility(View.GONE);
+        if (syncHud != null) syncHud.setSuppressed(false);
+    }
+
+    private void hideControlOnTimeout() {
+        if (isTyping()) return;
+        hideControl();
     }
 
     @Override
@@ -1301,7 +1559,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void setR1Callback() {
-        if (isScrubbing()) return;
+        if (isScrubbing() || isTyping()) return;
         App.post(mR1, Constant.INTERVAL_HIDE);
     }
 
@@ -1586,23 +1844,35 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void changeHeight(VideoSize size) {
+        if (isPadLand()) {
+            updateTabletHeight();
+            return;
+        }
         if (isLand() || isFullscreen() || isInPictureInPictureMode()) return;
         int videoWidth = size.width;
         int videoHeight = size.height;
-        if (videoWidth == 0 || videoHeight == 0) return;
-        int screenWidth = ResUtil.getScreenWidth();
-        int screenHeight = ResUtil.getScreenHeight();
-        int viewWidth = Math.min(screenWidth, screenHeight);
-        int minHeight = ResUtil.dp2px(150);
-        int maxHeight = Math.max(screenWidth, screenHeight) / 2;
-        float aspectRatio = (videoWidth * size.pixelWidthHeightRatio) / videoHeight;
-        int calculated = (int) (viewWidth / aspectRatio);
-        int finalHeight = Math.clamp(calculated, minHeight, Math.max(minHeight, maxHeight));
+        int finalHeight = getPortHeight(videoWidth, videoHeight);
         if (mAnimator.isRunning()) mAnimator.cancel();
         if (finalHeight == mFrameParams.height) return;
         mAnimator.setIntValues(mFrameParams.height, finalHeight);
         mAnimator.setDuration(300);
         mAnimator.start();
+    }
+
+    private int getPortHeight(int videoWidth, int videoHeight) {
+        int width = ResUtil.getScreenWidth();
+        int minHeight = ResUtil.dp2px(150);
+        int maxHeight = Math.max(minHeight, ResUtil.getScreenHeight() / 2);
+        int calculated = videoWidth > 0 && videoHeight > 0 ? Math.round(width * (float) videoHeight / videoWidth) : Math.round(width * 9f / 16f);
+        return Math.clamp(calculated, minHeight, maxHeight);
+    }
+
+    private void initPortHeight() {
+        if (!isPort()) return;
+        int height = getPortHeight(0, 0);
+        if (height == mFrameParams.height) return;
+        mFrameParams.height = height;
+        mBinding.video.setLayoutParams(mFrameParams);
     }
 
     @Override
@@ -1641,11 +1911,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (isWebPlaybackActive()) return;
         boolean hasVideoQualities = mVod != null && mVod.getYouTubeVideoQualities() != null;
         PlaybackAction.setTracks(getPlaybackPlayer(), mBinding.control.action.text, mBinding.control.action.audio, mBinding.control.action.video, hasVideoQualities);
+        applyActionCrowded(actionCrowded);
     }
 
     private void setMediaOptionVisible() {
         if (isWebPlaybackActive()) return;
         PlaybackAction.setMediaOptions(player(), mBinding.control.action.edition, mBinding.control.action.chapter);
+        applyActionCrowded(actionCrowded);
     }
 
     private void onPaused() {
@@ -1673,6 +1945,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void setFullscreen(boolean fullscreen) {
         Util.toggleFullscreen(this, this.fullscreen = fullscreen);
+        SyncPlayManager.get().setHudEnabled(fullscreen && !isInPictureInPictureMode());
     }
 
     public boolean isUseParse() {
@@ -1713,12 +1986,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public boolean onSpeedPressStart() {
+        if (SyncPlayManager.get().isSpeedLocked()) return false;
         if (!player().isPlaying()) return false;
         return PlaybackAction.startSpeedPress(player(), mBinding.widget.message);
     }
 
     @Override
     public void onSpeedPressEnd() {
+        if (SyncPlayManager.get().isSpeedLocked()) return;
         PlaybackAction.endSpeedPress(player(), mBinding.widget.message);
     }
 
@@ -1837,12 +2112,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (!isFullscreen()) setVideoView(true);
         dismissDialogs();
         hideControl();
-        hideDanmaku();
+        SyncPlayManager.get().setHudEnabled(false);
     }
 
     private void onExitPictureInPicture() {
         if (!isFullscreen()) setVideoView(false);
-        syncDanmakuEnabled();
+        SyncPlayManager.get().setHudEnabled(isFullscreen());
+        updateTabletChrome();
+        resizeTablet();
         if (isStop()) finish();
     }
 
@@ -1850,6 +2127,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (isWebPlaybackActive()) return;
+        if (ResUtil.isPad(this) && orientation != newConfig.orientation) {
+            orientation = newConfig.orientation;
+            if (!isFullscreen() && !isInPictureInPictureMode()) {
+                recreate();
+                return;
+            }
+        }
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT && !isRotate() && !isLock()) exitFullscreen();
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) enterFullscreen();
         if (isFullscreen()) Util.hideSystemUI(this);
@@ -1864,6 +2148,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     protected void onStart() {
         super.onStart();
+        SyncPlayManager.get().setEpisodeHandler(syncEpisodeHandler);
+        SyncPlayManager.get().addListener(this);
+        SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
+        if (syncOverlay != null) syncOverlay.render();
+        if (syncHud != null) syncHud.render();
         mClock.stop().start();
         setStop(false);
     }
@@ -1871,6 +2160,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     protected void onStop() {
         super.onStop();
+        SyncPlayManager.get().clearEpisodeHandler(syncEpisodeHandler);
+        SyncPlayManager.get().removeListener(this);
+        SyncPlayManager.get().setHudEnabled(false);
         mInput.cancelSeekTaps();
         mSeekFeedback.clear();
         saveHistory(false);
@@ -1895,6 +2187,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     protected void onDestroy() {
+        if (isFinishing()) SyncPlayManager.get().leave();
+        SyncPlayManager.get().setHudEnabled(false);
+        if (syncOverlay != null) syncOverlay.detach();
+        if (syncHud != null) syncHud.detach();
         if (mVod != null) mVod.releaseNativeSkip();
         mClock.release();
         saveHistory(true);

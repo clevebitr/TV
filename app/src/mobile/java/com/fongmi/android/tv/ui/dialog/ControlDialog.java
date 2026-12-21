@@ -12,10 +12,14 @@ import androidx.fragment.app.FragmentActivity;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Parse;
 import com.fongmi.android.tv.databinding.ActivityVideoBinding;
 import com.fongmi.android.tv.databinding.DialogControlBinding;
+import com.fongmi.android.tv.playback.PlaybackAction;
 import com.fongmi.android.tv.player.PlayerManager;
+import com.fongmi.android.tv.sync.SyncPlayManager;
+import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.setting.SpeedSetting;
 import com.fongmi.android.tv.ui.activity.PlaybackActivity;
 import com.fongmi.android.tv.ui.adapter.ParseAdapter;
@@ -99,6 +103,11 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     }
 
     private void setSpeed(@NonNull Slider slider, float value, boolean fromUser) {
+        if (fromUser && SyncPlayManager.get().isSpeedLocked()) {
+            Notify.show(R.string.sync_play_speed_locked);
+            slider.setValue(Math.max(player.getUserSpeed(), 0.5f));
+            return;
+        }
         if (fromUser) player.setSpeed(value);
     }
 
@@ -132,9 +141,10 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     }
 
     public void setPlayer() {
-        SliderUtil.setValue(binding.speed, player.getSpeed());
+        SliderUtil.setValue(binding.speed, player.getUserSpeed());
+        binding.speed.setEnabled(!SyncPlayManager.get().isSpeedLocked());
         binding.player.setVisibility(parent.control.action.player.getVisibility());
-        binding.danmaku.setVisibility(parent.control.action.danmaku.getVisibility());
+        binding.danmaku.setVisibility(View.GONE);
     }
 
     public void setParseVisible(boolean visible) {
@@ -143,9 +153,9 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     }
 
     public void setTrackVisible() {
-        binding.text.setVisibility(parent.control.action.text.getVisibility());
-        binding.audio.setVisibility(parent.control.action.audio.getVisibility());
-        binding.video.setVisibility(parent.control.action.video.getVisibility());
+        binding.text.setVisibility(PlaybackAction.hasTextTrack(player) ? View.VISIBLE : View.GONE);
+        binding.audio.setVisibility(PlaybackAction.hasAudioTrack(player) ? View.VISIBLE : View.GONE);
+        binding.video.setVisibility(PlaybackAction.hasVideoTrack(player) ? View.VISIBLE : View.GONE);
         binding.track.setVisibility(binding.text.getVisibility() == View.GONE && binding.audio.getVisibility() == View.GONE && binding.video.getVisibility() == View.GONE ? View.GONE : View.VISIBLE);
     }
 

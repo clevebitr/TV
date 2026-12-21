@@ -12,10 +12,10 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.FragmentSettingPreloadBinding;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.PreloadSetting;
-import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.dialog.PreloadDialog;
 import com.fongmi.android.tv.utils.FileUtil;
+import com.fongmi.android.tv.utils.ResUtil;
 
 public class SettingPreloadFragment extends BaseFragment {
 
@@ -32,23 +32,24 @@ public class SettingPreloadFragment extends BaseFragment {
 
     @Override
     protected void initView() {
+        ResUtil.capContentWidth(mBinding.getRoot());
         refresh();
     }
 
     @Override
     protected void initEvent() {
-        mBinding.preload.setOnClickListener(this::setPreload);
-        mBinding.preloadNext.setOnClickListener(this::setPreloadNext);
-        mBinding.preloadDecoder.setOnClickListener(this::setPreloadDecoder);
+        mBinding.preload.setOnSwitchChangedListener(this::setPreload);
+        mBinding.preloadNext.setOnSwitchChangedListener(this::setPreloadNext);
+        mBinding.preloadDecoder.setOnSwitchChangedListener(this::setPreloadDecoder);
         mBinding.preloadSize.setOnClickListener(view -> PreloadDialog.show(this, PreloadDialog.SIZE));
         mBinding.preloadTime.setOnClickListener(view -> PreloadDialog.show(this, PreloadDialog.TIME));
         mBinding.preloadThread.setOnClickListener(view -> PreloadDialog.show(this, PreloadDialog.THREADS));
     }
 
     private void refresh() {
-        mBinding.preloadText.setText(Setting.getSwitch(PreloadSetting.isEnabled()));
-        mBinding.preloadNextText.setText(Setting.getSwitch(PreloadSetting.isNextEpisodeEnabled()));
-        setPreloadDecoderText();
+        mBinding.preload.setChecked(PreloadSetting.isEnabled());
+        mBinding.preloadNext.setChecked(PreloadSetting.isNextEpisodeEnabled());
+        mBinding.preloadDecoder.setChecked(PreloadSetting.isDecoderPrewarmingEnabled());
         setPreloadThreadsText();
         setPreloadSizeText();
         setPreloadTimeText();
@@ -65,21 +66,18 @@ public class SettingPreloadFragment extends BaseFragment {
         mBinding.preloadThread.setVisibility(exoPreload ? View.VISIBLE : View.GONE);
     }
 
-    private void setPreload(View view) {
-        PreloadSetting.putEnabled(!PreloadSetting.isEnabled());
-        mBinding.preloadText.setText(Setting.getSwitch(PreloadSetting.isEnabled()));
+    private void setPreload(boolean checked) {
+        PreloadSetting.putEnabled(checked);
         setVisible();
     }
 
-    private void setPreloadNext(View view) {
-        PreloadSetting.putNextEpisodeEnabled(!PreloadSetting.isNextEpisodeEnabled());
-        mBinding.preloadNextText.setText(Setting.getSwitch(PreloadSetting.isNextEpisodeEnabled()));
+    private void setPreloadNext(boolean checked) {
+        PreloadSetting.putNextEpisodeEnabled(checked);
         setVisible();
     }
 
-    private void setPreloadDecoder(View view) {
-        PreloadSetting.putDecoderPrewarmingEnabled(!PreloadSetting.isDecoderPrewarmingEnabled());
-        setPreloadDecoderText();
+    private void setPreloadDecoder(boolean checked) {
+        PreloadSetting.putDecoderPrewarmingEnabled(checked);
     }
 
     public void setPreload(int type, int value) {
@@ -95,20 +93,16 @@ public class SettingPreloadFragment extends BaseFragment {
         }
     }
 
-    private void setPreloadDecoderText() {
-        mBinding.preloadDecoderText.setText(Setting.getSwitch(PreloadSetting.isDecoderPrewarmingEnabled()));
-    }
-
     private void setPreloadSizeText() {
-        mBinding.preloadSizeText.setText(FileUtil.byteCountToDisplaySize(PreloadSetting.getSizeBytes()));
+        mBinding.preloadSize.setValue(FileUtil.byteCountToDisplaySize(PreloadSetting.getSizeBytes()));
     }
 
     private void setPreloadTimeText() {
-        mBinding.preloadTimeText.setText(getString(R.string.player_preload_time_value, PreloadSetting.getTimeSeconds()));
+        mBinding.preloadTime.setValue(getString(R.string.player_preload_time_value, PreloadSetting.getTimeSeconds()));
     }
 
     private void setPreloadThreadsText() {
-        mBinding.preloadThreadText.setText(getString(R.string.player_preload_threads_value, PreloadSetting.getThreads()));
+        mBinding.preloadThread.setValue(getString(R.string.player_preload_threads_value, PreloadSetting.getThreads()));
     }
 
     @Override

@@ -1,0 +1,165 @@
+name: Build runtime modules
+
+# Manual workflow: builds runtime APK pairs with the same keystore as the app and creates a
+# partial catalog.json. Upload the resulting files to clevebitr/TV-Release release "module".
+on:
+  workflow_dispatch:
+    inputs:
+      build_modules:
+        description: "Space-separated modules built from source: quickjs thunder python nodejs newpipe"
+        default: "quickjs thunder newpipe"
+        required: false
+        type: string
+      resign_modules:
+        description: "Space-separated official modules re-signed with the fork key: python nodejs"
+        default: "python nodejs"
+        required: false
+        type: string
+      publish:
+        description: "Publish to clevebitr/TV-Release (needs RELEASE_TOKEN secret)"
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install SDK components
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          if [ -z "${SDK_ROOT}" ] || [ ! -d "${SDK_ROOT}" ]; then
+            echo "::error::No Android SDK found on the runner."
+            exit 1
+          fi
+          SDKMGR=$(ls "${SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)
+          if [ -z "${SDKMGR}" ]; then
+            echo "::error::sdkmanager not found in ${SDK_ROOT}/cmdline-tools"
+            exit 1
+          fi
+          compile_sdk=$(grep -oP '^compileSdk\s*=\s*"\K[^"]+' gradle/libs.versions.toml)
+          build_tools=$(grep -oP '^buildTools\s*=\s*"\K[^"]+' gradle/libs.versions.toml 2>/dev/null || true)
+          if [ -z "${build_tools}" ]; then build_tools="${compile_sdk}.0.0"; fi
+          yes | "${SDKMGR}" --licenses > /dev/null || true
+          "${SDKMGR}" --install "platform-tools" "build-tools;${build_tools}" "platforms;android-${compile_sdk}" \
+            || "${SDKMGR}" --install "platform-tools" "build-tools;${build_tools}" "platforms;android-${compile_sdk}.0"
+          if [ ! -d "${SDK_ROOT}/platforms/android-${compile_sdk}" ] && [ -d "${SDK_ROOT}/platforms/android-${compile_sdk}.0" ]; then
+            ln -sfn "${SDK_ROOT}/platforms/android-${compile_sdk}.0" "${SDK_ROOT}/platforms/android-${compile_sdk}"
+          fi
+          "${SDKMGR}" --install "cmake;3.22.1" "ndk;28.2.13676358"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=${build_tools}" >> "$GITHUB_ENV"
+          echo "SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+
+      - name: Install patchelf
+        run: |
+          set -euo pipefail
+          if echo "${{ inputs.build_modules }}" | grep -qw python; then
+            sudo apt-get update
+            sudo apt-get install -y patchelf
+            python3 scripts/sync_python_runtime.py
+          fi
+
+      - name: Prepare signing config
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "${KEYSTORE}" -a -n "${STORE_PASSWORD}" -a -n "${KEY_ALIAS}"
+          mkdir -p "${HOME}/keys"
+          printf '%s' "${KEYSTORE}" | base64 -d > "${HOME}/keys/release.jks"
+          keypass="${KEY_PASSWORD:-${STORE_PASSWORD}}"
+          {
+            echo "sdk.dir=${SDK_ROOT}"
+            echo "storeFile=${HOME}/keys/release.jks"
+            echo "storePassword=${STORE_PASSWORD}"
+            echo "keyAlias=${KEY_ALIAS}"
+            echo "keyPassword=${keypass}"
+            echo "tvPatchelf=/usr/bin/patchelf"
+          } > local.properties
+          echo "KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+
+      - name: Build runtime modules
+        run: |
+          set -euo pipefail
+          declare -A PROP=(
+            [python]=tvPython [nodejs]=tvNodeJs [quickjs]=tvQuickJs [thunder]=tvThunder
+            [newpipe]=tvNewPipe [mpv]=tvMpv [ocr]=tvOcr [silero]=tvSilero [bdj]=tvBdj
+          )
+          declare -A CODE=([python]=115 [nodejs]=109 [quickjs]=116 [thunder]=106 [newpipe]=105 [mpv]=121 [ocr]=102 [silero]=104 [bdj]=102)
+          declare -A NAME=([python]=1.1.5 [nodejs]=1.0.9 [quickjs]=1.1.6 [thunder]=1.0.6 [newpipe]=1.0.5 [mpv]=1.2.1 [ocr]=1.0.2 [silero]=1.0.4 [bdj]=1.0.2)
+          mkdir -p dist
+          for module in ${{ inputs.build_modules }}; do
+            test -n "${PROP[$module]:-}" || { echo "Unsupported module: $module"; exit 1; }
+            ./gradlew -p runtime --no-daemon --stacktrace \
+              -PtvRuntimeModule="${module}" \
+              -P"${PROP[$module]}VersionCode=${CODE[$module]}" \
+              -P"${PROP[$module]}VersionName=${NAME[$module]}" \
+              assembleRelease
+            find runtime/build -path '*/release/*.apk' -name "runtime-${module}-*.apk" -exec cp -v {} dist/ \;
+          done
+          ls -l dist
+
+      - name: Re-sign official modules
+        if: ${{ inputs.resign_modules != '' }}
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 scripts/resign_runtime.py \
+            --modules ${{ inputs.resign_modules }} \
+            --output dist \
+            --apksigner "${SDK_ROOT}/build-tools/${BUILD_TOOLS}/apksigner" \
+            --keystore "${HOME}/keys/release.jks" \
+            --alias "${KEY_ALIAS}"
+          ls -l dist
+
+      - name: Create catalog
+        run: |
+          set -euo pipefail
+          python3 scripts/runtime_catalog.py dist \
+            --partial \
+            --output catalog-out \
+            --aapt2 "${SDK_ROOT}/build-tools/${BUILD_TOOLS}/aapt2" \
+            --url-base https://github.com/clevebitr/TV-Release/releases/download/module
+          ls -l catalog-out
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-modules
+          path: |
+            catalog-out/*
+          if-no-files-found: error
+
+      - name: Publish to TV-Release
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${GH_TOKEN}"
+          gh release view module -R clevebitr/TV-Release >/dev/null 2>&1 || \
+            gh release create module -R clevebitr/TV-Release --title "Runtime modules" --notes "Signed runtime modules for clevebitr/TV"
+          gh release upload module catalog-out/* -R clevebitr/TV-Release --clobber

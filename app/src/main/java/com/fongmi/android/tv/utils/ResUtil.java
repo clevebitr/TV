@@ -10,10 +10,15 @@ import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.animation.Animation;
 import android.view.animation.AnimationUtils;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 
 import androidx.annotation.AnimRes;
 import androidx.annotation.ArrayRes;
@@ -25,6 +30,9 @@ import androidx.core.content.ContextCompat;
 import com.fongmi.android.tv.App;
 
 public class ResUtil {
+
+    /** Material caps expanded-window content at 840dp; grids stay full bleed instead. */
+    public static final int CONTENT_WIDTH_MAX = 840;
 
     public static DisplayMetrics getDisplayMetrics() {
         return getDisplayMetrics(App.get());
@@ -84,6 +92,22 @@ public class ResUtil {
 
     public static boolean isPad(Context context) {
         return context.getResources().getConfiguration().smallestScreenWidthDp >= 600;
+    }
+
+    /**
+     * Caps a content column on wide tablet windows and centres it. Grids are not capped: their
+     * column count and card size follow the screen width, so they stay full bleed.
+     */
+    public static void capContentWidth(View view) {
+        if (view == null || !isPad(view.getContext())) return;
+        int max = dp2px(CONTENT_WIDTH_MAX);
+        if (getScreenWidth(view.getContext()) <= max) return;
+        ViewGroup.LayoutParams params = view.getLayoutParams();
+        if (params == null) return;
+        params.width = max;
+        if (params instanceof FrameLayout.LayoutParams frame) frame.gravity = Gravity.CENTER_HORIZONTAL;
+        if (params instanceof LinearLayout.LayoutParams linear) linear.gravity = Gravity.CENTER_HORIZONTAL;
+        view.setLayoutParams(params);
     }
 
     public static int sp2px(int sp) {

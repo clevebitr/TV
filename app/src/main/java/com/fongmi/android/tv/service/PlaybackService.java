@@ -46,6 +46,7 @@ import com.fongmi.android.tv.player.media.ArtworkBitmapLoader;
 import com.fongmi.android.tv.player.media.ConcatenatingUrl;
 import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.setting.SpeedSetting;
+import com.fongmi.android.tv.sync.SyncPlayManager;
 import com.fongmi.android.tv.ui.activity.HomeActivity;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
@@ -152,6 +153,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         super.onCreate();
         running = true;
         player = new PlayerManager(this);
+        SyncPlayManager.get().setPlayer(player);
         sessionPlayer = new SessionPlayer(player.getPlayer());
         session = new MediaLibrarySession.Builder(this, sessionPlayer, this).setBitmapLoader(new ArtworkBitmapLoader(this)).build();
         library = new BrowseLibrary(session);
@@ -191,7 +193,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         buttons.add(buildStopButton());
         Boolean kept = getKeepState();
         if (kept != null) buttons.add(new CommandButton.Builder(kept ? CommandButton.ICON_HEART_FILLED : CommandButton.ICON_HEART_UNFILLED).setSessionCommand(COMMAND_KEEP).setDisplayName(getString(kept ? R.string.auto_remove_favorite : R.string.auto_add_favorite)).build());
-        if (canSetAutoSpeed()) buttons.add(new CommandButton.Builder(CommandButton.ICON_PLAYBACK_SPEED).setSessionCommand(COMMAND_SPEED).setDisplayName(getString(R.string.play_speed_hint, SpeedSetting.format(player.getSpeed()))).build());
+        if (canSetAutoSpeed()) buttons.add(new CommandButton.Builder(CommandButton.ICON_PLAYBACK_SPEED).setSessionCommand(COMMAND_SPEED).setDisplayName(getString(R.string.play_speed_hint, SpeedSetting.format(player.getUserSpeed()))).build());
         session.setMediaButtonPreferences(buttons.build());
     }
 
@@ -355,6 +357,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         browsePlayback = null;
         BrowseTree.clear();
         releaseSession();
+        SyncPlayManager.get().setPlayer(null);
         player.release();
         removeForeground();
         Server.get().setService(null);
@@ -528,7 +531,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         if (COMMAND_KEEP.customAction.equals(customCommand.customAction)) return Futures.immediateFuture(new SessionResult(toggleKeep() ? SessionResult.RESULT_SUCCESS : SessionError.ERROR_NOT_SUPPORTED));
         if (COMMAND_SPEED.customAction.equals(customCommand.customAction)) {
             if (!canSetAutoSpeed()) return Futures.immediateFuture(new SessionResult(SessionError.ERROR_NOT_SUPPORTED));
-            float speed = player.getSpeed();
+            float speed = player.getUserSpeed();
             player.setSpeed(speed < 1 ? 1 : speed < 1.25f ? 1.25f : speed < 1.5f ? 1.5f : speed < 2 ? 2 : 1);
             updateMediaButtons();
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));

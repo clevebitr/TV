@@ -9,8 +9,10 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.text.style.ClickableSpan;
+import android.util.Log;
 import android.util.DisplayMetrics;
 import android.util.LruCache;
 import android.view.Gravity;
@@ -49,6 +51,9 @@ import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.sync.SyncPlayItem;
+import com.fongmi.android.tv.sync.SyncPlayManager;
+import com.fongmi.android.tv.sync.SyncPlayOverlay;
 import com.fongmi.android.tv.databinding.ActivityVideoBinding;
 import com.fongmi.android.tv.databinding.AdapterEpisodeBinding;
 import com.fongmi.android.tv.db.AppDatabase;
@@ -148,6 +153,68 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     }
 
     private ActivityVideoBinding mBinding;
+
+    private static final long SOURCE_SWITCH_GUARD = 15000;
+
+    private String pendingEpisode;
+    private String pendingSite;
+    private int pendingIndex = -1;
+    private Episode syncEpisode;
+    private SyncPlayOverlay syncOverlay;
+    private boolean syncSwitching;
+    private long syncSwitchAt;
+    private String syncSwitchName;
+
+    private final SyncPlayManager.EpisodeHandler syncEpisodeHandler = new SyncPlayManager.EpisodeHandler() {
+
+        private long lastSwitchAt;
+        private String lastSite = "";
+
+        @Override
+        public SyncPlayItem getCurrentItem() {
+            Site site = getSite();
+            History history = mHistory;
+            Episode item = syncEpisode;
+            if (item == null && mEpisodeAdapter != null && mEpisodeAdapter.getItemCount() > 0) item = mEpisodeAdapter.getActivated();
+            String episode = item == null || item.getName() == null ? "" : item.getName();
+            String siteKey = site == null ? "" : site.getKey();
+            String vodId = history != null && siteKey.equals(history.getSiteKey()) ? history.getVodId() : "";
+            String vodName = history == null ? "" : history.getVodName();
+            int index = mEpisodeAdapter == null || item == null ? -1 : mEpisodeAdapter.getItems().indexOf(item);
+            return new SyncPlayItem(episode, siteKey, vodId, index, vodName);
+        }
+
+        @Override
+        public boolean switchTo(SyncPlayItem item) {
+            if (mVod == null || !item.hasEpisode()) return false;
+            Site site = getSite();
+            String current = site == null ? "" : site.getKey();
+            String vodName = mHistory == null ? "" : mHistory.getVodName();
+            boolean sameVod = !item.hasVodName() || vodName.isEmpty() || item.getVodName().equals(vodName);
+            Log.d("SyncPlay", "switchTo episode=" + item.getEpisode() + " site=" + item.getSite() + " vod=" + item.getVodId() + " index=" + item.getIndex() + " sameVod=" + sameVod);
+            if (sameVod && mVod.selectEpisode(item.getEpisode(), item.getIndex())) return true;
+            if (!item.hasSource() || item.getSite().equals(current)) return false;
+            if (item.getSite().equals(lastSite) && SystemClock.elapsedRealtime() - lastSwitchAt < SOURCE_SWITCH_GUARD) return true;
+            Site target = VodConfig.get().getSite(item.getSite());
+            if (target == null || target.getKey().isEmpty()) return false;
+            lastSite = current;
+            lastSwitchAt = SystemClock.elapsedRealtime();
+            pendingEpisode = item.getEpisode();
+            pendingIndex = item.getIndex();
+            pendingSite = item.getSite();
+            syncSwitching = true;
+            syncSwitchAt = SystemClock.elapsedRealtime();
+            syncSwitchName = item.getEpisode();
+            Vod vod = new Vod();
+            vod.setSite(target);
+            vod.setId(item.getVodId());
+            vod.setName(mHistory == null ? "" : mHistory.getVodName());
+            mVod.selectSource(vod);
+            Notify.show(ResUtil.getString(R.string.sync_play_source_changed, target.getName()));
+            return true;
+        }
+    };
+
     private VideoViewModel mViewModel;
     private VodPlaybackController mVod;
     private FlagAdapter mFlagAdapter;
@@ -368,6 +435,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
         setViewModel();
         renderFallbackName(getName());
         checkCast();
+        syncOverlay = SyncPlayOverlay.attach(mBinding.video);
         checkId();
     }
 
@@ -679,6 +747,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
         startPositionMs = ExternalPlayback.takePosition(getIntent(), startPositionMs);
         if (startWebPlayback(mBinding.video, result, metadata)) return;
         startPlayer(getHistoryKey(), result, useParse, getSite().getTimeout(), startPositionMs, metadata);
+        SyncPlayManager.get().onLocalMediaChanged(syncEpisodeHandler.getCurrentItem());
     }
 
     @Override
@@ -749,7 +818,24 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
 
     @Override
     public void renderEpisodes(List<Episode> items) {
+        syncSwitching = false;
         setEpisodeAdapter(items, true);
+        selectPendingEpisode(items);
+        SyncPlayManager.get().flushPendingRemote();
+    }
+
+    private void selectPendingEpisode(List<Episode> items) {
+        String name = pendingEpisode;
+        if (name == null) return;
+        Site site = getSite();
+        if (site == null || !site.getKey().equals(pendingSite)) return;
+        int index = pendingIndex;
+        pendingEpisode = null;
+        pendingSite = null;
+        pendingIndex = -1;
+        App.post(() -> {
+            if (mVod != null && !mVod.selectEpisode(name, index)) Notify.show(ResUtil.getString(R.string.sync_play_switch_fail, name));
+        });
     }
 
     @Override
@@ -760,6 +846,7 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
 
     @Override
     public void renderEpisodeSelection(Episode item) {
+        syncEpisode = item;
         if (isFullscreen() && mFocusEpisode != null && item != null) {
             mFocusFlag = getCurrentFlag();
             mFocusEpisode = item;
@@ -880,6 +967,11 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
 
     @Override
     public void finishVod() {
+        if (syncSwitching && SystemClock.elapsedRealtime() - syncSwitchAt < 15000) {
+            syncSwitching = false;
+            Notify.show(ResUtil.getString(R.string.sync_play_switch_fail, syncSwitchName == null ? "" : syncSwitchName));
+            return;
+        }
         finish();
     }
 
@@ -1982,13 +2074,16 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
     @Override
     protected void onStart() {
         super.onStart();
+        SyncPlayManager.get().setEpisodeHandler(syncEpisodeHandler);
+        if (syncOverlay != null) syncOverlay.render();
         mClock.stop().start();
     }
 
     @Override
     protected void onStop() {
-        mInput.cancelSeek();
         super.onStop();
+        SyncPlayManager.get().clearEpisodeHandler(syncEpisodeHandler);
+        mInput.cancelSeek();
         saveHistory(false);
         if (PlayerSetting.isBackgroundOff()) mClock.stop();
     }
@@ -2022,6 +2117,8 @@ public class VideoActivity extends PlaybackActivity implements VodPlaybackHost, 
 
     @Override
     protected void onDestroy() {
+        if (isFinishing()) SyncPlayManager.get().leave();
+        if (syncOverlay != null) syncOverlay.detach();
         clearFullscreenEpisodeFocus();
         mBinding.scroll.removeCallbacks(mEpisodeRefreshRunnable);
         mEpisodeMeasureBinding = null;

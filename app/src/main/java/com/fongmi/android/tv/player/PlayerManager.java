@@ -40,6 +40,7 @@ import com.fongmi.android.tv.server.LogSession;
 import com.fongmi.android.tv.setting.OutputSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.SpeedSetting;
+import com.fongmi.android.tv.sync.SyncPlayManager;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Util;
@@ -51,7 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-public class PlayerManager implements ParseCallback {
+public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
     private final PlaybackPreparationTimeout startupTimeout = new PlaybackPreparationTimeout(Clock.DEFAULT);
     private final Callback callback;
     private final TimeshiftPlayback timeshift;
@@ -73,6 +74,8 @@ public class PlayerManager implements ParseCallback {
     private boolean refreshAttempted;
     private boolean initTrack;
     private final TrackSelectionRestorer trackSelectionRestorer = new TrackSelectionRestorer();
+    private float speed = SpeedSetting.NORMAL;
+    private float tempo = 1.0f;
 
     public PlayerManager(Callback callback) {
         this.callback = callback;
@@ -151,6 +154,21 @@ public class PlayerManager implements ParseCallback {
         return player.isPlaying();
     }
 
+    @Override
+    public boolean isPlayWhenReady() {
+        return player != null && player.getPlayWhenReady();
+    }
+
+    @Override
+    public boolean isBuffering() {
+        return player != null && player.getPlaybackState() == Player.STATE_BUFFERING;
+    }
+
+    @Override
+    public boolean hasMedia() {
+        return player != null && player.getCurrentMediaItem() != null;
+    }
+
     public boolean isReleased() {
         return player == null;
     }
@@ -214,6 +232,20 @@ public class PlayerManager implements ParseCallback {
 
     public float getSpeed() {
         return player.getPlaybackParameters().speed;
+    }
+
+    /** Speed chosen by the user; sync tempo is applied on top without changing this value. */
+    public float getUserSpeed() {
+        return speed;
+    }
+
+    @Override
+    public boolean setSyncTempo(float value) {
+        if (player == null || !player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return false;
+        float target = Math.clamp(value, 0.75f, 1.25f);
+        if (tempo == target) return true;
+        tempo = target;
+        return applySpeed(SpeedSetting.clamp(speed * tempo));
     }
 
     public boolean isEmpty() {
@@ -317,7 +349,9 @@ public class PlayerManager implements ParseCallback {
     }
 
     public float setSpeed(float speed) {
-        if (!applySpeed(speed)) return getSpeed();
+        this.speed = SpeedSetting.clamp(speed);
+        this.tempo = 1.0f;
+        if (!applySpeed(this.speed)) return getSpeed();
         speedOverride.clear();
         float applied = getSpeed();
         MediaItem item = player.getCurrentMediaItem();
@@ -325,8 +359,13 @@ public class PlayerManager implements ParseCallback {
         return applied;
     }
 
+    private boolean applyUserSpeed(float speed) {
+        this.speed = SpeedSetting.clamp(speed);
+        return applySpeed(SpeedSetting.clamp(this.speed * tempo));
+    }
+
     private boolean applySpeed(float speed) {
-        if (!player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return false;
+        if (player == null || !player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return false;
         player.setPlaybackParameters(player.getPlaybackParameters().withSpeed(SpeedSetting.clamp(speed)));
         return true;
     }
@@ -340,7 +379,7 @@ public class PlayerManager implements ParseCallback {
     }
 
     public float toggleSpeed() {
-        return setSpeed(getSpeed() == 1 ? SpeedSetting.getLongPress() : 1);
+        return setSpeed(getUserSpeed() == 1 ? SpeedSetting.getLongPress() : 1);
     }
 
     public boolean supportsSkipSilence() {
@@ -406,7 +445,9 @@ public class PlayerManager implements ParseCallback {
         stopParse();
         clearPreload();
         player.clearMediaItems();
-        applySpeed(SpeedSetting.NORMAL);
+        speed = SpeedSetting.NORMAL;
+        tempo = 1.0f;
+        applySpeed(speed);
     }
 
     public void prepareForReplacement() {
@@ -585,8 +626,8 @@ public class PlayerManager implements ParseCallback {
 
     private void prepareMediaStart(boolean newMedia, boolean newContent) {
         Float initialSpeed = spec.getInitialSpeed();
-        if (newMedia && initialSpeed != null) applySpeed(initialSpeed);
-        else if (newContent) applySpeed(SpeedSetting.NORMAL);
+        if (newMedia && initialSpeed != null) applyUserSpeed(initialSpeed);
+        else if (newContent) applyUserSpeed(SpeedSetting.NORMAL);
         beginPlaybackAttempt(newMedia);
         initTrack = false;
         trackSelectionRestorer.clear();
@@ -706,11 +747,24 @@ public class PlayerManager implements ParseCallback {
         @Override
         public void onPositionDiscontinuity(@NonNull Player.PositionInfo oldPosition, @NonNull Player.PositionInfo newPosition, int reason) {
             playbackReporter.onPositionDiscontinuity(oldPosition, newPosition, reason);
+            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) SyncPlayManager.get().onLocalSeek();
         }
 
         @Override
         public void onPlaybackStateChanged(int state) {
             if (state == Player.STATE_READY) refreshAttempted = false;
+            SyncPlayManager.get().onLocalBuffering(state == Player.STATE_BUFFERING);
+            if (state == Player.STATE_READY) SyncPlayManager.get().onLocalPlayerReady();
+        }
+
+        @Override
+        public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            SyncPlayManager.get().onLocalPlayState(playWhenReady);
+        }
+
+        @Override
+        public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+            SyncPlayManager.get().onLocalMediaChanged();
         }
 
         @Override

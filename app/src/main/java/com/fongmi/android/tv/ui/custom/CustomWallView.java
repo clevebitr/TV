@@ -3,8 +3,11 @@ package com.fongmi.android.tv.ui.custom;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.widget.FrameLayout;
@@ -65,12 +68,28 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onConfigEvent(ConfigEvent event) {
         if (event.type() == ConfigEvent.Type.WALL) refresh();
+        else if (event.type() == ConfigEvent.Type.BLUR) applyBlur();
     }
 
     private void refresh() {
         stop();
+        applyBackground();
         load();
         theme();
+        applyBlur();
+    }
+
+    /** 底色始终铺在最下层，壁纸图片与视频盖在它上面，两者不互相顶替。 */
+    private void applyBackground() {
+        setBackgroundColor(Setting.getBackgroundColor());
+    }
+
+    // 模糊仅支持 TextureView 渲染
+    // agents see: .agents/memories/codes/app-CustomWallView#背景模糊的作用范围
+    private void applyBlur() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        int radius = Setting.getWallBlurRadius();
+        setRenderEffect(radius == 0 ? null : RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
     }
 
     private void stop() {
@@ -92,6 +111,11 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     private void load() {
         int wall = Setting.getWall();
         int type = Setting.getWallType();
+        // 纯色背景不加载任何图片，露出底色即可。
+        if (Setting.isWallSolid()) {
+            binding.image.setImageDrawable(null);
+            return;
+        }
         if (isBuiltIn(wall, type)) loadRes(WALL_PAPERS[wall]);
         else if (type == TYPE_VIDEO) loadVideo(Path.wall(wall));
         else if (type == TYPE_GIF) loadGif(Path.wall(wall));
@@ -112,8 +136,8 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
 
     private void loadImage() {
         Drawable cache = cache();
-        if (cache != null) binding.image.setImageDrawable(cache);
-        else binding.image.setImageResource(R.drawable.wallpaper_1);
+        // 源壁纸未加载或加载失败时露出背景色，不再退回内置渐变。
+        binding.image.setImageDrawable(cache);
     }
 
     private void loadVideo(File file) {
@@ -168,6 +192,7 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     }
 
     private int getWallColor() {
+        if (Setting.isWallSolid()) return Setting.getBackgroundColor();
         int wall = Setting.getWall();
         int type = Setting.getWallType();
         if (isBuiltIn(wall, type)) return WALL_COLORS[wall];

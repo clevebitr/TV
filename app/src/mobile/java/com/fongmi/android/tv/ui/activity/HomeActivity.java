@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.ui.activity;
 
+import android.app.Activity;
 import android.app.PendingIntent;
 import android.app.SearchManager;
 import android.content.Intent;
@@ -51,6 +52,7 @@ import com.fongmi.android.tv.ui.fragment.SettingPlayerFragment;
 import com.fongmi.android.tv.ui.fragment.SettingPreloadFragment;
 import com.fongmi.android.tv.ui.fragment.VodFragment;
 import com.fongmi.android.tv.utils.Notify;
+import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.PermissionUtil;
 import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.net.OkHttp;
@@ -74,15 +76,37 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     private boolean actionReady;
     private int orientation;
 
+    private static final int TAB_VOD = 0;
+    private static final int TAB_SETTING = 1;
+    /** Menu entry of each destination; a settings sub page highlights its tab. */
+    private static final int[] MENU_IDS = {R.id.vod, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting};
+    /** Destination the back key returns to; -1 marks a tab root. */
+    private static final int[] PARENTS = {-1, TAB_VOD, TAB_SETTING, 2, 2, 2, TAB_SETTING, 2, 2};
+
+    private int current = TAB_VOD;
+    private boolean applying;
+
     @Override
     protected ViewBinding getBinding() {
         return mBinding = ActivityHomeBinding.inflate(getLayoutInflater());
+    }
+
+    public static void showTab(Activity activity, int position) {
+        Intent intent = new Intent(activity, HomeActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra("position", position);
+        activity.startActivity(intent);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        int position = intent.getIntExtra("position", -1);
+        if (position >= 0) {
+            intent.removeExtra("position");
+            change(position);
+        }
         playbackConnection().cancelMediaSearch();
         pendingAction = intent;
         consumeAction();
@@ -108,15 +132,65 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         if (savedInstanceState == null || !savedInstanceState.getBoolean(STATE_ACTION_HANDLED)) pendingAction = getIntent();
         new ViewModelProvider(this).get(SiteViewModel.class).getAction().observe(this, result -> WebActivity.handleAction(this, result));
         orientation = getResources().getConfiguration().orientation;
-        mBinding.navigation.setOnItemSelectedListener(this);
+        for (NavigationBarView nav : navViews()) nav.setOnItemSelectedListener(this);
         initFragment(savedInstanceState);
+        if (savedInstanceState != null) current = restoreCurrent();
+        int position = getIntent().getIntExtra("position", -1);
+        if (position >= 0) {
+            getIntent().removeExtra("position");
+            change(position);
+        }
+        setPadNavigation();
+        renderNav();
         Updater.get().start(this, false);
         checkPermission();
     }
 
     @Override
     protected void initEvent() {
-        mBinding.navigation.findViewById(R.id.live).setOnLongClickListener(this::addShortcut);
+        for (NavigationBarView nav : navViews()) {
+            View live = nav.findViewById(R.id.live);
+            if (live != null) live.setOnLongClickListener(this::addShortcut);
+        }
+    }
+
+    private NavigationBarView[] navViews() {
+        return new NavigationBarView[]{mBinding.navigation, mBinding.rail};
+    }
+
+    private NavigationBarView nav() {
+        return mBinding.rail.getVisibility() == View.VISIBLE ? mBinding.rail : mBinding.navigation;
+    }
+
+    private boolean isPadLand() {
+        return ResUtil.isPad(this) && ResUtil.isLand(this);
+    }
+
+    private void setPadNavigation() {
+        boolean pad = isPadLand();
+        mBinding.rail.setVisibility(pad ? View.VISIBLE : View.GONE);
+        mBinding.navigation.setVisibility(pad ? View.GONE : View.VISIBLE);
+    }
+
+    private void renderNav() {
+        int id = MENU_IDS[Math.min(Math.max(current, 0), MENU_IDS.length - 1)];
+        applying = true;
+        for (NavigationBarView bar : navViews()) {
+            bar.getMenu().findItem(R.id.vod).setVisible(true);
+            bar.getMenu().findItem(R.id.setting).setVisible(true);
+            bar.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
+            bar.setSelectedItemId(id);
+        }
+        applying = false;
+    }
+
+    private int restoreCurrent() {
+        Fragment primary = getSupportFragmentManager().getPrimaryNavigationFragment();
+        if (primary == null) return TAB_VOD;
+        for (int position = PARENTS.length - 1; position >= 0; position--) {
+            if (primary == mManager.getFragment(position)) return position;
+        }
+        return TAB_VOD;
     }
 
     private void checkAction(Intent intent) {
@@ -218,9 +292,8 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     }
 
     private void setNavigation() {
-        mBinding.navigation.getMenu().findItem(R.id.vod).setVisible(true);
-        mBinding.navigation.getMenu().findItem(R.id.setting).setVisible(true);
-        mBinding.navigation.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
+        setPadNavigation();
+        renderNav();
     }
 
     private boolean openLive() {
@@ -235,9 +308,11 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         return true;
     }
 
-    public void change(int position) {
-        if (position < 2) mBinding.navigation.setSelectedItemId(position == 0 ? R.id.vod : R.id.setting);
-        else mManager.change(position);
+    public boolean change(int position) {
+        current = position;
+        mManager.change(position);
+        renderNav();
+        return true;
     }
 
     public void showTranslationServices() {
@@ -276,8 +351,9 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
 
     @Override
     public boolean onNavigationItemSelected(@NonNull MenuItem item) {
-        if (item.getItemId() == R.id.setting) return mManager.change(1);
-        if (item.getItemId() == R.id.vod) return mManager.change(0);
+        if (applying) return true;
+        if (item.getItemId() == R.id.setting) return change(TAB_SETTING);
+        if (item.getItemId() == R.id.vod) return change(TAB_VOD);
         if (item.getItemId() == R.id.live) return openLive();
         return false;
     }
@@ -299,19 +375,19 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             orientation = newConfig.orientation;
             RefreshEvent.home();
         }
+        setPadNavigation();
     }
 
     @Override
     protected void onBackInvoked() {
-        if (!mBinding.navigation.getMenu().findItem(R.id.vod).isVisible()) {
+        if (!nav().getMenu().findItem(R.id.vod).isVisible()) {
             setNavigation();
-        } else if (mManager.isVisible(3) || mManager.isVisible(4) || mManager.isVisible(5) || mManager.isVisible(7) || mManager.isVisible(8)) {
-            change(2);
-        } else if (mManager.isVisible(2) || mManager.isVisible(6)) {
-            change(1);
-        } else if (mManager.isVisible(1)) {
-            change(0);
-        } else if (mManager.canBack(0)) {
+            return;
+        }
+        int parent = current >= 0 && current < PARENTS.length ? PARENTS[current] : -1;
+        if (parent >= 0) {
+            change(parent);
+        } else if (mManager.canBack(TAB_VOD)) {
             if (PlaybackService.isRunning()) Util.moveToBackground(this);
             else super.onBackInvoked();
         }

@@ -10,6 +10,7 @@ import androidx.annotation.NonNull;
 import androidx.media3.ui.PlayerView;
 
 import com.fongmi.android.tv.setting.LiveSetting;
+import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Util;
 
@@ -155,6 +156,7 @@ public final class TouchInput extends BaseInput<TouchInput.Listener> {
 
     @Override
     public boolean onFling(MotionEvent e1, @NonNull MotionEvent e2, float velocityX, float velocityY) {
+        if (!PlayerSetting.isGestureSwitch()) return true;
         if (multiTouch || isMultiTouch(e2) || isEdgeTouch(e1) || isOuterQuarter(e1) || hasScrollAction() || locked || animating) return true;
         animateVerticalFling(e1, e2);
         return true;
