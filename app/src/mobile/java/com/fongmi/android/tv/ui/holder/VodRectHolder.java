@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.holder;
 
+import android.view.ViewGroup;
+
 import androidx.annotation.NonNull;
 
 import com.bumptech.glide.Glide;
@@ -21,8 +23,16 @@ public class VodRectHolder extends BaseVodHolder {
     }
 
     public VodRectHolder size(int[] size) {
-        binding.image.getLayoutParams().height = size[1];
-        binding.getRoot().getLayoutParams().width = size[0];
+        ViewGroup.LayoutParams rootParams = binding.getRoot().getLayoutParams();
+        if (rootParams != null && rootParams.width != size[0]) {
+            rootParams.width = size[0];
+            binding.getRoot().setLayoutParams(rootParams);
+        }
+        ViewGroup.LayoutParams imageParams = binding.image.getLayoutParams();
+        if (imageParams != null && imageParams.height != size[1]) {
+            imageParams.height = size[1];
+            binding.image.setLayoutParams(imageParams);
+        }
         return this;
     }
 

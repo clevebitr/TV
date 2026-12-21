@@ -55,13 +55,26 @@ public class KeepAdapter extends BaseDiffAdapter<Keep, KeepAdapter.ViewHolder> {
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         ViewHolder holder = new ViewHolder(AdapterVodBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
-        holder.binding.getRoot().getLayoutParams().width = width;
-        holder.binding.image.getLayoutParams().height = height;
+        applySize(holder);
         return holder;
+    }
+
+    private void applySize(ViewHolder holder) {
+        ViewGroup.LayoutParams rootParams = holder.binding.getRoot().getLayoutParams();
+        if (rootParams != null && rootParams.width != width) {
+            rootParams.width = width;
+            holder.binding.getRoot().setLayoutParams(rootParams);
+        }
+        ViewGroup.LayoutParams imageParams = holder.binding.image.getLayoutParams();
+        if (imageParams != null && imageParams.height != height) {
+            imageParams.height = height;
+            holder.binding.image.setLayoutParams(imageParams);
+        }
     }
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        applySize(holder);
         Keep item = getItem(position);
         holder.binding.name.setText(item.getVodName());
         holder.binding.remark.setVisibility(View.GONE);

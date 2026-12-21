@@ -1,7 +1,11 @@
 package com.fongmi.android.tv.ui.fragment;
 
+import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.DisplayCutout;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
@@ -9,10 +13,11 @@ import androidx.annotation.Nullable;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.viewbinding.ViewBinding;
 
-import com.fongmi.android.tv.Product;
+import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Filter;
 import com.fongmi.android.tv.bean.Result;
@@ -22,6 +27,8 @@ import com.fongmi.android.tv.bean.Value;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.FragmentTypeBinding;
 import com.fongmi.android.tv.model.SiteViewModel;
+import com.fongmi.android.tv.setting.PlayerSetting;
+import com.fongmi.android.tv.ui.adaptive.AdaptiveWindow;
 import com.fongmi.android.tv.ui.activity.SearchActivity;
 import com.fongmi.android.tv.ui.activity.VideoActivity;
 import com.fongmi.android.tv.ui.adapter.VodAdapter;
@@ -29,6 +36,7 @@ import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.custom.CustomScroller;
 import com.fongmi.android.tv.utils.ResUtil;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 
@@ -39,6 +47,8 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private CustomScroller mScroller;
     private SiteViewModel mViewModel;
     private VodAdapter mAdapter;
+    private int mColumn;
+    private int[] mSpec;
 
     public static TypeFragment newInstance(String key, String typeId, Style style, HashMap<String, String> extend, boolean folder, int y) {
         Bundle args = new Bundle();
@@ -113,12 +123,89 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private void setRecyclerView() {
         mBinding.recycler.setTranslationY(-ResUtil.dp2px(getY()));
         mBinding.recycler.setHasFixedSize(true);
+        mBinding.recycler.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft) updateAdaptiveGrid();
+        });
         setStyle(getStyle());
     }
 
     private void setStyle(Style style) {
-        mBinding.recycler.setAdapter(mAdapter = new VodAdapter(this, style, Product.getSpec(requireActivity(), style)));
-        mBinding.recycler.setLayoutManager(style.isList() ? new LinearLayoutManager(requireActivity()) : new GridLayoutManager(getContext(), Product.getColumn(requireActivity(), style)));
+        mColumn = getColumn(style);
+        mSpec = getSpec(style, mColumn);
+        mBinding.recycler.setAdapter(mAdapter = new VodAdapter(this, style, mSpec));
+        mBinding.recycler.setLayoutManager(style.isList() ? new LinearLayoutManager(requireActivity()) : new GridLayoutManager(requireActivity(), mColumn));
+    }
+
+    private int getWindowWidthDp() {
+        int widthDp = AdaptiveWindow.widthDp(requireActivity());
+        if (widthDp <= 0) widthDp = getResources().getConfiguration().screenWidthDp;
+        return widthDp > 0 ? widthDp : 360;
+    }
+
+    private int getColumn(Style style) {
+        int base = Math.round(getWindowWidthDp() / 120f) + 2 - PlayerSetting.getSize();
+        int column = Math.max(1, base);
+        return style.isLand() ? Math.max(1, column - 1) : column;
+    }
+
+    private int[] getSpec(Style style, int column) {
+        int widthPx = getContentWidthPx();
+        int space = ResUtil.dp2px(requireContext(), 32) + ResUtil.dp2px(requireContext(), 16 * (column - 1));
+        if (style.isOval()) space += ResUtil.dp2px(requireContext(), column * 16);
+        int width = Math.max(1, (widthPx - space) / column);
+        int height = Math.max(1, (int) (width / style.getRatio()));
+        return new int[]{width, height};
+    }
+
+    private int getContentWidthPx() {
+        int measured = mBinding == null ? 0 : mBinding.recycler.getWidth();
+        if (measured > 0) return measured;
+        int widthPx = Math.round(getWindowWidthDp() * getResources().getDisplayMetrics().density) - getCutout();
+        View rail = requireActivity().findViewById(R.id.rail);
+        if (rail != null && rail.getVisibility() == View.VISIBLE) {
+            int railWidth = rail.getWidth() > 0 ? rail.getWidth() : ResUtil.dp2px(requireContext(), 80);
+            widthPx -= railWidth;
+        }
+        return Math.max(1, widthPx);
+    }
+
+    private int getCutout() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0;
+        DisplayCutout cutout = ResUtil.getDisplay(requireContext()).getCutout();
+        if (cutout == null) return 0;
+        return cutout.getSafeInsetLeft() | cutout.getSafeInsetRight();
+    }
+
+    private void updateAdaptiveGrid() {
+        if (mBinding == null || mAdapter == null) return;
+        Style style = mAdapter.getStyle();
+        if (style.isList()) return;
+        int column = getColumn(style);
+        int[] spec = getSpec(style, column);
+        if (mColumn == column && Arrays.equals(mSpec, spec)) return;
+        mColumn = column;
+        mSpec = spec;
+        RecyclerView recycler = mBinding.recycler;
+        if (!(recycler.getLayoutManager() instanceof GridLayoutManager manager)) return;
+        int position = manager.findFirstVisibleItemPosition();
+        View first = position == RecyclerView.NO_POSITION ? null : manager.findViewByPosition(position);
+        int offset = first == null ? 0 : first.getTop() - recycler.getPaddingTop();
+        manager.setSpanCount(column);
+        mAdapter.setSize(spec);
+        mAdapter.notifyItemRangeChanged(0, mAdapter.getItemCount());
+        if (position != RecyclerView.NO_POSITION) manager.scrollToPositionWithOffset(position, offset);
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateAdaptiveGrid();
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode);
+        updateAdaptiveGrid();
     }
 
     private void setViewModel() {

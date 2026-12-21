@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.ui.holder;
 
+import android.view.ViewGroup;
+
 import androidx.annotation.NonNull;
 
 import com.bumptech.glide.Glide;
@@ -21,8 +23,12 @@ public class VodOvalHolder extends BaseVodHolder {
     }
 
     public VodOvalHolder size(int[] size) {
-        binding.image.getLayoutParams().width = size[0];
-        binding.image.getLayoutParams().height = size[1];
+        ViewGroup.LayoutParams params = binding.image.getLayoutParams();
+        if (params != null && (params.width != size[0] || params.height != size[1])) {
+            params.width = size[0];
+            params.height = size[1];
+            binding.image.setLayoutParams(params);
+        }
         return this;
     }
 

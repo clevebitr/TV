@@ -20,7 +20,7 @@ public class VodAdapter extends BaseDiffAdapter<Vod, BaseVodHolder> {
 
     private final OnClickListener listener;
     private final Style style;
-    private final int[] size;
+    private int[] size;
 
     public VodAdapter(OnClickListener listener, Style style, int[] size) {
         this.listener = listener;
@@ -39,6 +39,10 @@ public class VodAdapter extends BaseDiffAdapter<Vod, BaseVodHolder> {
         return style;
     }
 
+    public void setSize(int[] size) {
+        this.size = size;
+    }
+
     @Override
     public int getItemViewType(int position) {
         return style.getViewType();
@@ -46,6 +50,8 @@ public class VodAdapter extends BaseDiffAdapter<Vod, BaseVodHolder> {
 
     @Override
     public void onBindViewHolder(@NonNull BaseVodHolder holder, int position) {
+        if (holder instanceof VodRectHolder rect) rect.size(size);
+        else if (holder instanceof VodOvalHolder oval) oval.size(size);
         holder.initView(getItem(position));
     }
 

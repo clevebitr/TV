@@ -1,14 +1,19 @@
 package com.fongmi.android.tv.ui.activity;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.MenuItem;
+import android.view.View;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.Toolbar;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewbinding.ViewBinding;
+import androidx.window.core.layout.WindowWidthSizeClass;
 
 import com.fongmi.android.tv.databinding.ActivityFileBinding;
 import com.fongmi.android.tv.ui.adapter.FileAdapter;
@@ -23,6 +28,7 @@ public class FileActivity extends BaseActivity implements FileAdapter.OnClickLis
     private ActivityFileBinding mBinding;
     private FileAdapter mAdapter;
     private File dir;
+    private int mColumn;
 
     private boolean isRoot() {
         return Path.root().equals(dir);
@@ -48,8 +54,51 @@ public class FileActivity extends BaseActivity implements FileAdapter.OnClickLis
     }
 
     private void setRecyclerView() {
+        mColumn = getColumn();
         mBinding.recycler.setHasFixedSize(true);
+        mBinding.recycler.setLayoutManager(new GridLayoutManager(this, mColumn));
         mBinding.recycler.setAdapter(mAdapter = new FileAdapter(this));
+    }
+
+    private int getAdaptiveWidthDp() {
+        int widthDp = getWindowWidthDp();
+        if (widthDp <= 0) widthDp = getResources().getConfiguration().screenWidthDp;
+        return widthDp > 0 ? widthDp : 360;
+    }
+
+    private int getColumn() {
+        return Math.max(1, Math.round(getAdaptiveWidthDp() / 360f));
+    }
+
+    private void updateAdaptiveGrid() {
+        if (mBinding == null || mAdapter == null) return;
+        int column = getColumn();
+        if (mColumn == column) return;
+        mColumn = column;
+        RecyclerView recycler = mBinding.recycler;
+        if (!(recycler.getLayoutManager() instanceof GridLayoutManager manager)) return;
+        int position = manager.findFirstVisibleItemPosition();
+        View first = position == RecyclerView.NO_POSITION ? null : manager.findViewByPosition(position);
+        int offset = first == null ? 0 : first.getTop() - recycler.getPaddingTop();
+        manager.setSpanCount(column);
+        if (position != RecyclerView.NO_POSITION) manager.scrollToPositionWithOffset(position, offset);
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        updateAdaptiveGrid();
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode);
+        updateAdaptiveGrid();
+    }
+
+    @Override
+    protected void onAdaptiveLayoutChanged(@NonNull WindowWidthSizeClass widthSizeClass) {
+        updateAdaptiveGrid();
     }
 
     private void checkPermission() {
