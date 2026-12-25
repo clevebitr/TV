@@ -39,4 +39,12 @@
         android:layout_marginTop="8dp"
         android:text="@string/crash_details" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/export"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/crash_export" />
+
 </androidx.appcompat.widget.LinearLayoutCompat>
