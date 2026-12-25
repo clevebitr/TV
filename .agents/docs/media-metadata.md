@@ -3,9 +3,10 @@
 ## 综述
 
 详情页在现有爬虫数据之外，自动从公开影视资料源补全导演、编剧、制片公司、演员、评分、类型与简介，
-结果缓存到本地 Room，并对所有外部请求统一限流、去重、重试与熔断。第一阶段接入 TMDB 与 Bangumi：
-TMDB 需要用户在设置中填写 API Key，Bangumi 匿名可用；不内置豆瓣抓取。移动端详情页使用补全结果
-升级展示，TV 端不接入详情页 UI 与相关渲染。
+结果缓存到本地 Room，并对所有外部请求统一限流、去重、重试与熔断。免 Key 源默认启用：
+Bangumi、AniList（动画）、TVmaze（剧集）、Wikidata/维基（通用兜底）、豆瓣非官方接口（中文资料）；
+TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文源结果在写入缓存前自动汉化
+（标题、简介、类型），人名保留原文。移动端详情页使用补全结果升级展示，TV 端不接入详情页 UI 与相关渲染。
 
 ## 目录
 
@@ -52,6 +53,8 @@ TMDB 需要用户在设置中填写 API Key，Bangumi 匿名可用；不内置�
 
 ### 数据源与匹配
 
+- 多源顺序：按类型分主源串行回退，命中即停。动画 `Bangumi → AniList → TMDB → 豆瓣 → Wikidata`；
+  剧集 `TMDB → TVmaze → 豆瓣 → Wikidata`；电影 `TMDB → 豆瓣 → Wikidata`。TMDB 未配置 Key 时直接跳过。
 - TMDB：`https://api.themoviedb.org/3`，v3 `api_key` 来自设置 `tmdb_api_key`；按 `Vod.typeName`
   与标题判断 movie/tv，`/search/movie` 或 `/search/tv`（`language=zh-CN`），详情使用
   `append_to_response=credits,external_ids,release_dates,content_ratings`（电影）或
@@ -60,10 +63,40 @@ TMDB 需要用户在设置中填写 API Key，Bangumi 匿名可用；不内置�
 - Bangumi：`https://api.bgm.tv`，User-Agent 必须为
   `clevebitr/TV/5.9.8 (Android) (https://github.com/clevebitr/TV)`；搜索用 `/v0/search/subjects`
   （`type` 取动画/三次元，按类型决定），详情 `/v0/subjects/{id}`；优先用于动画/番剧。
+- AniList：`https://graphql.anilist.co` GraphQL，免 Key，仅动画；搜索 `Page.media(search, type: ANIME)`，
+  详情 `Media(id)` 取标题组、简介、制作公司、`staff`（导演/编剧）与 `characters`（声优与角色）；
+  评分 `averageScore / 10`，`format=MOVIE` 视为电影。
+- TVmaze：`https://api.tvmaze.com`，免 Key；`/search/shows?q=` 搜索，`/shows/{id}?embed[]=cast` 取详情与演员；
+  仅处理剧集，简介去除 HTML；需按 CC BY-SA 署名。
+- Wikidata：`https://www.wikidata.org/w/api.php`，免 Key，CC0；`wbsearchentities` 搜索后以 `wbgetentities`
+  取标签与 `P31`（按常见影视类 QID 过滤电影/剧集）、`P577` 年份；详情取 `P57/P58/P161/P136/P495/P272/P2047/P18`
+  并经 `wbgetentities` 解析实体标签，`sitelinks.zhwiki` 存在时取 `zh.wikipedia.org` 摘要作简介。
+  Wikimedia 域名在部分网络环境不可达，故置于各类型末尾兜底。
+- 豆瓣（非官方）：`movie.douban.com/j/subject_suggest?q=` 搜索，`m.douban.com/rexxar/api/v2/{movie|tv}/{id}`
+  取详情，需移动端 UA 与 `Referer`；接口无官方保障，失败时交由后续源处理。
 - 匹配：标题繁简与符号归一化（复用 `Trans.t2s` 或项目已有工具），去除“第X季/第X集/HD/国语”等尾缀；
   评分加权标题相似度、年份差、类型与地区；低于阈值返回 null；命中后缓存 `provider + externalId`
   映射，后续直接拉详情。
 - 图片缺失时返回 null，由 UI 回退 `Vod.getPic()`；简介为空时回退 `Vod.getContent()`。
+
+### 自动汉化
+
+- `MetadataTranslator` 在详情写入缓存前处理：标题与简介走 MyMemory 免 Key 接口
+  （`api.mymemory.translated.net/get`，`langpair=en|zh-CN`），类型优先查内置英文→中文词典，
+  未命中再走同一接口；导演、编剧、演员、公司等人名与专有名词保留原文。
+- 仅在文本"含拉丁字母且不含汉字"时翻译；长简介按段落与 450 字符分块串行请求后拼接；
+  请求失败或返回额度警告时保留原文，不影响详情返回。
+- 翻译结果随 `MediaMetadata` 一并写入 Room 详情缓存，同一 `provider + externalId` 只翻一次；
+  内存另有 256 条文本级 LRU 去重。翻译前先回调一次原文，翻译完成后再回调译文，
+  避免翻译耗时阻塞详情展示。关闭设置项 `metadata_translate_enabled` 时清空缓存并跳过翻译。
+
+### 加载状态提示
+
+- 详情页影视资料区顶部提供 `statusRow`：加载时显示进度圈与「正在加载影视资料…」，
+  未命中时显示「未找到匹配的影视资料，点击重试」，点击后以 `MANUAL` 优先级重新请求；
+  自动补全关闭时不显示提示。已有缓存结果时不再显示加载态。
+- 资料区底部的 `footerRow` 展示署名与「刷新」按钮，长按资料区（含署名文本）或点击刷新按钮
+  都会以 `MANUAL` 优先级强制刷新，并显示「正在刷新影视资料…」状态；刷新失败回到重试提示。
 
 ### 缓存与限流
 
@@ -81,13 +114,16 @@ TMDB 需要用户在设置中填写 API Key，Bangumi 匿名可用；不内置�
 
 - 新增 `setting/MediaMetadataSetting`，偏好键：
   `metadata_enrich_enabled`（默认 true）、`metadata_tmdb_key`（默认空）、`metadata_tmdb_enabled`（默认 true）、
-  `metadata_bangumi_enabled`（默认 true）、`metadata_override`（默认 false，false 为仅补空）、
+  `metadata_bangumi_enabled`、`metadata_anilist_enabled`、`metadata_tvmaze_enabled`、`metadata_wikidata_enabled`、
+  `metadata_douban_enabled`、`metadata_translate_enabled`（均默认 true）、
+  `metadata_override`（默认 false，false 为仅补空）、
   `metadata_cache_days`（默认 14，范围 1~180）。提供对应 get/put 方法与缓存清理入口。
 - 移动端播放设置新增「影视资料」入口页 `SettingMetadataFragment`（`HomeActivity` 位置 7，返回父页 2），
   沿用 `SettingSectionView`/`SettingGroupView`/`SettingItemView` 风格，包含：自动补全开关、
-  TMDB Key 编辑（复用 `DialogSingleInputBinding` 安全输入）、数据源开关、优先覆盖开关、缓存天数编辑、
-  清除缓存、TMDB 署名声明文本。
+  TMDB Key 编辑（复用 `DialogSingleInputBinding` 安全输入）、各数据源开关、优先覆盖开关、缓存天数编辑、
+  清除缓存、汇总署名声明文本 `metadata_attribution`。
 - 设置页不得改动详情页布局与渲染代码。
+- 汉化开关位于「常规」分组，署名声明补充机器翻译来源 MyMemory。
 
 ### 详情页 UI 约束
 
@@ -105,8 +141,8 @@ TMDB 需要用户在设置中填写 API Key，Bangumi 匿名可用；不内置�
 
 ### 验收
 
-- 无 API Key 时详情页仍正常展示爬虫原有数据，且不会发起 TMDB 请求。
+- 无 API Key 时仍可通过免 Key 源补全资料，且不会发起 TMDB 请求；TMDB 开关或 Key 为空时不进入其队列。
 - 配好 TMDB Key 后打开任意影片/剧集详情，先显示原有数据，随后补全导演、演员、评分、类型、简介；
   断网或接口失败时回退原有展示且无崩溃、无重复请求风暴。
-- Bangumi 对动画条目有效；相同条目二次打开命中缓存不再发网络请求；设置中可清缓存、关自动补全、
+- Bangumi/AniList 对动画条目有效，TVmaze 对剧集有效，豆瓣与 Wikidata 作为中文条目兜底；相同条目二次打开命中缓存不再发网络请求；设置中可清缓存、关自动补全、
   调缓存天数；移动端竖屏、大屏双栏和 leanback 编译均通过。

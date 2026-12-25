@@ -27,9 +27,42 @@ Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽
 ### 播放页版式
 
 - 左侧：播放器宽度占 70%，高度按视频比例换算，最高占可用高度 85%，信息区至少保留 15%。
-- 右侧：`SwipeRefreshLayout` 包裹线路、清晰度、选集与自动换源，顺序与竖屏一致。
-- 选集沿用横向滚动的 `EpisodeAdapter`，自动换源网格为两列，均为竖屏排法。
+- 右侧：`SwipeRefreshLayout` 包裹线路、清晰度、选集与自动换源，顺序与竖屏一致；面板左侧有 1dp
+  分隔线（`bg_panel_right`），各区块以 `flagSection`、`qualitySection`、`episodeSection`、
+  `quickSection` 包住，区块之间带 1dp 分隔线，区块为空时连同分隔线一起隐藏。
+- 平板横屏线路用 `FlexboxLayoutManager` 自动换行排列（手机保持单行横向滚动），选集用
+  `GridLayoutManager` 网格（手机保持横向滚动），换源区新增「换源」标题，标题与网格随内容显隐。
+  选集列数按右侧面板宽度动态折算（目标单元格约 96dp，范围 3~6 列），选集按钮使用
+  `shape_episode_item` 减少水平内边距并开启 11~14sp 自动字号，避免「第 xxx 集」过长被截断。
+- 横屏选集使用 `MaxHeightRecyclerView` 限制最多 4 行高度（约 188dp），超出后在网格内部滚动，
+  避免剧集过多把换源区推得过远。
+- 横屏分栏比例可拖动：面板左缘 `panelHandle` 手柄支持左右拖动，比例限制在 45%~82%，
+  保存在偏好 `video_panel_ratio`（默认 0.7）；全屏或画中画时手柄随右侧面板一起隐藏。
+- 平板/宽屏下简介 `content` 默认折叠行数为 6（手机仍为 3），点击展开时按各自默认行数切换。
+- 展开选集面板（`EpisodeGridDialog`）按最长集名决定基础列数，`EpisodeFragment` 按弹窗内
+  RecyclerView 实测宽度换算列数，不再使用整窗宽度，避免底部面板较窄时按钮被压窄；
+  选集按钮使用 11~14sp 自动字号，过长标题不会滚动截断。
+- 详情页沉浸状态栏：`statusBar` 占位视图改为透明，视频区从屏幕顶端开始（状态栏图标叠在视频上），
+  横屏右侧面板铺满窗口高度，其内容与左侧信息区通过 `applyPanelInsets` 预留状态栏/导航栏内边距。
 - 信息区保留全部字段（标题、简介、站源、年份、导演、演员），可纵向滚动，点击与长按行为不变。
+- 新版影视资料区（`view_detail_metadata`）按窗口形态切换布局：
+  - 手机：`layout/view_detail_metadata.xml`，评分卡与类型标签纵向排列，资料字段单列，演员横向滑动。
+  - 平板竖屏与大屏单栏：`layout-w600dp/view_detail_metadata.xml`，评分卡与类型标签同一行，
+    资料字段两列，演员为 5 列网格（最多 2 行共 10 人）；`VideoActivity.applyInfoWidthCap`
+    把单栏内容限制在 840dp 内并居中（容器 id `infoContent`）。
+  - 平板横屏双栏：`layout-w600dp-land/view_detail_metadata.xml`，更紧凑的间距与 13sp 字段字号，
+    演员为 4 列网格（最多 2 行共 8 人）。
+- 评分卡与类型标签共处 `headRow`，两者均不可见时整行隐藏；演员列表的网格上限与网格间距
+  依据 `GridLayoutManager` 的 `spanCount` 在代码中计算，不再依赖手机布局的固定横向间距。
+- 资料状态提示位于 `view_detail_metadata` 顶部 `statusRow`：加载中显示进度圈与
+  `metadata_status_loading`，无结果时显示 `metadata_status_not_found_retry` 并支持点击重新拉取；
+  导演/编剧/公司/演员全为空时隐藏整块 `fieldsRow`。
+- 海报网格列数统一由 `AdaptiveWindow.itemColumns` 计算：目标宽度按窗口宽度分档，
+  小于 600dp 用 120dp、600~839dp 用 160dp、840dp 及以上用 200dp，再叠加「卡片大小」档位；
+  首页/分类（`TypeFragment`）、收藏（`KeepActivity`）、历史（`HistoryActivity`）共用该规则。
+  平板端 item 文字通过 `layout-w600dp/` 下的 `adapter_vod*.xml` 放大。
+- 收藏页的搜索结果为横向卡片，`CollectFragment` 以 320dp 为目标列宽折算列数，
+  `layout-w600dp/adapter_search.xml` 增大卡片高度与文字。
 - 播放器保持 `app:surface_type="surface_view"`：本版用官方 AndroidX Media3，`none` 不会创建任何输出画面，只在有声音时黑屏。
 
 ### 尺寸计算
