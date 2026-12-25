@@ -46,6 +46,7 @@ import com.fongmi.android.tv.service.PlaybackServiceConnection;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.custom.FragmentStateManager;
 import com.fongmi.android.tv.ui.fragment.ModuleFragment;
+import com.fongmi.android.tv.ui.fragment.SettingDanmakuFragment;
 import com.fongmi.android.tv.ui.fragment.SettingFragment;
 import com.fongmi.android.tv.ui.fragment.SubtitleServicesFragment;
 import com.fongmi.android.tv.ui.fragment.SettingOutputFragment;
@@ -81,7 +82,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
     /** Menu entry of each destination; a settings sub page highlights its tab. */
     private static final int[] MENU_IDS = {R.id.vod, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting};
     /** Destination the back key returns to; -1 marks a tab root. */
-    private static final int[] PARENTS = {-1, TAB_VOD, TAB_SETTING, 2, 2, 2, TAB_SETTING, 2, 2};
+    private static final int[] PARENTS = {-1, TAB_VOD, TAB_SETTING, TAB_SETTING, 2, 2, TAB_SETTING, 2, 2};
 
     private int current = TAB_VOD;
     private boolean applying;
@@ -236,6 +237,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             case 0 -> VodFragment.newInstance();
             case 1 -> SettingFragment.newInstance();
             case 2 -> SettingPlayerFragment.newInstance();
+            case 3 -> SettingDanmakuFragment.newInstance();
             case 4 -> SettingPreloadFragment.newInstance();
             case 5 -> SettingOutputFragment.newInstance();
             case 6 -> ModuleFragment.newInstance();

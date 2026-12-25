@@ -379,6 +379,9 @@
     <!-- Danmaku -->
     <string name="danmaku_load">弹幕加载</string>
     <string name="danmaku_api">搜索接口</string>
+    <string name="error_danmaku_load">弹幕加载失败</string>
+    <string name="error_danmaku_empty">弹幕源未解析到弹幕</string>
+    <string name="danmaku_api_hint">支持 {name} 与 {episode} 占位符；留空则仅使用爬虫弹幕</string>
     <string name="danmaku_auto_load">自动搜索</string>
     <string name="danmaku_spider_first">爬虫优先</string>
 

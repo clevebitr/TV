@@ -3,6 +3,7 @@ package com.fongmi.android.tv.service;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.media.session.MediaController;
+import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -32,6 +33,7 @@ import androidx.media3.session.SessionToken;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Sub;
@@ -45,6 +47,7 @@ import com.fongmi.android.tv.player.extractor.Source;
 import com.fongmi.android.tv.player.media.ArtworkBitmapLoader;
 import com.fongmi.android.tv.player.media.ConcatenatingUrl;
 import com.fongmi.android.tv.server.Server;
+import com.fongmi.android.tv.setting.DanmakuConfig;
 import com.fongmi.android.tv.setting.SpeedSetting;
 import com.fongmi.android.tv.sync.SyncPlayManager;
 import com.fongmi.android.tv.ui.activity.HomeActivity;
@@ -269,6 +272,12 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     public boolean dispatchRemoteSubtitle(Sub sub) {
         if (!hasRemotePlayback() || player.isLive()) return false;
         player.setSub(sub);
+        return true;
+    }
+
+    public boolean dispatchRemoteDanmaku(Danmaku danmaku) {
+        if (!hasRemotePlayback()) return false;
+        player.setDanmaku(danmaku);
         return true;
     }
 
@@ -856,6 +865,26 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     }
 
     @Override
+    public void onDanmakuSourceChanged(Uri uri) {
+        playerCallbacks.forEach(callback -> callback.onDanmakuSourceChanged(uri));
+    }
+
+    @Override
+    public void onDanmakuConfigChanged(DanmakuConfig config) {
+        playerCallbacks.forEach(callback -> callback.onDanmakuConfigChanged(config));
+    }
+
+    @Override
+    public void onDanmakuEnabledChanged(boolean enabled) {
+        playerCallbacks.forEach(callback -> callback.onDanmakuEnabledChanged(enabled));
+    }
+
+    @Override
+    public void onDanmakuSent(String text) {
+        playerCallbacks.forEach(callback -> callback.onDanmakuSent(text));
+    }
+
+    @Override
     public void onTracksChanged() {
         playerCallbacks.forEach(PlayerCallback::onTracksChanged);
     }
@@ -1018,6 +1047,18 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
 
         default boolean onRefresh() {
             return false;
+        }
+
+        default void onDanmakuSourceChanged(Uri uri) {
+        }
+
+        default void onDanmakuConfigChanged(DanmakuConfig config) {
+        }
+
+        default void onDanmakuEnabledChanged(boolean enabled) {
+        }
+
+        default void onDanmakuSent(String text) {
         }
 
         default void onPlayerRebuild(Player player) {

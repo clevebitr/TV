@@ -124,7 +124,8 @@ public class Remote implements Process {
             PlaybackService service = Server.get().getService();
             if ((control || media) && (service == null || !service.hasRemotePlayback() || !mediaKey.equals(service.getRemoteMediaKey()))) return response(Status.CONFLICT, playback(service, false));
             if (control && !service.dispatchRemoteControl(type, position, speed)) return response(Status.CONFLICT, playback(service, false));
-            if (danmaku || subtitle && !service.dispatchRemoteSubtitle(sub)) return response(Status.CONFLICT, "Playback unavailable");
+            if (subtitle && !service.dispatchRemoteSubtitle(sub)) return response(Status.CONFLICT, "Playback unavailable");
+            if (danmaku && !service.dispatchRemoteDanmaku(comments)) return response(Status.CONFLICT, "Playback unavailable");
             JsonObject body = playback(service, url.equals("/log/info"));
             if (url.equals("/log/info")) body = buildLogInfo(service, body);
             return response(Status.OK, body);

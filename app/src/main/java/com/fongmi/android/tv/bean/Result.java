@@ -17,6 +17,7 @@ import com.fongmi.android.tv.gson.SkipAdapter;
 import com.fongmi.android.tv.gson.UrlAdapter;
 import com.fongmi.android.tv.player.PlaybackReporter;
 import com.fongmi.android.tv.player.extractor.SabrSource;
+import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.utils.Util;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.utils.Auth;
@@ -402,6 +403,7 @@ public class Result implements Parcelable {
     }
 
     public List<Danmaku> getDanmaku() {
+        if (!DanmakuSetting.isLoad()) return new ArrayList<>();
         return danmaku = danmaku == null ? new ArrayList<>() : danmaku;
     }
 

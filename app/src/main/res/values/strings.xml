@@ -383,6 +383,9 @@
     <!-- Danmaku -->
     <string name="danmaku_load">Danmaku load</string>
     <string name="danmaku_api">Search API</string>
+    <string name="error_danmaku_load">Failed to load danmaku</string>
+    <string name="error_danmaku_empty">No danmaku found in this source</string>
+    <string name="danmaku_api_hint">Supports {name} and {episode} placeholders; leave empty to use spider danmaku only</string>
     <string name="danmaku_auto_load">Auto search</string>
     <string name="danmaku_spider_first">Spider first</string>
 

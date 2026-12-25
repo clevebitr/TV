@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.player;
 
+import android.net.Uri;
 import android.text.TextUtils;
 import android.util.Log;
 
@@ -22,6 +23,7 @@ import com.fongmi.android.tv.player.track.TrackSelectionRestorer;
 
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Track;
@@ -37,6 +39,8 @@ import com.fongmi.android.tv.player.media.PlaySpec;
 import com.fongmi.android.tv.player.parse.ParseJob;
 import com.fongmi.android.tv.player.track.TrackUtil;
 import com.fongmi.android.tv.server.LogSession;
+import com.fongmi.android.tv.setting.DanmakuConfig;
+import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.setting.OutputSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.SpeedSetting;
@@ -47,6 +51,7 @@ import com.fongmi.android.tv.utils.Util;
 import com.google.common.net.HttpHeaders;
 
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +70,8 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
     private volatile String playbackId;
     private long playbackAttempt;
     private final PlaybackSpeedOverride speedOverride = new PlaybackSpeedOverride();
+    private DanmakuConfig danmakuConfig;
+    private boolean danmakuEnabled;
 
     private long pendingStartPositionMs;
     private long startupTimeoutMs = Constant.TIMEOUT_PLAY;
@@ -80,6 +87,8 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
     public PlayerManager(Callback callback) {
         this.callback = callback;
         this.pendingStartPositionMs = C.TIME_UNSET;
+        this.danmakuConfig = DanmakuSetting.getConfig();
+        this.danmakuEnabled = DanmakuSetting.isShow();
         this.engine = PlayerEngineFactory.create(listener);
         this.player = engine.getPlayer();
         this.timeshift = new TimeshiftPlayback(this);
@@ -280,6 +289,61 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         return getCurrentTracks().containsType(type);
     }
 
+    public List<Danmaku> getDanmakus() {
+        return spec != null ? spec.getDanmakus() : Collections.emptyList();
+    }
+
+    private Danmaku getSelectedDanmaku(List<Danmaku> items) {
+        if (items == null || items.isEmpty()) return Danmaku.empty();
+        return items.stream().filter(Danmaku::isSelected).findFirst().orElse(items.get(0));
+    }
+
+    public Danmaku getSelectedDanmaku() {
+        return getSelectedDanmaku(getDanmakus());
+    }
+
+    public Uri getSelectedDanmakuUri() {
+        return getSelectedDanmaku().getUri();
+    }
+
+    public boolean haveDanmaku() {
+        return !getSelectedDanmaku().isEmpty();
+    }
+
+    public DanmakuConfig getDanmakuConfig() {
+        return danmakuConfig;
+    }
+
+    public void setDanmakuConfig(DanmakuConfig config) {
+        danmakuConfig = config;
+        callback.onDanmakuConfigChanged(danmakuConfig);
+    }
+
+    public void setDanmakuEnabled(boolean enabled) {
+        if (danmakuEnabled == enabled) return;
+        danmakuEnabled = enabled;
+        callback.onDanmakuEnabledChanged(danmakuEnabled);
+    }
+
+    public void setDanmaku(Danmaku item) {
+        if (spec == null || item == null) return;
+        if (item.isEmpty()) spec.clearDanmaku();
+        else spec.selectDanmaku(item);
+        notifyDanmakuSourceChanged();
+    }
+
+    public void addDanmaku(Danmaku item) {
+        if (spec != null) spec.addDanmaku(item);
+    }
+
+    public void sendDanmaku(String text) {
+        callback.onDanmakuSent(text);
+    }
+
+    private void notifyDanmakuSourceChanged() {
+        callback.onDanmakuSourceChanged(getSelectedDanmakuUri());
+    }
+
     public boolean canSetOpening(long position, long duration) {
         return position > 0 && duration > 0 && position <= Constant.getOpEdLimit(duration);
     }
@@ -425,6 +489,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         playbackSource = null;
         stopPlayback();
         spec = null;
+        notifyDanmakuSourceChanged();
     }
 
     private void stopPlayback() {
@@ -483,6 +548,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
 
     public void clear() {
         spec = null;
+        notifyDanmakuSourceChanged();
     }
 
     public boolean preload(PlaySpec spec, long startPositionMs, Object tag) {
@@ -618,6 +684,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         prepareMediaStart(newMedia, newContent);
         if (newMedia) playbackReporter.bind(spec.getPlaybackReporter(), spec.getKey());
         loadMediaItem(startPositionMs, newMedia, prepare, playWhenReady);
+        notifyDanmakuSourceChanged();
         if (prepare) {
             watchPreparation(timeout);
             callback.onPrepare();
@@ -628,6 +695,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         Float initialSpeed = spec.getInitialSpeed();
         if (newMedia && initialSpeed != null) applyUserSpeed(initialSpeed);
         else if (newContent) applyUserSpeed(SpeedSetting.NORMAL);
+        if (newContent) setDanmakuConfig(DanmakuSetting.getConfig());
         beginPlaybackAttempt(newMedia);
         initTrack = false;
         trackSelectionRestorer.clear();
@@ -704,6 +772,18 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         }
 
         default void onTimeshiftChanged() {
+        }
+
+        default void onDanmakuSourceChanged(Uri uri) {
+        }
+
+        default void onDanmakuConfigChanged(DanmakuConfig config) {
+        }
+
+        default void onDanmakuEnabledChanged(boolean enabled) {
+        }
+
+        default void onDanmakuSent(String text) {
         }
 
         default void onPreloadTransition(Object tag, long oldPositionMs, long oldDurationMs) {
@@ -790,7 +870,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
             if (action != PlayerEngine.ErrorAction.RECOVERED) startupTimeout.cancel();
             switch (action) {
                 case REFRESH -> handleRefreshError(e);
-                case RECOVERED -> { }
+                case RECOVERED -> notifyDanmakuSourceChanged();
                 case FATAL -> callback.onError(engine.getErrorMessage(e));
             }
         }

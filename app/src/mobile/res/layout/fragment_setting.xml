@@ -163,6 +163,12 @@
                         app:settingTitle="@string/setting_player" />
 
                     <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/danmaku"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/setting_danmaku" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
                         android:id="@+id/module"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

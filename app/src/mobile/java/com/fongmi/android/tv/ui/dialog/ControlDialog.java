@@ -144,7 +144,7 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         SliderUtil.setValue(binding.speed, player.getUserSpeed());
         binding.speed.setEnabled(!SyncPlayManager.get().isSpeedLocked());
         binding.player.setVisibility(parent.control.action.player.getVisibility());
-        binding.danmaku.setVisibility(View.GONE);
+        binding.danmaku.setVisibility(parent.control.action.danmaku.getVisibility());
     }
 
     public void setParseVisible(boolean visible) {

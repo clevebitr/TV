@@ -30,6 +30,10 @@ public class Danmaku {
         return items == null ? Collections.emptyList() : items;
     }
 
+    public static Danmaku empty() {
+        return new Danmaku();
+    }
+
     public static Danmaku from(String url) {
         return from(url, url);
     }

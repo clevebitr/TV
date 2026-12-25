@@ -5,6 +5,7 @@ import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.util.Log;
@@ -47,6 +48,7 @@ import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.player.media.PlaySpec;
 import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.service.PlaybackServiceConnection;
+import com.fongmi.android.tv.setting.DanmakuConfig;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.SubtitleSetting;
 import com.fongmi.android.tv.ui.base.BaseActivity;
@@ -365,6 +367,21 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     }
 
     protected void onSizeChanged(VideoSize size) {
+    }
+
+    protected void onDanmakuSourceChanged(@Nullable Uri uri) {
+    }
+
+    protected void onDanmakuConfigChanged(DanmakuConfig config) {
+    }
+
+    protected void onDanmakuEnabledChanged(boolean enabled) {
+    }
+
+    protected void onDanmakuSent(String text) {
+    }
+
+    protected void onPlaybackPlayerChanged(@Nullable Player player) {
     }
 
     protected void onReclaim() {
@@ -813,6 +830,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private void detachPlayerView() {
         PlayerView playerView = getPlayerView();
         playerView.setPlayer(null);
+        onPlaybackPlayerChanged(null);
     }
 
     private void hidePlayerViewForWebPlayback() {
@@ -827,6 +845,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private void syncPlayerView(Player player) {
         PlayerView playerView = getPlayerView();
         playerView.setPlayer(player);
+        onPlaybackPlayerChanged(player);
     }
 
     private void configurePlayerView() {
@@ -984,6 +1003,26 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
             boolean handled = PlaybackActivity.this.onRefresh();
             updatePlaybackPlayerState();
             return handled;
+        }
+
+        @Override
+        public void onDanmakuSourceChanged(Uri uri) {
+            if (isBindingOwner()) PlaybackActivity.this.onDanmakuSourceChanged(uri);
+        }
+
+        @Override
+        public void onDanmakuConfigChanged(DanmakuConfig config) {
+            if (isBindingOwner()) PlaybackActivity.this.onDanmakuConfigChanged(config);
+        }
+
+        @Override
+        public void onDanmakuEnabledChanged(boolean enabled) {
+            if (isBindingOwner()) PlaybackActivity.this.onDanmakuEnabledChanged(enabled);
+        }
+
+        @Override
+        public void onDanmakuSent(String text) {
+            if (isBindingOwner()) PlaybackActivity.this.onDanmakuSent(text);
         }
 
         @Override
