@@ -10,13 +10,12 @@
         android:id="@+id/statusBar"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:background="@color/black" />
+        android:background="@color/transparent" />
 
     <FrameLayout
         android:id="@+id/video"
         android:layout_width="match_parent"
         android:layout_height="220dp"
-        android:layout_below="@+id/statusBar"
         android:background="@color/black"
         android:clickable="true"
         android:focusable="true">
@@ -90,6 +89,7 @@
                 android:fillViewport="true">
 
                 <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/infoContent"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:clipChildren="false"
@@ -154,6 +154,12 @@
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="16dp" />
 
+<androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/flagSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
                     <com.google.android.material.textview.MaterialTextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -175,6 +181,15 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp"
                         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
+
+<androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/qualitySection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
 
                     <com.google.android.material.textview.MaterialTextView
                         android:id="@+id/quality_text"
@@ -202,6 +217,13 @@
                         android:visibility="gone"
                         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
                         tools:visibility="visible" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
+
+<androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/episodeSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
 
                     <androidx.appcompat.widget.LinearLayoutCompat
                         android:layout_width="match_parent"
@@ -244,7 +266,7 @@
 
                     </androidx.appcompat.widget.LinearLayoutCompat>
 
-                    <androidx.recyclerview.widget.RecyclerView
+                    <com.fongmi.android.tv.ui.custom.MaxHeightRecyclerView
                         android:id="@+id/episode"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -256,6 +278,7 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp"
                         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
 
                     <androidx.appcompat.widget.LinearLayoutCompat
                         android:id="@+id/content_layout"
@@ -290,6 +313,26 @@
 
                     </androidx.appcompat.widget.LinearLayoutCompat>
 
+<androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/quickSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <com.google.android.material.textview.MaterialTextView
+                            android:id="@+id/quick_text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="16dp"
+                            android:layout_marginTop="12dp"
+                            android:layout_marginEnd="16dp"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="@string/play_change"
+                            android:textColor="@color/white"
+                            android:textSize="16sp" />
+
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/quick"
                         android:layout_width="match_parent"
@@ -304,6 +347,7 @@
                         app:spanCount="2"
                         tools:listitem="@layout/adapter_quick"
                         tools:visibility="visible" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
 
                 </androidx.appcompat.widget.LinearLayoutCompat>
             </androidx.core.widget.NestedScrollView>

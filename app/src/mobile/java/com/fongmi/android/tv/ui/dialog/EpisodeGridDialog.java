@@ -74,11 +74,12 @@ public class EpisodeGridDialog extends BaseBottomSheetDialog {
     }
 
     private void setSpanCount() {
-        int avg = (int) Math.ceil(episodes.stream().mapToInt(e -> e.getName().length()).average().orElse(0));
-        if (avg >= 12) spanCount = 1;
-        else if (avg >= 8) spanCount = 2;
-        else if (avg >= 4) spanCount = 3;
-        else if (avg >= 2) spanCount = 4;
+        // 以最长集名为准，避免少数长标题在网格中被截断。
+        int max = episodes.stream().mapToInt(e -> e.getName().length()).max().orElse(0);
+        if (max >= 12) spanCount = 1;
+        else if (max >= 8) spanCount = 2;
+        else if (max >= 4) spanCount = 3;
+        else if (max >= 2) spanCount = 4;
         itemCount = spanCount * (ResUtil.isLand(requireActivity()) ? 5 : 10);
     }
 

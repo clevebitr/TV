@@ -14,7 +14,6 @@ import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.databinding.FragmentEpisodeBinding;
-import com.fongmi.android.tv.ui.adaptive.AdaptiveWindow;
 import com.fongmi.android.tv.ui.adapter.EpisodeAdapter;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.ui.base.ViewType;
@@ -59,16 +58,25 @@ public class EpisodeFragment extends BaseFragment implements EpisodeAdapter.OnCl
         mColumn = getColumn();
         mBinding.recycler.setHasFixedSize(true);
         mBinding.recycler.setItemAnimator(null);
+        mBinding.recycler.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft) updateAdaptiveGrid();
+        });
         mBinding.recycler.setLayoutManager(new GridLayoutManager(requireActivity(), mColumn));
         mBinding.recycler.setAdapter(adapter = new EpisodeAdapter(this, ViewType.GRID, getItems()));
         mBinding.recycler.scrollToPosition(adapter.getPosition());
     }
 
+    /** 弹窗宽度受限于底部面板而非整窗，按 RecyclerView 实测宽度换算列数。 */
+    private int getAvailableWidthDp() {
+        int widthPx = mBinding == null ? 0 : mBinding.recycler.getWidth();
+        if (widthPx <= 0) return 0;
+        return Math.max(1, Math.round(widthPx / getResources().getDisplayMetrics().density));
+    }
+
     private int getColumn() {
-        int widthDp = AdaptiveWindow.widthDp(requireActivity());
-        if (widthDp <= 0) widthDp = getResources().getConfiguration().screenWidthDp;
-        if (widthDp <= 0) widthDp = 360;
         int base = Math.max(1, getSpanCount());
+        int widthDp = getAvailableWidthDp();
+        if (widthDp <= 0) return base;
         float cellWidth = (360f - 20f) / base;
         return Math.max(1, (int) Math.floor((widthDp - 20f) / cellWidth + 0.01f));
     }

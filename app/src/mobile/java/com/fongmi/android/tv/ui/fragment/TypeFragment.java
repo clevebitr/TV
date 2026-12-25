@@ -143,8 +143,7 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     private int getColumn(Style style) {
-        int base = Math.round(getWindowWidthDp() / 120f) + 2 - PlayerSetting.getSize();
-        int column = Math.max(1, base);
+        int column = AdaptiveWindow.itemColumns(getWindowWidthDp(), PlayerSetting.getSize());
         return style.isLand() ? Math.max(1, column - 1) : column;
     }
 

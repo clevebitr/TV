@@ -134,7 +134,7 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
         int widthPx = availableWidthPx();
         if (widthPx <= 0) return;
         WindowWidthSizeClass widthClass = widthClass();
-        int count = columnCount(widthClass);
+        int count = columnCount();
         GridLayoutManager manager = (GridLayoutManager) mBinding.recycler.getLayoutManager();
         if (manager != null) manager.setSpanCount(count);
         applyRailWidth(widthPx, count, widthClass);
@@ -151,10 +151,12 @@ public class CollectFragment extends BaseFragment implements MenuProvider, Colle
         return getActivity() == null ? WindowWidthSizeClass.COMPACT : AdaptiveWindow.widthClass(requireActivity());
     }
 
-    private int columnCount(WindowWidthSizeClass widthClass) {
-        if (WindowWidthSizeClass.EXPANDED.equals(widthClass)) return 3;
-        if (WindowWidthSizeClass.MEDIUM.equals(widthClass)) return 2;
-        return 1;
+    private int columnCount() {
+        int widthDp = getActivity() == null ? 0 : AdaptiveWindow.widthDp(requireActivity());
+        if (widthDp <= 0) widthDp = getResources().getConfiguration().screenWidthDp;
+        if (widthDp <= 0) widthDp = 360;
+        // 搜索结果为横向卡片，平板端用较宽的目标列宽折算列数。
+        return Math.max(1, Math.round(widthDp / 320f));
     }
 
     private void applyRailWidth(int widthPx, int count, WindowWidthSizeClass widthClass) {

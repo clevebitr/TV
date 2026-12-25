@@ -19,6 +19,7 @@ import android.text.style.ClickableSpan;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
@@ -40,6 +41,8 @@ import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
 import com.fongmi.android.tv.ui.custom.PlayerSeekView;
 import androidx.media3.ui.PlayerView;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.transition.ChangeBounds;
 import androidx.transition.TransitionManager;
@@ -48,6 +51,9 @@ import androidx.window.core.layout.WindowWidthSizeClass;
 
 import com.bumptech.glide.request.transition.Transition;
 import com.fongmi.android.tv.App;
+import com.github.catvod.utils.Prefers;
+import com.google.android.flexbox.FlexDirection;
+import com.google.android.flexbox.FlexboxLayoutManager;
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.DanmakuApi;
@@ -63,6 +69,7 @@ import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.metadata.CastMember;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.fongmi.android.tv.sync.SyncPlayHud;
@@ -103,6 +110,7 @@ import com.fongmi.android.tv.ui.custom.PinchScaleFeedback;
 import com.fongmi.android.tv.ui.custom.TouchInput;
 import com.fongmi.android.tv.ui.custom.TapSeekFeedback;
 import com.fongmi.android.tv.ui.custom.CustomMovement;
+import com.fongmi.android.tv.ui.custom.MaxHeightRecyclerView;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
 import com.fongmi.android.tv.ui.dialog.CastDialog;
 import com.fongmi.android.tv.ui.dialog.ControlDialog;
@@ -158,6 +166,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private CastAdapter mCastAdapter;
     private GenreAdapter mGenreAdapter;
     private int metadataRequestToken;
+    private View mPanelHandle;
+    private float mPanelRatio;
+    private float mPanelDragStartX;
+    private float mPanelDragStartRatio;
+    private SpaceItemDecoration mEpisodeDecoration;
+    private int mEpisodeSpan;
     private Vod mCurrentVod;
     private com.fongmi.android.tv.metadata.MediaMetadata mCurrentMetadata;
     private String playbackDescription = "";
@@ -408,28 +422,101 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void resizeTablet() {
         if (!isLand() || isFullscreen() || isInPictureInPictureMode()) return;
         int width = mBinding.getRoot().getWidth();
-        int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
+        int fullHeight = mBinding.getRoot().getHeight();
+        int height = fullHeight - mBinding.statusBar.getHeight();
         if (width <= 0 || height <= 0) return;
-        int left = Math.round(width * 0.7f);
+        int left = splitLeft(width);
         RelativeLayout.LayoutParams video = (RelativeLayout.LayoutParams) mFrameParams;
         RelativeLayout.LayoutParams panel = (RelativeLayout.LayoutParams) mBinding.swipeLayout.getLayoutParams();
         if (video.width != left) {
             video.width = left;
             mBinding.video.setLayoutParams(video);
         }
-        if (panel.width != width - left || panel.height != height) {
+        if (panel.width != width - left || panel.height != fullHeight) {
             panel.width = width - left;
-            panel.height = height;
+            panel.height = fullHeight;
             mBinding.swipeLayout.setLayoutParams(panel);
         }
+        updatePanelHandle(left, height);
+        updateEpisodeSpan(width - left);
         updateTabletHeight();
+    }
+
+    /** 按右侧面板宽度折算选集网格列数，保证「第 xxx 集」类按钮有足够宽度不截断。 */
+    private void updateEpisodeSpan(int panelWidth) {
+        if (!(mBinding.episode.getLayoutManager() instanceof GridLayoutManager manager)) return;
+        int content = Math.max(0, panelWidth - ResUtil.dp2px(32));
+        int target = ResUtil.dp2px(96);
+        int span = Math.max(3, Math.min(6, Math.round(content / (float) Math.max(1, target))));
+        if (span == mEpisodeSpan) return;
+        mEpisodeSpan = span;
+        manager.setSpanCount(span);
+        if (mEpisodeDecoration != null) mBinding.episode.removeItemDecoration(mEpisodeDecoration);
+        mEpisodeDecoration = new SpaceItemDecoration(span, 8);
+        mBinding.episode.addItemDecoration(mEpisodeDecoration);
+    }
+
+    private int splitLeft(int width) {
+        int left = Math.round(width * getPanelRatio());
+        int min = Math.round(width * 0.45f);
+        int max = Math.round(width * 0.82f);
+        return Math.max(min, Math.min(max, left));
+    }
+
+    private float getPanelRatio() {
+        if (mPanelRatio <= 0f) mPanelRatio = clampPanelRatio(Prefers.getFloat("video_panel_ratio", 0.7f));
+        return mPanelRatio;
+    }
+
+    private static float clampPanelRatio(float ratio) {
+        return Math.max(0.45f, Math.min(0.82f, ratio));
+    }
+
+    private void updatePanelHandle(int left, int height) {
+        if (mPanelHandle == null) return;
+        ViewGroup.LayoutParams params = mPanelHandle.getLayoutParams();
+        if (params.height != height) {
+            params.height = height;
+            mPanelHandle.setLayoutParams(params);
+        }
+        mPanelHandle.setX(left - ResUtil.dp2px(12));
+        mPanelHandle.setY(mBinding.statusBar.getHeight());
+    }
+
+    private void setupPanelHandle() {
+        mPanelHandle = findViewById(R.id.panelHandle);
+        if (mPanelHandle == null) return;
+        mPanelHandle.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    mPanelDragStartX = event.getRawX();
+                    mPanelDragStartRatio = getPanelRatio();
+                    if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    int width = mBinding.getRoot().getWidth();
+                    if (width <= 0) return true;
+                    float delta = (event.getRawX() - mPanelDragStartX) / width;
+                    mPanelRatio = clampPanelRatio(mPanelDragStartRatio + delta);
+                    resizeTablet();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (view.getParent() != null) view.getParent().requestDisallowInterceptTouchEvent(false);
+                    Prefers.put("video_panel_ratio", getPanelRatio());
+                    return true;
+                default:
+                    return false;
+            }
+        });
     }
 
     private void updateTabletHeight() {
         if (!isLand() || isFullscreen() || isInPictureInPictureMode()) return;
         int width = mBinding.getRoot().getWidth();
-        int height = mBinding.getRoot().getHeight() - mBinding.statusBar.getHeight();
-        int left = Math.round(width * 0.7f);
+        int fullHeight = mBinding.getRoot().getHeight();
+        int height = fullHeight - mBinding.statusBar.getHeight();
+        int left = splitLeft(width);
         if (left <= 0 || height <= 0) return;
         int maxHeight = Math.round(height * 0.85f);
         int videoHeight = Math.min(maxHeight, Math.round(left * 9f / 16f));
@@ -446,9 +533,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         View info = findViewById(R.id.infoPanel);
         if (info == null) return;
         RelativeLayout.LayoutParams infoParams = (RelativeLayout.LayoutParams) info.getLayoutParams();
-        if (infoParams.width != left || infoParams.height != height - videoHeight) {
+        if (infoParams.width != left || infoParams.height != fullHeight - videoHeight) {
             infoParams.width = left;
-            infoParams.height = height - videoHeight;
+            infoParams.height = fullHeight - videoHeight;
             info.setLayoutParams(infoParams);
         }
     }
@@ -459,6 +546,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.swipeLayout.setVisibility(visibility);
         View info = findViewById(R.id.infoPanel);
         if (info != null) info.setVisibility(visibility);
+        if (mPanelHandle != null) mPanelHandle.setVisibility(visibility);
     }
 
     @Override
@@ -514,8 +602,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mScaleFeedback = new PinchScaleFeedback(mBinding.widget.scale);
         mSeekFeedback = new TapSeekFeedback(mBinding.video, mInput::cancelSeekTaps);
         mFrameParams = mBinding.video.getLayoutParams();
+        mBinding.content.setMaxLines(contentCollapsedLines());
+        setupPanelHandle();
         initPortHeight();
-        mBinding.getRoot().addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> resizeTablet());
+        mBinding.getRoot().addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            resizeTablet();
+            applyInfoWidthCap();
+        });
         mBinding.progressLayout.showProgress();
         mBinding.swipeLayout.setEnabled(false);
         mClock = Clock.create();
@@ -547,6 +640,16 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.name.setOnClickListener(view -> onName());
         mBinding.more.setOnClickListener(view -> onMore());
         mBinding.metadata.actor.setOnClickListener(view -> onActor());
+        mBinding.metadata.statusRow.setOnClickListener(view -> onMetadataStatusClick());
+        mBinding.metadata.refresh.setOnClickListener(view -> refreshMetadata());
+        mBinding.metadata.getRoot().setOnLongClickListener(view -> {
+            refreshMetadata();
+            return true;
+        });
+        mBinding.metadata.attribution.setOnLongClickListener(view -> {
+            refreshMetadata();
+            return true;
+        });
         mBinding.content.setOnClickListener(view -> onContent());
         mBinding.reverse.setOnClickListener(view -> onReverse());
         mBinding.metadata.director.setOnClickListener(view -> onDirector());
@@ -601,11 +704,29 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private WindowInsetsCompat setStatusBar(WindowInsetsCompat insets) {
         int top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top;
+        int bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
         ViewGroup.LayoutParams lp = mBinding.statusBar.getLayoutParams();
-        lp.height = top;
-        mBinding.statusBar.setLayoutParams(lp);
+        if (lp.height != top) {
+            lp.height = top;
+            mBinding.statusBar.setLayoutParams(lp);
+        }
+        applyPanelInsets(top, bottom);
         checkIme(insets.isVisible(WindowInsetsCompat.Type.ime()));
         return insets;
+    }
+
+    /** 沉浸式状态栏下为可滚动内容预留系统栏叠层的高度。 */
+    private void applyPanelInsets(int top, int bottom) {
+        View panelContent = findViewById(R.id.panelContent);
+        if (panelContent != null) {
+            panelContent.setPadding(panelContent.getPaddingLeft(), ResUtil.dp2px(8) + top, panelContent.getPaddingRight(), ResUtil.dp2px(8) + bottom);
+        }
+        View infoContent = findViewById(R.id.infoContent);
+        if (infoContent != null) {
+            infoContent.setPadding(infoContent.getPaddingLeft(), infoContent.getPaddingTop(), infoContent.getPaddingRight(), ResUtil.dp2px(8) + bottom);
+        }
+        View infoPanel = findViewById(R.id.infoPanel);
+        if (infoPanel != null) infoPanel.setPadding(0, 0, 0, bottom);
     }
 
     private void checkIme(boolean visible) {
@@ -623,12 +744,24 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void setRecyclerView() {
         mBinding.flag.setHasFixedSize(true);
         mBinding.flag.setItemAnimator(null);
-        mBinding.flag.addItemDecoration(new SpaceItemDecoration(8));
+        // 平板横屏线路较多，改为自动换行排列；手机仍保持单行横向滚动。
+        if (isLand()) mBinding.flag.setLayoutManager(new FlexboxLayoutManager(this, FlexDirection.ROW));
+        if (mBinding.flag.getLayoutManager() instanceof LinearLayoutManager) {
+            mBinding.flag.addItemDecoration(new SpaceItemDecoration(8));
+        }
         mBinding.flag.setAdapter(mFlagAdapter = new FlagAdapter(this));
         mBinding.quick.setAdapter(mQuickAdapter = new QuickAdapter(this));
-        mBinding.episode.setHasFixedSize(true);
         mBinding.episode.setItemAnimator(null);
-        mBinding.episode.addItemDecoration(new SpaceItemDecoration(8));
+        RecyclerView.LayoutManager episodeManager = mBinding.episode.getLayoutManager();
+        if (episodeManager instanceof GridLayoutManager gridManager) {
+            mEpisodeSpan = gridManager.getSpanCount();
+            mEpisodeDecoration = new SpaceItemDecoration(mEpisodeSpan, 8);
+            mBinding.episode.addItemDecoration(mEpisodeDecoration);
+            if (mBinding.episode instanceof MaxHeightRecyclerView maxHeightRecycler) maxHeightRecycler.setMaxHeight(ResUtil.dp2px(188));
+        } else {
+            mBinding.episode.setHasFixedSize(true);
+            mBinding.episode.addItemDecoration(new SpaceItemDecoration(8));
+        }
         mBinding.episode.setAdapter(mEpisodeAdapter = new EpisodeAdapter(this, ViewType.HORI));
         mBinding.quality.setHasFixedSize(true);
         mBinding.quality.setItemAnimator(null);
@@ -640,7 +773,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.metadata.genres.setAdapter(mGenreAdapter = new GenreAdapter());
         mBinding.metadata.cast.setHasFixedSize(true);
         mBinding.metadata.cast.setItemAnimator(null);
-        mBinding.metadata.cast.addItemDecoration(new SpaceItemDecoration(8));
+        RecyclerView.LayoutManager castManager = mBinding.metadata.cast.getLayoutManager();
+        if (castManager instanceof GridLayoutManager) {
+            mBinding.metadata.cast.addItemDecoration(new SpaceItemDecoration(((GridLayoutManager) castManager).getSpanCount(), 8));
+        } else {
+            mBinding.metadata.cast.addItemDecoration(new SpaceItemDecoration(8));
+        }
         mBinding.metadata.cast.setAdapter(mCastAdapter = new CastAdapter());
     }
 
@@ -939,7 +1077,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mCurrentVod = item;
         mCurrentMetadata = null;
         renderDetailContent(item, null);
-        loadMetadata(item);
+        startMetadataLoad(item);
         updateKeep();
     }
 
@@ -954,7 +1092,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         }
         mCurrentVod = item;
         renderDetailContent(item, mCurrentMetadata);
-        loadMetadata(item);
+        if (mCurrentMetadata == null) startMetadataLoad(item);
+        else loadMetadata(item);
     }
 
     private void renderVodMetadata(String name, String pic) {
@@ -977,7 +1116,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void renderFlags(List<Flag> items) {
-        mBinding.flag.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean visible = !items.isEmpty();
+        mBinding.flagSection.setVisibility(visible ? View.VISIBLE : View.GONE);
+        mBinding.flag.setVisibility(visible ? View.VISIBLE : View.GONE);
         mFlagAdapter.addAll(items);
     }
 
@@ -1043,7 +1184,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     public void renderSources(List<Vod> items) {
         mQuickAdapter.addAll(items);
-        mBinding.quick.setVisibility(mQuickAdapter.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean visible = !mQuickAdapter.isEmpty();
+        mBinding.quickSection.setVisibility(visible ? View.VISIBLE : View.GONE);
+        mBinding.quick.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     @Override
@@ -1160,9 +1303,61 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         MediaMetadataService.get().load(item, metadata -> {
             if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
             if (mCurrentVod != target) return;
-            mCurrentMetadata = metadata;
-            renderDetailContent(target, metadata);
+            applyMetadataResult(target, metadata);
         });
+    }
+
+    /** 首次进入详情时展示加载提示；百科关闭时不提示。 */
+    private void startMetadataLoad(Vod item) {
+        if (!MediaMetadataSetting.isEnrichEnabled()) {
+            showMetadataStatus(0, false, false);
+            loadMetadata(item);
+            return;
+        }
+        showMetadataStatus(R.string.metadata_status_loading, true, false);
+        loadMetadata(item);
+    }
+
+    private void applyMetadataResult(Vod target, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        mCurrentMetadata = metadata;
+        renderDetailContent(target, metadata);
+        if (metadata != null) {
+            showMetadataStatus(0, false, false);
+        } else if (MediaMetadataSetting.isEnrichEnabled()) {
+            showMetadataStatus(R.string.metadata_status_not_found_retry, false, true);
+        } else {
+            showMetadataStatus(0, false, false);
+        }
+    }
+
+    private void onMetadataStatusClick() {
+        if (mBinding.metadata.statusRow.isClickable()) refreshMetadata();
+    }
+
+    /** 手动刷新百科：按钮、长按资料区或点击重试提示均走此入口。 */
+    private void refreshMetadata() {
+        if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
+        if (mBinding.metadata.statusProgress.getVisibility() == View.VISIBLE) return;
+        final int token = ++metadataRequestToken;
+        final Vod target = mCurrentVod;
+        showMetadataStatus(R.string.metadata_status_refreshing, true, false);
+        MediaMetadataService.get().refresh(target, metadata -> {
+            if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
+            if (mCurrentVod != target) return;
+            applyMetadataResult(target, metadata);
+        });
+    }
+
+    private void showMetadataStatus(int textRes, boolean loading, boolean clickable) {
+        if (textRes == 0 && !loading) {
+            mBinding.metadata.statusRow.setVisibility(View.GONE);
+            mBinding.metadata.statusRow.setClickable(false);
+            return;
+        }
+        mBinding.metadata.statusRow.setVisibility(View.VISIBLE);
+        mBinding.metadata.statusProgress.setVisibility(loading ? View.VISIBLE : View.GONE);
+        mBinding.metadata.statusText.setText(textRes);
+        mBinding.metadata.statusRow.setClickable(clickable);
     }
 
     private void invalidateMetadata() {
@@ -1195,7 +1390,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             if (useCast) {
                 mBinding.metadata.actor.setText("");
                 mBinding.metadata.actor.setVisibility(View.GONE);
-                mCastAdapter.addAll(metadata.getCast());
+                List<CastMember> castItems = metadata.getCast();
+                RecyclerView.LayoutManager castManager = mBinding.metadata.cast.getLayoutManager();
+                if (castManager instanceof GridLayoutManager) {
+                    int max = ((GridLayoutManager) castManager).getSpanCount() * 2;
+                    if (castItems.size() > max) castItems = castItems.subList(0, max);
+                }
+                mCastAdapter.addAll(castItems);
                 mBinding.metadata.castSection.setVisibility(View.VISIBLE);
             } else {
                 mBinding.metadata.castSection.setVisibility(View.GONE);
@@ -1209,9 +1410,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             mBinding.metadata.genres.setVisibility(mGenreAdapter.isEmpty() ? View.GONE : View.VISIBLE);
         }
         renderRating(metadata);
+        updateMetadataFields();
         String attribution = metadata == null ? "" : metadata.getAttribution();
         mBinding.metadata.attribution.setText(attribution);
         mBinding.metadata.attribution.setVisibility(TextUtils.isEmpty(attribution) ? View.GONE : View.VISIBLE);
+        mBinding.metadata.footerRow.setVisibility(metadata != null ? View.VISIBLE : View.GONE);
         String poster = metadata == null || metadata.getPosterUrl() == null ? "" : metadata.getPosterUrl();
         poster = pick(item.getPic(), poster, override);
         if (!poster.isEmpty()) renderArtwork(poster);
@@ -1222,6 +1425,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         Double rating = metadata == null ? null : metadata.getRating();
         if (rating == null) {
             mBinding.metadata.ratingCard.setVisibility(View.GONE);
+            updateMetadataHead();
             return;
         }
         mBinding.metadata.ratingValue.setText(String.format(Locale.US, "%.1f", rating));
@@ -1230,6 +1434,34 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.metadata.ratingSource.setText(source);
         mBinding.metadata.ratingSource.setVisibility(TextUtils.isEmpty(source) ? View.GONE : View.VISIBLE);
         mBinding.metadata.ratingCard.setVisibility(View.VISIBLE);
+        updateMetadataHead();
+    }
+
+    /** 评分卡与类型标签共处一行，整行随两者可见性切换。 */
+    private void updateMetadataHead() {
+        boolean rating = mBinding.metadata.ratingCard.getVisibility() == View.VISIBLE;
+        boolean genres = mBinding.metadata.genres.getVisibility() == View.VISIBLE;
+        mBinding.metadata.headRow.setVisibility(rating || genres ? View.VISIBLE : View.GONE);
+    }
+
+    /** 导演/编剧/公司/演员全为空时整块字段区隐藏，避免占据空白。 */
+    private void updateMetadataFields() {
+        boolean visible = mBinding.metadata.director.getVisibility() == View.VISIBLE
+                || mBinding.metadata.writers.getVisibility() == View.VISIBLE
+                || mBinding.metadata.companies.getVisibility() == View.VISIBLE
+                || mBinding.metadata.actor.getVisibility() == View.VISIBLE;
+        mBinding.metadata.fieldsRow.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    /** 宽屏单栏时把详情内容限制在 840dp 内并居中，双栏布局无需处理。 */
+    private void applyInfoWidthCap() {
+        View content = findViewById(R.id.infoContent);
+        if (content == null) return;
+        int width = mBinding.getRoot().getWidth();
+        int max = ResUtil.dp2px(840);
+        int padding = width > max ? (width - max) / 2 : 0;
+        if (content.getPaddingStart() == padding && content.getPaddingEnd() == padding) return;
+        content.setPaddingRelative(padding, content.getPaddingTop(), padding, content.getPaddingBottom());
     }
 
     private void renderContent(Vod item, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
@@ -1327,12 +1559,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.next.setVisibility(items.size() < 2 ? View.GONE : View.VISIBLE);
         mBinding.control.prev.setVisibility(items.size() < 2 ? View.GONE : View.VISIBLE);
         mBinding.reverse.setVisibility(items.size() < 2 ? View.GONE : View.VISIBLE);
+        mBinding.episodeSection.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
         mBinding.episode.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
         mBinding.more.setVisibility(items.size() < 10 ? View.GONE : View.VISIBLE);
         mEpisodeAdapter.addAll(items);
     }
 
     private void setQualityVisible(boolean visible) {
+        mBinding.qualitySection.setVisibility(visible ? View.VISIBLE : View.GONE);
         mBinding.qualityText.setVisibility(visible ? View.VISIBLE : View.GONE);
         mBinding.quality.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
@@ -1348,15 +1582,29 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void onActor() {
-        mBinding.metadata.actor.setMaxLines(mBinding.metadata.actor.getMaxLines() == 1 ? Integer.MAX_VALUE : 1);
+        toggleFieldLines(mBinding.metadata.actor);
     }
 
     private void onDirector() {
-        mBinding.metadata.director.setMaxLines(mBinding.metadata.director.getMaxLines() == 1 ? Integer.MAX_VALUE : 1);
+        toggleFieldLines(mBinding.metadata.director);
+    }
+
+    /** 首次点击时记住当前布局的默认行数，宽屏两行与手机一行都能正确展开/收起。 */
+    private static void toggleFieldLines(TextView view) {
+        Object tag = view.getTag();
+        int base = tag instanceof Integer ? (Integer) tag : view.getMaxLines();
+        view.setTag(base);
+        view.setMaxLines(view.getMaxLines() == base ? Integer.MAX_VALUE : base);
     }
 
     private void onContent() {
-        mBinding.content.setMaxLines(mBinding.content.getMaxLines() == 3 ? Integer.MAX_VALUE : 3);
+        int base = contentCollapsedLines();
+        mBinding.content.setMaxLines(mBinding.content.getMaxLines() == base ? Integer.MAX_VALUE : base);
+    }
+
+    /** 平板/宽屏默认多展示几行简介，手机保持三行。 */
+    private int contentCollapsedLines() {
+        return isLand() || isWindowAtLeastMedium() ? 6 : 3;
     }
 
     private void onReverse() {

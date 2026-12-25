@@ -27,6 +27,7 @@ import com.fongmi.android.tv.databinding.ActivityKeepBinding;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.impl.Callback;
 import com.fongmi.android.tv.setting.PlayerSetting;
+import com.fongmi.android.tv.ui.adaptive.AdaptiveWindow;
 import com.fongmi.android.tv.ui.adapter.KeepAdapter;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.dialog.SyncDialog;
@@ -87,7 +88,7 @@ public class KeepActivity extends BaseActivity implements KeepAdapter.OnClickLis
     }
 
     private int getColumn() {
-        return Math.max(1, Math.round(getAdaptiveWidthDp() / 120f) + 2 - PlayerSetting.getSize());
+        return AdaptiveWindow.itemColumns(getAdaptiveWidthDp(), PlayerSetting.getSize());
     }
 
     private int[] getSpec(int column) {

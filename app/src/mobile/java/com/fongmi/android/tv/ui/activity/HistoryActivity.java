@@ -24,6 +24,7 @@ import com.fongmi.android.tv.bean.Style;
 import com.fongmi.android.tv.databinding.ActivityHistoryBinding;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.setting.PlayerSetting;
+import com.fongmi.android.tv.ui.adaptive.AdaptiveWindow;
 import com.fongmi.android.tv.ui.adapter.HistoryAdapter;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.dialog.SyncDialog;
@@ -83,7 +84,7 @@ public class HistoryActivity extends BaseActivity implements HistoryAdapter.OnCl
     }
 
     private int getColumn() {
-        return Math.max(1, Math.round(getAdaptiveWidthDp() / 120f) + 2 - PlayerSetting.getSize());
+        return AdaptiveWindow.itemColumns(getAdaptiveWidthDp(), PlayerSetting.getSize());
     }
 
     private int[] getSpec(int column) {

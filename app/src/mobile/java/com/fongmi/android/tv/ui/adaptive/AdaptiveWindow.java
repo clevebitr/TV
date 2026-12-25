@@ -39,6 +39,18 @@ public final class AdaptiveWindow {
         return WindowWidthSizeClass.MEDIUM.equals(widthClass) || WindowWidthSizeClass.EXPANDED.equals(widthClass);
     }
 
+    /** 网格单列目标宽度：窗口越宽，单列宽度越大，避免平板端卡片过小。 */
+    public static float itemTargetWidthDp(int widthDp) {
+        if (widthDp >= 840) return 200f;
+        if (widthDp >= 600) return 160f;
+        return 120f;
+    }
+
+    /** 统一的海报网格列数：手机保持原计算，平板按目标宽度折算。 */
+    public static int itemColumns(int widthDp, int size) {
+        return Math.max(1, Math.round(widthDp / itemTargetWidthDp(widthDp)) + 2 - size);
+    }
+
     private static WindowMetrics currentMetrics(Activity activity) {
         if (activity == null) return null;
         try {

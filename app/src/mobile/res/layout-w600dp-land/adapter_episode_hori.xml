@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.textview.MaterialTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/text"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/shape_episode_item"
+    android:gravity="center"
+    android:minHeight="40dp"
+    android:ellipsize="end"
+    android:maxLines="1"
+    android:textColor="@color/selector_text"
+    app:autoSizeMaxTextSize="14sp"
+    app:autoSizeMinTextSize="11sp"
+    app:autoSizeStepGranularity="1sp"
+    app:autoSizeTextType="uniform"
+    tools:text="第12集" />
