@@ -1,73 +1,114 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Watch-together status stack, rendered in the top end corner of the player. It is plain text with
-    a shadow instead of a card, so it stays readable over the video without covering it.
+    Watch-together status card in the top end corner of the player. Primary row shows the latest
+    room message (notice or buffering wait); tempo row shows the automatic speed adjustment.
 -->
 <androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
+    android:background="@drawable/bg_sync_hud"
     android:clickable="false"
     android:focusable="false"
     android:gravity="end"
     android:orientation="vertical"
+    android:paddingStart="10dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="6dp"
     android:visibility="gone"
     tools:visibility="visible">
 
-    <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/syncHudTempo"
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/syncHudNoticeRow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:fontFeatureSettings="tnum"
-        android:gravity="center_vertical|end"
-        android:maxLines="1"
-        android:shadowColor="#A6000000"
-        android:shadowDx="0"
-        android:shadowDy="1"
-        android:shadowRadius="4"
-        android:textColor="@color/white"
-        android:textSize="12sp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:visibility="gone"
-        tools:text="同步中 1.05 倍"
-        tools:visibility="visible" />
+        tools:visibility="visible">
 
-    <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/syncHudWait"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
-        android:ellipsize="end"
-        android:gravity="center_vertical|end"
-        android:maxLines="1"
-        android:maxWidth="220dp"
-        android:shadowColor="#A6000000"
-        android:shadowDx="0"
-        android:shadowDy="1"
-        android:shadowRadius="4"
-        android:textColor="@color/white"
-        android:textSize="12sp"
-        android:visibility="gone"
-        tools:text="正在等待 小明 缓冲…"
-        tools:visibility="visible" />
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/syncHudNoticeIcon"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_sync_message"
+            app:tint="@color/white_90" />
 
-    <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/syncHudNotice"
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/syncHudNotice"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="220dp"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            tools:text="小明 暂停了播放" />
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/syncHudWaitRow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
-        android:ellipsize="end"
-        android:gravity="center_vertical|end"
-        android:maxLines="1"
-        android:maxWidth="220dp"
-        android:shadowColor="#A6000000"
-        android:shadowDx="0"
-        android:shadowDy="1"
-        android:shadowRadius="4"
-        android:textColor="@color/white"
-        android:textSize="12sp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:visibility="gone"
-        tools:text="小明 暂停了播放"
-        tools:visibility="visible" />
+        tools:visibility="visible">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/syncHudWaitIcon"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_sync_wait"
+            app:tint="@color/white_90" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/syncHudWait"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="220dp"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            tools:text="正在等待 小明 缓冲…" />
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/syncHudTempoRow"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/syncHudTempoIcon"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_action_sync"
+            app:tint="@color/sync_tempo" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/syncHudTempo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:ellipsize="end"
+            android:fontFeatureSettings="tnum"
+            android:maxLines="1"
+            android:maxWidth="220dp"
+            android:textColor="@color/sync_tempo"
+            android:textSize="12sp"
+            tools:text="自动调速 1.05×" />
+    </androidx.appcompat.widget.LinearLayoutCompat>
 
 </androidx.appcompat.widget.LinearLayoutCompat>

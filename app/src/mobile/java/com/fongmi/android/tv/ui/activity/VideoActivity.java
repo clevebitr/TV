@@ -6,6 +6,7 @@ import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
@@ -29,6 +30,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.DialogFragment;
@@ -686,7 +688,6 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.action.together.setOnClickListener(view -> onTogether());
         mBinding.control.action.moreAction.setOnClickListener(view -> onMoreAction());
         mBinding.control.action.chatSend.setOnClickListener(view -> submitChat());
-        mBinding.control.action.chatStyle.setVisibility(View.GONE);
         mBinding.control.action.danmaku.setOnClickListener(view -> onDanmaku());
         mBinding.control.danmaku.setOnClickListener(view -> onDanmakuShow());
         mBinding.control.action.chatInput.setOnEditorActionListener((view, action, event) -> {
@@ -703,23 +704,38 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private WindowInsetsCompat setStatusBar(WindowInsetsCompat insets) {
-        int top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top;
-        int bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
+        Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+        Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+        int top = Math.max(bars.top, cutout.top);
+        int bottom = bars.bottom;
         ViewGroup.LayoutParams lp = mBinding.statusBar.getLayoutParams();
         if (lp.height != top) {
             lp.height = top;
             mBinding.statusBar.setLayoutParams(lp);
         }
-        applyPanelInsets(top, bottom);
+        applyPanelInsets(top, bottom, cutout.right);
+        applyControlInsets(top, bottom);
+        if (syncHud != null) syncHud.setSafeInsets(top, cutout.right);
         checkIme(insets.isVisible(WindowInsetsCompat.Type.ime()));
         return insets;
     }
 
+    /** 控制叠层顶部与底部避开状态栏/刘海与导航栏。 */
+    private void applyControlInsets(int top, int bottom) {
+        View topBar = mBinding.control.top;
+        if (topBar.getPaddingTop() != top) topBar.setPadding(topBar.getPaddingLeft(), top, topBar.getPaddingRight(), topBar.getPaddingBottom());
+        int paddingBottom = ResUtil.dp2px(8) + bottom;
+        View bottomBar = mBinding.control.bottom;
+        if (bottomBar.getPaddingBottom() != paddingBottom) {
+            bottomBar.setPadding(bottomBar.getPaddingLeft(), bottomBar.getPaddingTop(), bottomBar.getPaddingRight(), paddingBottom);
+        }
+    }
+
     /** 沉浸式状态栏下为可滚动内容预留系统栏叠层的高度。 */
-    private void applyPanelInsets(int top, int bottom) {
+    private void applyPanelInsets(int top, int bottom, int cutoutRight) {
         View panelContent = findViewById(R.id.panelContent);
         if (panelContent != null) {
-            panelContent.setPadding(panelContent.getPaddingLeft(), ResUtil.dp2px(8) + top, panelContent.getPaddingRight(), ResUtil.dp2px(8) + bottom);
+            panelContent.setPadding(panelContent.getPaddingLeft(), ResUtil.dp2px(8) + top, cutoutRight, ResUtil.dp2px(8) + bottom);
         }
         View infoContent = findViewById(R.id.infoContent);
         if (infoContent != null) {
@@ -1813,7 +1829,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void onSessionChanged() {
+        updateSyncIndicators();
         if (isVisible(mBinding.control.getRoot())) updateChatBar();
+    }
+
+    @Override
+    public void onRttChanged() {
+        updateSyncIndicators();
     }
 
     private boolean onActionTouch(View v, MotionEvent e) {
@@ -2017,7 +2039,32 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         updateChatBar();
         mBinding.control.getRoot().setVisibility(View.VISIBLE);
         if (syncHud != null) syncHud.setSuppressed(true);
+        updateSyncIndicators();
         setR1Callback();
+    }
+
+    /** 顶部左侧房间胶囊：双人图标 + 按延迟着色的 RTT，仅加入房间后展示。 */
+    private void updateSyncIndicators() {
+        SyncPlayManager manager = SyncPlayManager.get();
+        boolean visible = manager.isSyncing() && !isInPictureInPictureMode();
+        if (mBinding.control.syncPill.getVisibility() != (visible ? View.VISIBLE : View.GONE)) {
+            mBinding.control.syncPill.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+        if (!visible) return;
+        int rtt = manager.getRtt();
+        if (rtt < 0) {
+            mBinding.control.syncPillLatency.setText(R.string.sync_play_pill_pending);
+            applySyncPillColor(getColor(R.color.white_60));
+            return;
+        }
+        mBinding.control.syncPillLatency.setText(getString(R.string.sync_play_pill_latency, rtt));
+        int colorRes = rtt <= 80 ? R.color.sync_rtt_good : rtt <= 160 ? R.color.sync_rtt_fair : R.color.sync_rtt_poor;
+        applySyncPillColor(getColor(colorRes));
+    }
+
+    private void applySyncPillColor(int color) {
+        mBinding.control.syncPillLatency.setTextColor(color);
+        mBinding.control.syncPillIcon.setImageTintList(ColorStateList.valueOf(color));
     }
 
     private void updateChatBar() {
@@ -2658,6 +2705,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         hideControl();
         updateTabletChrome();
         SyncPlayManager.get().setHudEnabled(false);
+        updateSyncIndicators();
         if (danmakuPlayer != null) danmakuPlayer.setLayerVisible(false);
     }
 
@@ -2666,6 +2714,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         SyncPlayManager.get().setHudEnabled(isFullscreen());
         updateTabletChrome();
         resizeTablet();
+        updateSyncIndicators();
         if (danmakuPlayer != null) danmakuPlayer.setLayerVisible(!isInPictureInPictureMode());
         if (isStop()) finish();
     }
@@ -2695,6 +2744,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
         if (syncOverlay != null) syncOverlay.render();
         if (syncHud != null) syncHud.render();
+        updateSyncIndicators();
         mClock.stop().start();
         setStop(false);
         if (danmakuPlayer != null) danmakuPlayer.setLayerVisible(!isInPictureInPictureMode());

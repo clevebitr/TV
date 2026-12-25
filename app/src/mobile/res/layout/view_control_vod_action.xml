@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
@@ -88,7 +89,7 @@
         -->
         <androidx.appcompat.widget.LinearLayoutCompat
             android:id="@+id/chat"
-            android:layout_width="300dp"
+            android:layout_width="220dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
             android:layout_marginStart="6dp"
@@ -98,31 +99,22 @@
             android:visibility="gone"
             tools:visibility="visible">
 
-            <androidx.appcompat.widget.AppCompatImageView
-                android:id="@+id/chatStyle"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/sync_play_chat_style"
-                android:scaleType="center"
-                android:src="@drawable/ic_danmaku_setting" />
-
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/chatInput"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:background="@drawable/shape_accent"
+                android:background="@drawable/bg_chat_line"
                 android:hint="@string/sync_play_chat_hint"
                 android:imeOptions="actionSend"
                 android:importantForAutofill="no"
                 android:inputType="text"
                 android:maxLength="60"
-                android:minHeight="40dp"
-                android:paddingStart="14dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="8dp"
+                android:minHeight="34dp"
+                android:paddingStart="4dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="7dp"
                 android:singleLine="true"
                 android:textColor="@color/white"
                 android:textColorHint="@color/white_50"
@@ -130,13 +122,14 @@
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/chatSend"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_marginStart="2dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/sync_play_chat_send"
                 android:scaleType="center"
-                android:src="@drawable/ic_action_send" />
+                android:src="@drawable/ic_action_send"
+                app:tint="@color/white_80" />
 
         </androidx.appcompat.widget.LinearLayoutCompat>
 

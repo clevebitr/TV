@@ -9,8 +9,9 @@
     <androidx.appcompat.widget.LinearLayoutCompat
         android:id="@+id/top"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
+        android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="?attr/actionBarSize"
         android:orientation="horizontal"
         android:paddingStart="4dp"
         android:paddingEnd="4dp">
@@ -34,15 +35,59 @@
             android:orientation="vertical"
             android:visibility="invisible">
 
-            <com.google.android.material.textview.MaterialTextView
-                android:id="@+id/title"
+            <androidx.appcompat.widget.LinearLayoutCompat
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="marquee"
-                android:singleLine="true"
-                android:textColor="@color/white"
-                android:textSize="16sp"
-                tools:text="慶餘年第一季" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="220dp"
+                    android:textColor="@color/white"
+                    android:textSize="16sp"
+                    tools:text="慶餘年第一季" />
+
+                <!-- 一起看房间胶囊：双人图标 + 按延迟着色的 RTT，仅加入房间后显示。 -->
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/syncPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_sync_pill"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="7dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="3dp"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:id="@+id/syncPillIcon"
+                        android:layout_width="13dp"
+                        android:layout_height="13dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_sync_people"
+                        app:tint="@color/white_90" />
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/syncPillLatency"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:fontFeatureSettings="tnum"
+                        android:singleLine="true"
+                        android:textColor="@color/white_90"
+                        android:textSize="11sp"
+                        tools:text="42 ms" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+            </androidx.appcompat.widget.LinearLayoutCompat>
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/subtitle"
