@@ -1,0 +1,382 @@
+package com.fongmi.android.tv.metadata;
+
+import com.fongmi.android.tv.setting.MediaMetadataSetting;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import okhttp3.HttpUrl;
+import okhttp3.Request;
+
+/** TMDB v3 Provider。 */
+final class TmdbProvider implements MetadataProvider {
+
+    static final String ID = "tmdb";
+    private static final String BASE = "https://api.themoviedb.org/3";
+    private static final String IMAGE_BASE = "https://image.tmdb.org/t/p/w500";
+    private static final String ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
+
+    @Override
+    public String id() {
+        return ID;
+    }
+
+    @Override
+    public String attribution() {
+        return ATTRIBUTION;
+    }
+
+    @Override
+    public boolean isAvailable() {
+        return MediaMetadataSetting.isTmdbEnabled() && !MediaMetadataSetting.getTmdbKey().isEmpty();
+    }
+
+    @Override
+    public void search(VodQuery query, RequestScheduler.Priority priority, SearchCallback callback) {
+        String apiKey = MediaMetadataSetting.getTmdbKey();
+        if (apiKey.isEmpty()) {
+            callback.onResult(null, true);
+            return;
+        }
+        String type = "tv".equals(query.mediaType) ? "tv" : "movie";
+        HttpUrl base = HttpUrl.parse(BASE + "/search/" + type);
+        if (base == null) {
+            callback.onResult(null, true);
+            return;
+        }
+        String keyword = query.searchTitle.isEmpty() ? query.title : query.searchTitle;
+        HttpUrl url = base.newBuilder()
+                .addQueryParameter("api_key", apiKey)
+                .addQueryParameter("language", "zh-CN")
+                .addQueryParameter("query", keyword)
+                .build();
+        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
+        RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(null, true);
+                return;
+            }
+            try {
+                callback.onResult(parseSearch(query, type, body), false);
+            } catch (Throwable ignored) {
+                callback.onResult(null, true);
+            }
+        });
+    }
+
+    @Override
+    public void detail(VodQuery query, String externalId, RequestScheduler.Priority priority, DetailCallback callback) {
+        String apiKey = MediaMetadataSetting.getTmdbKey();
+        if (apiKey.isEmpty()) {
+            callback.onResult(null, true);
+            return;
+        }
+        boolean tv = "tv".equals(query.mediaType);
+        String type = tv ? "tv" : "movie";
+        HttpUrl base = HttpUrl.parse(BASE + "/" + type + "/" + externalId);
+        if (base == null) {
+            callback.onResult(null, true);
+            return;
+        }
+        String append = tv ? "aggregate_credits,external_ids,content_ratings" : "credits,external_ids,release_dates,content_ratings";
+        HttpUrl url = base.newBuilder()
+                .addQueryParameter("api_key", apiKey)
+                .addQueryParameter("language", "zh-CN")
+                .addQueryParameter("append_to_response", append)
+                .build();
+        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
+        RequestScheduler.get().enqueue(ID, "detail:" + externalId, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(null, true);
+                return;
+            }
+            try {
+                MediaMetadata metadata = parseDetail(query, type, externalId, body);
+                callback.onResult(metadata, metadata == null);
+            } catch (Throwable ignored) {
+                callback.onResult(null, true);
+            }
+        });
+    }
+
+    private MetadataCandidate parseSearch(VodQuery query, String type, String body) {
+        JsonObject root = JsonSupport.parseObject(body);
+        JsonArray results = JsonSupport.arr(root, "results");
+        if (results == null) return null;
+        MetadataCandidate best = null;
+        for (JsonElement element : results) {
+            if (!element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            String id = JsonSupport.str(item, "id");
+            if (id.isEmpty()) continue;
+            boolean tv = "tv".equals(type);
+            String title = tv ? JsonSupport.str(item, "name") : JsonSupport.str(item, "title");
+            String original = tv ? JsonSupport.str(item, "original_name") : JsonSupport.str(item, "original_title");
+            String date = tv ? JsonSupport.str(item, "first_air_date") : JsonSupport.str(item, "release_date");
+            int year = TitleMatcher.parseYear(date);
+            String area = "";
+            JsonArray countries = JsonSupport.arr(item, "origin_country");
+            if (countries != null && countries.size() > 0) {
+                String code = countries.get(0).isJsonNull() ? "" : countries.get(0).getAsString();
+                area = TitleMatcher.countryName(code);
+            }
+            double score = TitleMatcher.score(query, title, original, year, type, area);
+            if (best == null || score > best.score) {
+                best = new MetadataCandidate();
+                best.provider = ID;
+                best.externalId = id;
+                best.mediaType = type;
+                best.title = title;
+                best.originalTitle = original;
+                best.year = year;
+                best.area = area;
+                best.score = score;
+            }
+        }
+        return best != null && best.score >= TitleMatcher.MATCH_THRESHOLD ? best : null;
+    }
+
+    private MediaMetadata parseDetail(VodQuery query, String type, String externalId, String body) {
+        JsonObject root = JsonSupport.parseObject(body);
+        if (root == null) return null;
+        boolean tv = "tv".equals(type);
+
+        String title = tv ? JsonSupport.str(root, "name") : JsonSupport.str(root, "title");
+        String originalTitle = tv ? JsonSupport.str(root, "original_name") : JsonSupport.str(root, "original_title");
+        if (title.isEmpty()) title = originalTitle;
+        if (originalTitle.isEmpty()) originalTitle = title;
+
+        String overview = JsonSupport.str(root, "overview");
+        String poster = JsonSupport.imageUrl(IMAGE_BASE, JsonSupport.str(root, "poster_path"));
+        String backdrop = JsonSupport.imageUrl(IMAGE_BASE, JsonSupport.str(root, "backdrop_path"));
+        String date = tv ? JsonSupport.str(root, "first_air_date") : JsonSupport.str(root, "release_date");
+        String year = date.length() >= 4 ? date.substring(0, 4) : (query.year > 0 ? String.valueOf(query.year) : "");
+
+        List<String> areaList = new ArrayList<>();
+        JsonArray origin = JsonSupport.arr(root, "origin_country");
+        if (origin != null) {
+            for (JsonElement element : origin) {
+                if (element == null || element.isJsonNull()) continue;
+                addUnique(areaList, TitleMatcher.countryName(element.getAsString()));
+            }
+        }
+        if (areaList.isEmpty()) {
+            JsonArray countries = JsonSupport.arr(root, "production_countries");
+            if (countries != null) {
+                for (JsonElement element : countries) {
+                    if (element == null || !element.isJsonObject()) continue;
+                    addUnique(areaList, JsonSupport.str(element.getAsJsonObject(), "name"));
+                }
+            }
+        }
+        String area = join(areaList, " / ");
+
+        List<String> genres = new ArrayList<>();
+        JsonArray genreArray = JsonSupport.arr(root, "genres");
+        if (genreArray != null) {
+            for (JsonElement element : genreArray) {
+                if (element != null && element.isJsonObject()) addUnique(genres, JsonSupport.str(element.getAsJsonObject(), "name"));
+            }
+        }
+
+        List<String> companies = new ArrayList<>();
+        JsonArray companyArray = JsonSupport.arr(root, "production_companies");
+        if (companyArray != null) {
+            for (JsonElement element : companyArray) {
+                if (element != null && element.isJsonObject()) addUnique(companies, JsonSupport.str(element.getAsJsonObject(), "name"));
+            }
+        }
+
+        Set<String> directorSet = new LinkedHashSet<>();
+        Set<String> writerSet = new LinkedHashSet<>();
+        if (tv) {
+            JsonArray createdBy = JsonSupport.arr(root, "created_by");
+            if (createdBy != null) {
+                for (JsonElement element : createdBy) {
+                    if (element != null && element.isJsonObject()) addUnique(directorSet, JsonSupport.str(element.getAsJsonObject(), "name"));
+                }
+            }
+        }
+
+        JsonObject credits = JsonSupport.obj(root, "credits");
+        JsonObject aggregate = JsonSupport.obj(root, "aggregate_credits");
+        JsonObject creditSource = credits != null ? credits : aggregate;
+        if (creditSource != null) {
+            JsonArray crew = JsonSupport.arr(creditSource, "crew");
+            if (crew != null) {
+                for (JsonElement element : crew) {
+                    if (element == null || !element.isJsonObject()) continue;
+                    JsonObject person = element.getAsJsonObject();
+                    String name = JsonSupport.str(person, "name");
+                    if (name.isEmpty()) continue;
+                    List<String> jobs = new ArrayList<>();
+                    String job = JsonSupport.str(person, "job");
+                    if (!job.isEmpty()) jobs.add(job);
+                    JsonArray jobArray = JsonSupport.arr(person, "jobs");
+                    if (jobArray != null) {
+                        for (JsonElement jobElement : jobArray) {
+                            if (jobElement == null || !jobElement.isJsonObject()) continue;
+                            addUnique(jobs, JsonSupport.str(jobElement.getAsJsonObject(), "job"));
+                        }
+                    }
+                    for (String item : jobs) {
+                        if (isDirectorJob(item)) addUnique(directorSet, name);
+                        if (isWriterJob(item)) addUnique(writerSet, name);
+                    }
+                }
+            }
+        }
+        if (writerSet.isEmpty()) {
+            JsonArray createdBy = JsonSupport.arr(root, "created_by");
+            if (createdBy != null) {
+                for (JsonElement element : createdBy) {
+                    if (element != null && element.isJsonObject()) addUnique(writerSet, JsonSupport.str(element.getAsJsonObject(), "name"));
+                }
+            }
+        }
+
+        List<CastMember> cast = new ArrayList<>();
+        if (creditSource != null) {
+            JsonArray castArray = JsonSupport.arr(creditSource, "cast");
+            if (castArray != null) {
+                for (JsonElement element : castArray) {
+                    if (cast.size() >= 20) break;
+                    if (element == null || !element.isJsonObject()) continue;
+                    JsonObject person = element.getAsJsonObject();
+                    String name = JsonSupport.str(person, "name");
+                    if (name.isEmpty()) continue;
+                    String role = JsonSupport.str(person, "character");
+                    if (role.isEmpty()) {
+                        JsonArray roles = JsonSupport.arr(person, "roles");
+                        if (roles != null) {
+                            List<String> roleNames = new ArrayList<>();
+                            for (JsonElement roleElement : roles) {
+                                if (roleElement != null && roleElement.isJsonObject()) addUnique(roleNames, JsonSupport.str(roleElement.getAsJsonObject(), "character"));
+                                if (roleNames.size() >= 2) break;
+                            }
+                            role = join(roleNames, " / ");
+                        }
+                    }
+                    String avatar = JsonSupport.imageUrl(IMAGE_BASE, JsonSupport.str(person, "profile_path"));
+                    cast.add(new CastMember(name, role, avatar));
+                }
+            }
+        }
+
+        double voteAverage = JsonSupport.dbl(root, "vote_average");
+        int voteCount = JsonSupport.integer(root, "vote_count");
+        Double rating = voteCount > 0 && voteAverage > 0 ? voteAverage : null;
+
+        int runtime = tv ? 0 : JsonSupport.integer(root, "runtime");
+        if (tv) {
+            JsonArray episodeRuntime = JsonSupport.arr(root, "episode_run_time");
+            if (episodeRuntime != null) {
+                for (JsonElement element : episodeRuntime) {
+                    if (element == null || element.isJsonNull()) continue;
+                    try {
+                        int value = element.getAsInt();
+                        if (value > 0) {
+                            runtime = value;
+                            break;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+
+        String contentRating = parseContentRating(root);
+
+        return MediaMetadata.builder()
+                .title(title)
+                .originalTitle(originalTitle)
+                .overview(overview)
+                .posterUrl(poster)
+                .backdropUrl(backdrop)
+                .year(year)
+                .area(area)
+                .genres(new ArrayList<>(new LinkedHashSet<>(genres)))
+                .directors(new ArrayList<>(directorSet))
+                .writers(new ArrayList<>(writerSet))
+                .productionCompanies(new ArrayList<>(new LinkedHashSet<>(companies)))
+                .cast(cast)
+                .rating(rating)
+                .ratingCount(voteCount)
+                .ratingSource("TMDB")
+                .contentRating(contentRating)
+                .runtimeMinutes(Math.max(0, runtime))
+                .provider(ID)
+                .externalId(externalId)
+                .attribution(ATTRIBUTION)
+                .fetchedAt(System.currentTimeMillis())
+                .build();
+    }
+
+    private String parseContentRating(JsonObject root) {
+        JsonObject releaseDates = JsonSupport.obj(root, "release_dates");
+        JsonArray releaseResults = JsonSupport.arr(releaseDates, "results");
+        String fallback = "";
+        if (releaseResults != null) {
+            for (JsonElement element : releaseResults) {
+                if (element == null || !element.isJsonObject()) continue;
+                JsonObject result = element.getAsJsonObject();
+                String iso = JsonSupport.str(result, "iso_3166_1").toUpperCase(Locale.ROOT);
+                JsonArray dates = JsonSupport.arr(result, "release_dates");
+                if (dates == null) continue;
+                for (JsonElement dateElement : dates) {
+                    if (dateElement == null || !dateElement.isJsonObject()) continue;
+                    String certification = JsonSupport.str(dateElement.getAsJsonObject(), "certification");
+                    if (certification.isEmpty()) continue;
+                    if ("CN".equals(iso)) return certification;
+                    if ("US".equals(iso) && fallback.isEmpty()) fallback = certification;
+                    if (fallback.isEmpty()) fallback = certification;
+                }
+            }
+        }
+        if (!fallback.isEmpty()) return fallback;
+        JsonObject contentRatings = JsonSupport.obj(root, "content_ratings");
+        JsonArray ratingResults = JsonSupport.arr(contentRatings, "results");
+        if (ratingResults != null) {
+            for (JsonElement element : ratingResults) {
+                if (element == null || !element.isJsonObject()) continue;
+                String rating = JsonSupport.str(element.getAsJsonObject(), "rating");
+                if (!rating.isEmpty()) return rating;
+            }
+        }
+        return "";
+    }
+
+    private static boolean isDirectorJob(String job) {
+        if (job == null) return false;
+        String value = job.trim().toLowerCase(Locale.ROOT);
+        return value.equals("director") || value.equals("series director") || value.equals("co-director");
+    }
+
+    private static boolean isWriterJob(String job) {
+        if (job == null) return false;
+        String value = job.trim().toLowerCase(Locale.ROOT);
+        return value.equals("screenplay") || value.equals("writer") || value.equals("story") || value.equals("teleplay") || value.equals("author") || value.equals("screen story") || value.equals("series writer");
+    }
+
+    private static void addUnique(java.util.Collection<String> collection, String value) {
+        if (value == null) return;
+        String text = value.trim();
+        if (!text.isEmpty()) collection.add(text);
+    }
+
+    private static String join(List<String> values, String separator) {
+        StringBuilder builder = new StringBuilder();
+        for (String value : values) {
+            if (value == null || value.isEmpty()) continue;
+            if (builder.length() > 0) builder.append(separator);
+            builder.append(value);
+        }
+        return builder.toString();
+    }
+}

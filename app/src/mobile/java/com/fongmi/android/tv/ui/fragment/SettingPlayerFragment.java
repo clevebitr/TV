@@ -54,6 +54,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
         mBinding.gestureSwitch.setOnSwitchChangedListener(this::setGestureSwitch);
         mBinding.seekTapSwitch.setOnSwitchChangedListener(this::setSeekTapSwitch);
         mBinding.ua.setOnClickListener(this::onUa);
+        mBinding.metadata.setOnClickListener(this::onMetadata);
     }
 
     private void onBuffer(View view) {
@@ -96,6 +97,10 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
 
     private void onUa(View view) {
         UaDialog.show(this);
+    }
+
+    private void onMetadata(View view) {
+        ((HomeActivity) requireActivity()).change(7);
     }
 
     @Override

@@ -1,0 +1,92 @@
+package com.fongmi.android.tv.setting;
+
+import com.fongmi.android.tv.metadata.MediaMetadataService;
+import com.github.catvod.utils.Prefers;
+
+/** 影视资料补全设置。 */
+public class MediaMetadataSetting {
+
+    public static final String KEY_ENRICH_ENABLED = "metadata_enrich_enabled";
+    public static final String KEY_TMDB_KEY = "metadata_tmdb_key";
+    public static final String KEY_TMDB_ENABLED = "metadata_tmdb_enabled";
+    public static final String KEY_BANGUMI_ENABLED = "metadata_bangumi_enabled";
+    public static final String KEY_OVERRIDE = "metadata_override";
+    public static final String KEY_CACHE_DAYS = "metadata_cache_days";
+
+    public static final int MIN_CACHE_DAYS = 1;
+    public static final int MAX_CACHE_DAYS = 180;
+    public static final int DEFAULT_CACHE_DAYS = 14;
+
+    public static boolean isEnrichEnabled() {
+        return Prefers.getBoolean(KEY_ENRICH_ENABLED, true);
+    }
+
+    public static boolean isEnabled() {
+        return isEnrichEnabled();
+    }
+
+    public static void putEnrichEnabled(boolean enabled) {
+        Prefers.put(KEY_ENRICH_ENABLED, enabled);
+    }
+
+    public static void putEnabled(boolean enabled) {
+        putEnrichEnabled(enabled);
+    }
+
+    public static String getTmdbKey() {
+        String key = Prefers.getString(KEY_TMDB_KEY, "");
+        return key == null ? "" : key.trim();
+    }
+
+    public static void putTmdbKey(String key) {
+        String value = key == null ? "" : key.trim();
+        if (value.equals(getTmdbKey())) return;
+        Prefers.put(KEY_TMDB_KEY, value);
+        clearCache();
+    }
+
+    public static boolean isTmdbEnabled() {
+        return Prefers.getBoolean(KEY_TMDB_ENABLED, true);
+    }
+
+    public static void putTmdbEnabled(boolean enabled) {
+        Prefers.put(KEY_TMDB_ENABLED, enabled);
+    }
+
+    public static boolean isBangumiEnabled() {
+        return Prefers.getBoolean(KEY_BANGUMI_ENABLED, true);
+    }
+
+    public static void putBangumiEnabled(boolean enabled) {
+        Prefers.put(KEY_BANGUMI_ENABLED, enabled);
+    }
+
+    public static boolean isOverride() {
+        return Prefers.getBoolean(KEY_OVERRIDE, false);
+    }
+
+    public static boolean isOverrideEnabled() {
+        return isOverride();
+    }
+
+    public static void putOverride(boolean override) {
+        Prefers.put(KEY_OVERRIDE, override);
+    }
+
+    public static int getCacheDays() {
+        int value = Prefers.getInt(KEY_CACHE_DAYS, DEFAULT_CACHE_DAYS);
+        return Math.clamp(value, MIN_CACHE_DAYS, MAX_CACHE_DAYS);
+    }
+
+    public static void putCacheDays(int days) {
+        Prefers.put(KEY_CACHE_DAYS, Math.clamp(days, MIN_CACHE_DAYS, MAX_CACHE_DAYS));
+    }
+
+    public static long getCacheTtlMillis() {
+        return getCacheDays() * 24L * 60L * 60L * 1000L;
+    }
+
+    public static void clearCache() {
+        MediaMetadataService.get().clearCache();
+    }
+}

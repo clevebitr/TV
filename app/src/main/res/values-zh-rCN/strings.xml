@@ -22,6 +22,10 @@
     <string name="detail_actor">演员：<xliff:g name="name">%s</xliff:g></string>
     <string name="detail_content">简介：<xliff:g name="name">%s</xliff:g></string>
     <string name="detail_desc">简介</string>
+    <string name="detail_rating">评分</string>
+    <string name="detail_cast">演员</string>
+    <string name="detail_writers">编剧：<xliff:g name="name">%s</xliff:g></string>
+    <string name="detail_companies">制片公司：<xliff:g name="name">%s</xliff:g></string>
 
     <!-- Keep -->
     <string name="keep">收藏</string>
@@ -453,6 +457,10 @@
     <string name="crash_details">错误信息</string>
     <string name="crash_details_title">错误信息</string>
     <string name="crash_details_close">关闭</string>
+    <string name="crash_export">导出崩溃日志</string>
+    <string name="crash_export_empty">没有可导出的崩溃日志</string>
+    <string name="crash_export_success">崩溃日志已保存到 %1$s</string>
+    <string name="crash_export_failed">导出崩溃日志失败：%1$s</string>
 
     <!-- Hint -->
     <string name="copied">已复制</string>
@@ -819,4 +827,30 @@
     <string name="sync_play_speed_locked">一起看房间内无法调整倍速</string>
     <string name="sync_play_hud_tempo">同步中 %1$s 倍</string>
     <string name="sync_play_chat_slow">发得太快了</string>
+
+    <!-- Media metadata -->
+    <string name="setting_metadata">影视资料</string>
+    <string name="setting_section_metadata_general">常规</string>
+    <string name="setting_section_metadata_source">数据源</string>
+    <string name="setting_section_metadata_cache">缓存</string>
+    <string name="setting_section_metadata_about">署名声明</string>
+    <string name="metadata_enrich">自动补全</string>
+    <string name="metadata_enrich_summary">打开详情时自动补全导演、演员、评分与简介</string>
+    <string name="metadata_override">优先使用百科资料</string>
+    <string name="metadata_override_summary">关闭时仅补全缺失字段</string>
+    <string name="metadata_tmdb_enabled">TMDB</string>
+    <string name="metadata_tmdb_key">TMDB API Key</string>
+    <string name="metadata_tmdb_key_empty">未设置</string>
+    <string name="metadata_tmdb_key_set">已设置</string>
+    <string name="metadata_tmdb_key_hint">输入 TMDB v3 API Key</string>
+    <string name="metadata_bangumi_enabled">Bangumi</string>
+    <string name="metadata_cache_days">缓存天数</string>
+    <string name="metadata_cache_days_hint">1~180 天</string>
+    <string name="metadata_cache_days_value">%1$d 天</string>
+    <string name="metadata_cache_clear">清除影视资料缓存</string>
+    <string name="metadata_cache_cleared">影视资料缓存已清除</string>
+    <string name="metadata_loaded">影视资料已更新：%1$s</string>
+    <string name="metadata_not_found">未找到匹配的影视资料</string>
+    <string name="metadata_not_found_tmdb">未找到影视资料，请在播放设置→影视资料中填写 TMDB API Key</string>
+    <string name="metadata_tmdb_attribution">本产品使用 TMDB API，但未获得 TMDB 认可或认证。数据缓存不超过 6 个月，商用需另行获得授权。</string>
 </resources>

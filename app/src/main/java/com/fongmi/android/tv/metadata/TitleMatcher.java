@@ -1,0 +1,184 @@
+package com.fongmi.android.tv.metadata;
+
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** 标题归一化与匹配评分。 */
+final class TitleMatcher {
+
+    static final double MATCH_THRESHOLD = 52.0;
+
+    private TitleMatcher() {
+    }
+
+    static String clean(String raw) {
+        String text = toSimplified(raw);
+        if (text.isEmpty()) return "";
+        text = Normalizer.normalize(text, Normalizer.Form.NFKC);
+        text = text.replaceAll("[\\[【(（][^\\]】)）]{0,40}[\\]】)）]", " ");
+        text = text.replaceAll("(?i)第\\s*[0-9一二三四五六七八九十百零两]+\\s*[季集部期话]", " ");
+        text = text.replaceAll("(?i)(season|series)\\s*\\d+", " ");
+        text = text.replaceAll("(?i)\\b(?:s\\d{1,2}(?:e\\d{1,3})?|ep?\\d{1,3})\\b", " ");
+        text = text.replaceAll("(?i)(hd|bd|1080p|720p|480p|2160p|4k|8k|国语|粤语|日语|英语|中字|中文字幕|双语字幕|繁体|简体|全集|完结|更新至\\d+集?|高清|超清|蓝光|未删减|完整版|tc|ts)", " ");
+        text = text.replaceAll("\\s+", " ").trim();
+        return text.isEmpty() ? toSimplified(raw).trim() : text;
+    }
+
+    static String normalize(String raw) {
+        String text = clean(raw);
+        if (text.isEmpty()) return "";
+        text = text.toLowerCase(Locale.ROOT);
+        text = text.replaceAll("[^\\p{L}\\p{N}]+", "");
+        return text;
+    }
+
+    static String searchTitle(String raw) {
+        String cleaned = clean(raw);
+        if (!cleaned.isEmpty()) return cleaned;
+        String simplified = toSimplified(raw);
+        return simplified.trim().isEmpty() ? "" : simplified.trim();
+    }
+
+    static String toSimplified(String raw) {
+        if (raw == null) return "";
+        try {
+            return com.github.catvod.utils.Trans.t2s(false, raw);
+        } catch (Throwable ignored) {
+            return raw;
+        }
+    }
+
+    static int parseYear(String text) {
+        if (text == null) return 0;
+        String value = text.trim();
+        for (int i = 0; i + 4 <= value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') continue;
+            if (i + 4 > value.length()) break;
+            boolean digits = true;
+            for (int j = i + 1; j < i + 4; j++) if (value.charAt(j) < '0' || value.charAt(j) > '9') digits = false;
+            if (!digits) continue;
+            int year = Integer.parseInt(value.substring(i, i + 4));
+            if (year >= 1900 && year <= 2100) return year;
+        }
+        return 0;
+    }
+
+    static String regionKey(String area) {
+        if (area == null) return "";
+        String value = area.trim().toLowerCase(Locale.ROOT);
+        if (value.isEmpty()) return "";
+        if (value.contains("香港") || value.contains("港") || value.equals("hk") || value.contains("hong kong")) return "HK";
+        if (value.contains("台湾") || value.contains("台") || value.equals("tw") || value.contains("taiwan")) return "TW";
+        if (value.contains("大陆") || value.contains("国产") || value.contains("内地") || value.contains("中国") || value.equals("cn") || value.equals("china") || value.equals("people's republic of china")) return "CN";
+        if (value.contains("美国") || value.contains("美剧") || value.equals("us") || value.equals("usa") || value.contains("united states")) return "US";
+        if (value.contains("日本") || value.contains("日剧") || value.contains("日影") || value.equals("jp") || value.contains("japan")) return "JP";
+        if (value.contains("韩国") || value.contains("韩剧") || value.contains("韩影") || value.equals("kr") || value.contains("korea")) return "KR";
+        if (value.contains("英国") || value.contains("英剧") || value.equals("gb") || value.equals("uk") || value.contains("united kingdom")) return "GB";
+        if (value.contains("法国") || value.equals("fr") || value.contains("france")) return "FR";
+        if (value.contains("德国") || value.equals("de") || value.contains("germany")) return "DE";
+        if (value.contains("泰国") || value.equals("th") || value.contains("thailand")) return "TH";
+        if (value.contains("印度") || value.equals("in") || value.contains("india")) return "IN";
+        if (value.contains("俄罗斯") || value.equals("ru") || value.contains("russia")) return "RU";
+        if (value.contains("加拿大") || value.equals("ca") || value.contains("canada")) return "CA";
+        if (value.contains("澳大利亚") || value.equals("au") || value.contains("australia")) return "AU";
+        if (value.contains("西班牙") || value.equals("es") || value.contains("spain")) return "ES";
+        if (value.contains("意大利") || value.equals("it") || value.contains("italy")) return "IT";
+        if (value.contains("新加坡") || value.equals("sg") || value.contains("singapore")) return "SG";
+        if (value.contains("马来西亚") || value.equals("my") || value.contains("malaysia")) return "MY";
+        return value;
+    }
+
+    static String countryName(String code) {
+        if (code == null) return "";
+        return switch (code.trim().toUpperCase(Locale.ROOT)) {
+            case "CN" -> "中国大陆";
+            case "HK" -> "中国香港";
+            case "TW" -> "中国台湾";
+            case "US" -> "美国";
+            case "JP" -> "日本";
+            case "KR" -> "韩国";
+            case "GB", "UK" -> "英国";
+            case "FR" -> "法国";
+            case "DE" -> "德国";
+            case "IT" -> "意大利";
+            case "ES" -> "西班牙";
+            case "CA" -> "加拿大";
+            case "AU" -> "澳大利亚";
+            case "IN" -> "印度";
+            case "TH" -> "泰国";
+            case "RU" -> "俄罗斯";
+            case "NZ" -> "新西兰";
+            case "SG" -> "新加坡";
+            case "MY" -> "马来西亚";
+            default -> code.trim();
+        };
+    }
+
+    static double score(VodQuery query, String candidateTitle, String candidateOriginalTitle, int candidateYear, String candidateMediaType, String candidateArea) {
+        String queryNorm = query.normalizedTitle;
+        double titleSim = similarity(queryNorm, normalize(candidateTitle));
+        if (candidateOriginalTitle != null && !candidateOriginalTitle.isEmpty()) titleSim = Math.max(titleSim, similarity(queryNorm, normalize(candidateOriginalTitle)));
+        double score = titleSim * 100.0;
+
+        if (query.year > 0 && candidateYear > 0) {
+            int diff = Math.abs(query.year - candidateYear);
+            if (diff == 0) score += 8;
+            else if (diff == 1) score += 2;
+            else score -= Math.min(42, (diff - 1) * 7);
+        }
+
+        if (candidateMediaType != null && !candidateMediaType.isEmpty()) score += candidateMediaType.equals(query.mediaType) ? 6 : -6;
+
+        String queryRegion = regionKey(query.area);
+        String candidateRegion = regionKey(candidateArea);
+        if (!queryRegion.isEmpty() && !candidateRegion.isEmpty()) score += queryRegion.equals(candidateRegion) ? 4 : -3;
+
+        return score;
+    }
+
+    static double similarity(String a, String b) {
+        if (a == null || b == null) return 0;
+        if (a.isEmpty() || b.isEmpty()) return 0;
+        if (a.equals(b)) return 1.0;
+        double dice = dice(a, b);
+        if (a.length() > 1 && b.length() > 1 && (a.contains(b) || b.contains(a))) {
+            double ratio = (double) Math.min(a.length(), b.length()) / (double) Math.max(a.length(), b.length());
+            dice = Math.max(dice, Math.min(0.95, 0.65 + 0.3 * ratio));
+        }
+        return Math.max(0, Math.min(1, dice));
+    }
+
+    private static double dice(String a, String b) {
+        if (a.length() < 2 || b.length() < 2) return charOverlap(a, b);
+        Map<String, Integer> grams = new HashMap<>();
+        for (int i = 0; i + 1 < a.length(); i++) grams.merge(a.substring(i, i + 2), 1, Integer::sum);
+        int total = a.length() - 1 + b.length() - 1;
+        int intersection = 0;
+        for (int i = 0; i + 1 < b.length(); i++) {
+            String gram = b.substring(i, i + 2);
+            Integer count = grams.get(gram);
+            if (count != null && count > 0) {
+                intersection++;
+                grams.put(gram, count - 1);
+            }
+        }
+        return total <= 0 ? 0 : (2.0 * intersection) / total;
+    }
+
+    private static double charOverlap(String a, String b) {
+        List<Character> chars = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) chars.add(a.charAt(i));
+        int hit = 0;
+        for (int i = 0; i < b.length(); i++) {
+            Character c = b.charAt(i);
+            if (chars.remove(c)) hit++;
+        }
+        int total = a.length() + b.length();
+        return total <= 0 ? 0 : (2.0 * hit) / total;
+    }
+}

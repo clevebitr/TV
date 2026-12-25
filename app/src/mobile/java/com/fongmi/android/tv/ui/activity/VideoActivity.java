@@ -63,6 +63,8 @@ import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.metadata.MediaMetadataService;
+import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.fongmi.android.tv.sync.SyncPlayHud;
 import com.fongmi.android.tv.sync.SyncPlayItem;
 import com.fongmi.android.tv.sync.SyncPlayManager;
@@ -90,8 +92,10 @@ import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.setting.DanmakuConfig;
 import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
+import com.fongmi.android.tv.ui.adapter.CastAdapter;
 import com.fongmi.android.tv.ui.adapter.EpisodeAdapter;
 import com.fongmi.android.tv.ui.adapter.FlagAdapter;
+import com.fongmi.android.tv.ui.adapter.GenreAdapter;
 import com.fongmi.android.tv.ui.adapter.QualityAdapter;
 import com.fongmi.android.tv.ui.adapter.QuickAdapter;
 import com.fongmi.android.tv.ui.base.ViewType;
@@ -127,6 +131,7 @@ import org.greenrobot.eventbus.Subscribe;
 import org.greenrobot.eventbus.ThreadMode;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, SyncPlayManager.Listener {
@@ -150,6 +155,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private String syncSwitchName;
     private boolean imeVisible;
     private boolean layoutRecreationRequested;
+    private CastAdapter mCastAdapter;
+    private GenreAdapter mGenreAdapter;
+    private int metadataRequestToken;
+    private Vod mCurrentVod;
+    private com.fongmi.android.tv.metadata.MediaMetadata mCurrentMetadata;
+    private String playbackDescription = "";
+    private String artworkUrl = "";
 
     private final SyncPlayManager.EpisodeHandler syncEpisodeHandler = new SyncPlayManager.EpisodeHandler() {
 
@@ -481,6 +493,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         super.onNewIntent(intent);
         if (TextUtils.isEmpty(intent.getStringExtra("id")) || (isSameVideo(intent) && !intent.hasExtra("history") && TextUtils.isEmpty(intent.getStringExtra("playId")))) return;
         externalPlaybackCompleted = false;
+        invalidateMetadata();
         mBinding.swipeLayout.setRefreshing(true);
         saveHistory(true);
         stopBackgroundAudio();
@@ -518,7 +531,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         setAnimator();
         syncOverlay = SyncPlayOverlay.attach(mBinding.video);
         if (mBinding.syncHud != null) syncHud = SyncPlayHud.attach(mBinding.syncHud);
-        danmakuPlayer = new DanmakuPlayer(mBinding.danmaku);
+        // 弹幕视图 id 保持唯一，避免与旧布局或控制条同名控件混淆
+        // agents see: .agents/memories/codes/danmaku-VideoActivity#平板旧布局残留导致误绑定
+        danmakuPlayer = new DanmakuPlayer(mBinding.danmakuView);
         danmakuPlayer.setConfig(DanmakuSetting.getConfig());
         danmakuPlayer.setEnabled(DanmakuSetting.isShow());
         SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
@@ -531,10 +546,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     protected void initEvent() {
         mBinding.name.setOnClickListener(view -> onName());
         mBinding.more.setOnClickListener(view -> onMore());
-        mBinding.actor.setOnClickListener(view -> onActor());
+        mBinding.metadata.actor.setOnClickListener(view -> onActor());
         mBinding.content.setOnClickListener(view -> onContent());
         mBinding.reverse.setOnClickListener(view -> onReverse());
-        mBinding.director.setOnClickListener(view -> onDirector());
+        mBinding.metadata.director.setOnClickListener(view -> onDirector());
         mBinding.name.setOnLongClickListener(view -> onChange());
         mBinding.content.setOnLongClickListener(view -> onCopy());
         mBinding.control.back.setOnClickListener(view -> onBack());
@@ -619,6 +634,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.quality.setItemAnimator(null);
         mBinding.quality.addItemDecoration(new SpaceItemDecoration(8));
         mBinding.quality.setAdapter(mQualityAdapter = new QualityAdapter(this));
+        mBinding.metadata.genres.setHasFixedSize(true);
+        mBinding.metadata.genres.setItemAnimator(null);
+        mBinding.metadata.genres.addItemDecoration(new SpaceItemDecoration(8));
+        mBinding.metadata.genres.setAdapter(mGenreAdapter = new GenreAdapter());
+        mBinding.metadata.cast.setHasFixedSize(true);
+        mBinding.metadata.cast.setItemAnimator(null);
+        mBinding.metadata.cast.addItemDecoration(new SpaceItemDecoration(8));
+        mBinding.metadata.cast.setAdapter(mCastAdapter = new CastAdapter());
     }
 
     private void setVideoView() {
@@ -800,6 +823,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.swipeLayout.setEnabled(false);
         putPic(getIntent(), item.getPic());
         mBinding.scroll.scrollTo(0, 0);
+        invalidateMetadata();
         mClock.setCallback(null);
         updateNavigationKey();
         player().reset();
@@ -911,7 +935,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         App.removeCallbacks(mR4);
         renderArtwork(item.getPic());
         checkKeepImg();
-        setText(item);
+        playbackDescription = "";
+        mCurrentVod = item;
+        mCurrentMetadata = null;
+        renderDetailContent(item, null);
+        loadMetadata(item);
         updateKeep();
     }
 
@@ -919,7 +947,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     public void renderVodUpdate(Vod item) {
         if (!item.getId().isEmpty()) updateNavigationKey();
         renderVodMetadata(item.getName(), item.getPic());
-        setText(item);
+        boolean same = isSameVod(mCurrentVod, item);
+        if (!same) {
+            mCurrentMetadata = null;
+            playbackDescription = "";
+        }
+        mCurrentVod = item;
+        renderDetailContent(item, mCurrentMetadata);
+        loadMetadata(item);
     }
 
     private void renderVodMetadata(String name, String pic) {
@@ -1027,12 +1062,17 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void renderArtwork(String url) {
-        ImgUtil.load(this, url, mArtworkTarget);
+        String value = url == null ? "" : url;
+        if (!value.isEmpty() && Objects.equals(value, artworkUrl)) return;
+        artworkUrl = value;
+        ImgUtil.load(this, value, mArtworkTarget);
     }
 
     @Override
     public void renderDescription(String desc) {
-        setText(mBinding.content, 0, desc);
+        playbackDescription = desc == null ? "" : desc;
+        if (mCurrentVod != null) renderContent(mCurrentVod, mCurrentMetadata);
+        else setText(mBinding.content, 0, playbackDescription);
     }
 
     @Override
@@ -1113,19 +1153,122 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.progressLayout.showEmpty();
     }
 
-    private void setText(Vod item) {
-        setText(mBinding.site, R.string.detail_site, getSite().getName());
-        setText(mBinding.director, R.string.detail_director, item.getDirector());
-        setText(mBinding.actor, R.string.detail_actor, item.getActor());
-        setText(mBinding.content, 0, item.getContent());
+    private void loadMetadata(Vod item) {
+        if (item == null) return;
+        final int token = ++metadataRequestToken;
+        final Vod target = item;
+        MediaMetadataService.get().load(item, metadata -> {
+            if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
+            if (mCurrentVod != target) return;
+            mCurrentMetadata = metadata;
+            renderDetailContent(target, metadata);
+        });
+    }
+
+    private void invalidateMetadata() {
+        metadataRequestToken++;
+    }
+
+    private static boolean isSameVod(Vod first, Vod second) {
+        if (first == null || second == null) return first == second;
+        return Objects.equals(vodIdentity(first), vodIdentity(second));
+    }
+
+    private static String vodIdentity(Vod item) {
+        return item.getSiteKey() + "|" + item.getId() + "|" + item.getName();
+    }
+
+    private void renderDetailContent(Vod item, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        if (item == null) return;
+        boolean override = MediaMetadataSetting.isOverride();
+        String title = pick(item.getName(), metadata == null ? "" : metadata.getTitle(), override);
+        mBinding.name.setText(title);
+        String siteName = getSite() == null ? "" : getSite().getName();
+        setText(mBinding.site, R.string.detail_site, siteName);
         setText(mBinding.remark, 0, item.getRemarks());
-        setOther(mBinding.other, item);
+        setOther(mBinding.other, item, metadata, override);
+        setText(mBinding.metadata.director, R.string.detail_director, pick(item.getDirector(), join(metadata == null ? null : metadata.getDirectors()), override));
+        setText(mBinding.metadata.writers, R.string.detail_writers, join(metadata == null ? null : metadata.getWriters()));
+        setText(mBinding.metadata.companies, R.string.detail_companies, join(metadata == null ? null : metadata.getProductionCompanies()));
+        boolean useCast = metadata != null && !metadata.getCast().isEmpty() && (override || TextUtils.isEmpty(item.getActor()));
+        if (mCastAdapter != null) {
+            if (useCast) {
+                mBinding.metadata.actor.setText("");
+                mBinding.metadata.actor.setVisibility(View.GONE);
+                mCastAdapter.addAll(metadata.getCast());
+                mBinding.metadata.castSection.setVisibility(View.VISIBLE);
+            } else {
+                mBinding.metadata.castSection.setVisibility(View.GONE);
+                mCastAdapter.addAll(null);
+                setText(mBinding.metadata.actor, R.string.detail_actor, item.getActor());
+            }
+        }
+        List<String> genres = metadata == null ? null : metadata.getGenres();
+        if (mGenreAdapter != null) {
+            mGenreAdapter.addAll(genres);
+            mBinding.metadata.genres.setVisibility(mGenreAdapter.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        renderRating(metadata);
+        String attribution = metadata == null ? "" : metadata.getAttribution();
+        mBinding.metadata.attribution.setText(attribution);
+        mBinding.metadata.attribution.setVisibility(TextUtils.isEmpty(attribution) ? View.GONE : View.VISIBLE);
+        String poster = metadata == null || metadata.getPosterUrl() == null ? "" : metadata.getPosterUrl();
+        poster = pick(item.getPic(), poster, override);
+        if (!poster.isEmpty()) renderArtwork(poster);
+        renderContent(item, metadata);
+    }
+
+    private void renderRating(@Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        Double rating = metadata == null ? null : metadata.getRating();
+        if (rating == null) {
+            mBinding.metadata.ratingCard.setVisibility(View.GONE);
+            return;
+        }
+        mBinding.metadata.ratingValue.setText(String.format(Locale.US, "%.1f", rating));
+        String source = metadata.getRatingSource();
+        if (TextUtils.isEmpty(source)) source = metadata.getProvider();
+        mBinding.metadata.ratingSource.setText(source);
+        mBinding.metadata.ratingSource.setVisibility(TextUtils.isEmpty(source) ? View.GONE : View.VISIBLE);
+        mBinding.metadata.ratingCard.setVisibility(View.VISIBLE);
+    }
+
+    private void renderContent(Vod item, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        if (item == null) return;
+        String fallback = TextUtils.isEmpty(playbackDescription) ? item.getContent() : playbackDescription;
+        String overview = metadata == null ? "" : metadata.getOverview();
+        setText(mBinding.content, 0, pick(fallback, overview, MediaMetadataSetting.isOverride()));
+    }
+
+    private static String pick(String vodValue, String metadataValue, boolean override) {
+        String vod = vodValue == null ? "" : vodValue.trim();
+        String metadata = metadataValue == null ? "" : metadataValue.trim();
+        if (metadata.isEmpty()) return vod;
+        if (vod.isEmpty()) return metadata;
+        return override ? metadata : vod;
+    }
+
+    private static String join(List<String> items) {
+        if (items == null || items.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String item : items) {
+            if (item == null) continue;
+            String value = item.trim();
+            if (value.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(" / ");
+            sb.append(value);
+        }
+        return sb.toString();
     }
 
     private void setText(TextView view, int resId, String text) {
-        if (TextUtils.isEmpty(text) && !TextUtils.isEmpty(view.getText())) return;
-        view.setText(Sniffer.buildClickable(resId > 0 ? getString(resId, text) : text, this::clickableSpan), TextView.BufferType.SPANNABLE);
-        view.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        String value = text == null ? "" : text;
+        if (value.isEmpty()) {
+            view.setText("");
+            view.setVisibility(View.GONE);
+        } else {
+            view.setText(Sniffer.buildClickable(resId > 0 ? getString(resId, value) : value, this::clickableSpan), TextView.BufferType.SPANNABLE);
+            view.setVisibility(View.VISIBLE);
+        }
         if (view == mBinding.content) setContentVisible();
         view.setLinkTextColor(Color.WHITE);
         CustomMovement.bind(view);
@@ -1146,13 +1289,16 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         };
     }
 
-    private void setOther(TextView view, Vod item) {
+    private void setOther(TextView view, Vod item, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata, boolean override) {
+        String year = pick(item.getYear(), metadata == null ? "" : metadata.getYear(), override);
+        String area = pick(item.getArea(), metadata == null ? "" : metadata.getArea(), override);
+        String type = pick(item.getTypeName(), join(metadata == null ? null : metadata.getGenres()), override);
         StringBuilder sb = new StringBuilder();
-        if (!item.getYear().isEmpty()) sb.append(getString(R.string.detail_year, item.getYear())).append("  ");
-        if (!item.getArea().isEmpty()) sb.append(getString(R.string.detail_area, item.getArea())).append("  ");
-        if (!item.getTypeName().isEmpty()) sb.append(getString(R.string.detail_type, item.getTypeName())).append("  ");
+        if (!year.isEmpty()) sb.append(getString(R.string.detail_year, year)).append("  ");
+        if (!area.isEmpty()) sb.append(getString(R.string.detail_area, area)).append("  ");
+        if (!type.isEmpty()) sb.append(getString(R.string.detail_type, type)).append("  ");
         view.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
-        view.setText(substring(sb.toString(), 2));
+        view.setText(sb.length() == 0 ? "" : substring(sb.toString(), 2));
     }
 
     @Override
@@ -1202,11 +1348,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void onActor() {
-        mBinding.actor.setMaxLines(mBinding.actor.getMaxLines() == 1 ? Integer.MAX_VALUE : 1);
+        mBinding.metadata.actor.setMaxLines(mBinding.metadata.actor.getMaxLines() == 1 ? Integer.MAX_VALUE : 1);
     }
 
     private void onDirector() {
-        mBinding.director.setMaxLines(mBinding.director.getMaxLines() == 1 ? Integer.MAX_VALUE : 1);
+        mBinding.metadata.director.setMaxLines(mBinding.metadata.director.getMaxLines() == 1 ? Integer.MAX_VALUE : 1);
     }
 
     private void onContent() {
@@ -2337,6 +2483,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     protected void onDestroy() {
+        metadataRequestToken++;
+        mCurrentVod = null;
+        mCurrentMetadata = null;
         if (isFinishing()) SyncPlayManager.get().leave();
         SyncPlayManager.get().setHudEnabled(false);
         if (syncOverlay != null) syncOverlay.detach();

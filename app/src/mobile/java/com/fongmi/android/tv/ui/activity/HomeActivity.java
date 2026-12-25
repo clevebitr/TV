@@ -48,6 +48,7 @@ import com.fongmi.android.tv.ui.custom.FragmentStateManager;
 import com.fongmi.android.tv.ui.fragment.ModuleFragment;
 import com.fongmi.android.tv.ui.fragment.SettingDanmakuFragment;
 import com.fongmi.android.tv.ui.fragment.SettingFragment;
+import com.fongmi.android.tv.ui.fragment.SettingMetadataFragment;
 import com.fongmi.android.tv.ui.fragment.SubtitleServicesFragment;
 import com.fongmi.android.tv.ui.fragment.SettingOutputFragment;
 import com.fongmi.android.tv.ui.fragment.SettingPlayerFragment;
@@ -241,6 +242,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             case 4 -> SettingPreloadFragment.newInstance();
             case 5 -> SettingOutputFragment.newInstance();
             case 6 -> ModuleFragment.newInstance();
+            case 7 -> SettingMetadataFragment.newInstance();
             case 8 -> new SubtitleServicesFragment();
             default -> null;
         };

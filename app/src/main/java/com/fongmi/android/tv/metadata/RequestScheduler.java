@@ -1,0 +1,304 @@
+package com.fongmi.android.tv.metadata;
+
+import androidx.annotation.Nullable;
+
+import com.github.catvod.net.OkHttp;
+
+import java.io.IOException;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.PriorityBlockingQueue;
+import java.util.concurrent.atomic.AtomicLong;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+/** 按 Provider 独立的令牌桶、单并发、优先级、重试与熔断调度。 */
+final class RequestScheduler {
+
+    enum Priority {
+        CURRENT(0), MANUAL(1), PREFETCH(2);
+
+        final int weight;
+
+        Priority(int weight) {
+            this.weight = weight;
+        }
+    }
+
+    interface Callback {
+        void onResult(@Nullable String body, boolean failed);
+    }
+
+    private static final long CONNECT_TIMEOUT_MS = 8000L;
+    private static final int MAX_RETRIES = 2;
+    private static final int CIRCUIT_FAILURE_THRESHOLD = 3;
+    private static final long CIRCUIT_OPEN_MS = 30_000L;
+
+    private static final RequestScheduler INSTANCE = new RequestScheduler();
+
+    private final Map<String, Lane> lanes = new ConcurrentHashMap<>();
+    private final AtomicLong sequence = new AtomicLong();
+    private final OkHttpClient client = OkHttp.client(CONNECT_TIMEOUT_MS);
+
+    private RequestScheduler() {
+    }
+
+    static RequestScheduler get() {
+        return INSTANCE;
+    }
+
+    void enqueue(String provider, String key, Priority priority, Request request, Callback callback) {
+        if (provider == null || provider.isEmpty() || key == null || key.isEmpty() || request == null) {
+            if (callback != null) callback.onResult(null, true);
+            return;
+        }
+        Lane lane = lanes.computeIfAbsent(provider, Lane::new);
+        lane.enqueue(key, priority == null ? Priority.CURRENT : priority, request, callback, sequence.getAndIncrement());
+    }
+
+    private static long parseRetryAfter(String value) {
+        if (value == null) return 0;
+        String text = value.trim();
+        if (text.isEmpty()) return 0;
+        try {
+            long seconds = Long.parseLong(text);
+            return Math.max(0, Math.min(60_000L, seconds * 1000L));
+        } catch (NumberFormatException ignored) {
+        }
+        try {
+            ZonedDateTime target = ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME);
+            long millis = target.toInstant().toEpochMilli() - System.currentTimeMillis();
+            return Math.max(0, Math.min(60_000L, millis));
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static long backoffMillis(int attempt) {
+        long base = Math.min(5000L, 400L * (1L << Math.max(0, attempt)));
+        long jitter = (long) (Math.random() * 250.0);
+        return base + jitter;
+    }
+
+    private static void sleepQuietly(long millis) {
+        if (millis <= 0) return;
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private final class Lane {
+
+        final String provider;
+        final TokenBucket bucket;
+        final PriorityBlockingQueue<Job> queue = new PriorityBlockingQueue<>(16, (a, b) -> {
+            int compare = Integer.compare(a.priority.weight, b.priority.weight);
+            return compare != 0 ? compare : Long.compare(a.sequence, b.sequence);
+        });
+        final Map<String, Job> inFlight = new HashMap<>();
+        final Object lock = new Object();
+        final Thread worker;
+        volatile int consecutiveFailures;
+        volatile long circuitOpenUntil;
+
+        Lane(String provider) {
+            this.provider = provider;
+            double rate = "tmdb".equals(provider) ? 4.0 : 1.0;
+            this.bucket = new TokenBucket(rate, Math.max(1.0, Math.ceil(rate)));
+            this.worker = new Thread(this::run, "metadata-" + provider);
+            this.worker.setDaemon(true);
+            this.worker.start();
+        }
+
+        void enqueue(String key, Priority priority, Request request, Callback callback, long seq) {
+            Job job = new Job(key, priority, seq, request);
+            if (callback != null) job.callbacks.add(callback);
+            synchronized (lock) {
+                Job existing = inFlight.get(key);
+                if (existing != null) {
+                    if (callback != null) existing.callbacks.add(callback);
+                    return;
+                }
+                inFlight.put(key, job);
+                queue.offer(job);
+            }
+        }
+
+        private void run() {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Job job = queue.take();
+                    Outcome outcome;
+                    try {
+                        outcome = executeWithRetry(job.request);
+                    } catch (Throwable ignored) {
+                        outcome = Outcome.failure();
+                    }
+                    List<Callback> callbacks;
+                    synchronized (lock) {
+                        inFlight.remove(job.key);
+                        callbacks = new ArrayList<>(job.callbacks);
+                    }
+                    for (Callback callback : callbacks) {
+                        try {
+                            callback.onResult(outcome.body, !outcome.success);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        private Outcome executeWithRetry(Request request) {
+            long now = System.currentTimeMillis();
+            if (circuitOpenUntil > now) return Outcome.failure();
+            if (circuitOpenUntil > 0 && now >= circuitOpenUntil) {
+                circuitOpenUntil = 0;
+                consecutiveFailures = 0;
+            }
+            Outcome last = Outcome.failure();
+            int attempts = MAX_RETRIES + 1;
+            for (int attempt = 0; attempt < attempts; attempt++) {
+                try {
+                    bucket.acquire();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return Outcome.failure();
+                }
+                Response response = null;
+                try {
+                    response = client.newCall(request).execute();
+                    int code = response.code();
+                    String body = "";
+                    ResponseBody responseBody = response.body();
+                    if (responseBody != null) body = responseBody.string();
+                    if (code >= 200 && code < 300) {
+                        consecutiveFailures = 0;
+                        circuitOpenUntil = 0;
+                        return Outcome.success(body);
+                    }
+                    last = Outcome.failure();
+                    if (code == 429) {
+                        if (attempt < attempts - 1) {
+                            long retryAfter = parseRetryAfter(response.header("Retry-After"));
+                            sleepQuietly(retryAfter > 0 ? retryAfter : backoffMillis(attempt));
+                            continue;
+                        }
+                        break;
+                    }
+                    if (code >= 500) {
+                        if (attempt < attempts - 1) {
+                            sleepQuietly(backoffMillis(attempt));
+                            continue;
+                        }
+                        break;
+                    }
+                    return last;
+                } catch (IOException e) {
+                    last = Outcome.failure();
+                    if (attempt < attempts - 1) {
+                        sleepQuietly(backoffMillis(attempt));
+                        continue;
+                    }
+                    break;
+                } catch (Throwable ignored) {
+                    last = Outcome.failure();
+                    break;
+                } finally {
+                    if (response != null) {
+                        try {
+                            response.close();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }
+            consecutiveFailures++;
+            if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) circuitOpenUntil = System.currentTimeMillis() + CIRCUIT_OPEN_MS;
+            return last;
+        }
+    }
+
+    private static final class Job {
+
+        final String key;
+        final Priority priority;
+        final long sequence;
+        final Request request;
+        final List<Callback> callbacks = new ArrayList<>();
+
+        Job(String key, Priority priority, long sequence, Request request) {
+            this.key = key;
+            this.priority = priority;
+            this.sequence = sequence;
+            this.request = request;
+        }
+    }
+
+    private static final class Outcome {
+
+        final boolean success;
+        final String body;
+
+        private Outcome(boolean success, String body) {
+            this.success = success;
+            this.body = body;
+        }
+
+        static Outcome success(String body) {
+            return new Outcome(true, body == null ? "" : body);
+        }
+
+        static Outcome failure() {
+            return new Outcome(false, null);
+        }
+    }
+
+    private static final class TokenBucket {
+
+        private final double rate;
+        private final double capacity;
+        private double tokens;
+        private long lastNanos;
+
+        TokenBucket(double rate, double capacity) {
+            this.rate = Math.max(0.01, rate);
+            this.capacity = Math.max(1.0, capacity);
+            this.tokens = this.capacity;
+            this.lastNanos = System.nanoTime();
+        }
+
+        void acquire() throws InterruptedException {
+            while (true) {
+                long waitMillis;
+                synchronized (this) {
+                    long now = System.nanoTime();
+                    double elapsed = Math.max(0, now - lastNanos) / 1_000_000_000.0;
+                    lastNanos = now;
+                    tokens = Math.min(capacity, tokens + elapsed * rate);
+                    if (tokens >= 1.0) {
+                        tokens -= 1.0;
+                        return;
+                    }
+                    double seconds = (1.0 - tokens) / rate;
+                    waitMillis = Math.max(1L, (long) Math.ceil(seconds * 1000.0));
+                }
+                Thread.sleep(waitMillis);
+            }
+        }
+    }
+}

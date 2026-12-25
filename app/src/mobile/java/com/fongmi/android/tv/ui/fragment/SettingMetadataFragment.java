@@ -1,0 +1,115 @@
+package com.fongmi.android.tv.ui.fragment;
+
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.viewbinding.ViewBinding;
+
+import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.databinding.DialogSingleInputBinding;
+import com.fongmi.android.tv.databinding.FragmentSettingMetadataBinding;
+import com.fongmi.android.tv.setting.MediaMetadataSetting;
+import com.fongmi.android.tv.ui.base.BaseFragment;
+import com.fongmi.android.tv.utils.Notify;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputLayout;
+
+public class SettingMetadataFragment extends BaseFragment {
+
+    private FragmentSettingMetadataBinding mBinding;
+
+    public static SettingMetadataFragment newInstance() {
+        return new SettingMetadataFragment();
+    }
+
+    @Override
+    protected ViewBinding getBinding(@NonNull LayoutInflater inflater, @Nullable ViewGroup container) {
+        return mBinding = FragmentSettingMetadataBinding.inflate(inflater, container, false);
+    }
+
+    @Override
+    protected void initView() {
+        refresh();
+    }
+
+    @Override
+    protected void initEvent() {
+        mBinding.enrich.setOnSwitchChangedListener(checked -> {
+            MediaMetadataSetting.putEnrichEnabled(checked);
+            refresh();
+        });
+        mBinding.override.setOnSwitchChangedListener(MediaMetadataSetting::putOverride);
+        mBinding.tmdb.setOnSwitchChangedListener(MediaMetadataSetting::putTmdbEnabled);
+        mBinding.bangumi.setOnSwitchChangedListener(MediaMetadataSetting::putBangumiEnabled);
+        mBinding.tmdbKey.setOnClickListener(this::onTmdbKey);
+        mBinding.cacheDays.setOnClickListener(this::onCacheDays);
+        mBinding.clearCache.setOnClickListener(this::onClearCache);
+    }
+
+    private void refresh() {
+        mBinding.enrich.setChecked(MediaMetadataSetting.isEnrichEnabled());
+        mBinding.override.setChecked(MediaMetadataSetting.isOverride());
+        mBinding.tmdb.setChecked(MediaMetadataSetting.isTmdbEnabled());
+        mBinding.bangumi.setChecked(MediaMetadataSetting.isBangumiEnabled());
+        mBinding.tmdbKey.setValue(MediaMetadataSetting.getTmdbKey().isEmpty() ? getString(R.string.metadata_tmdb_key_empty) : getString(R.string.metadata_tmdb_key_set));
+        mBinding.cacheDays.setValue(getString(R.string.metadata_cache_days_value, MediaMetadataSetting.getCacheDays()));
+    }
+
+    private void onTmdbKey(View view) {
+        DialogSingleInputBinding binding = DialogSingleInputBinding.inflate(getLayoutInflater());
+        binding.input.setHint(R.string.metadata_tmdb_key_hint);
+        binding.input.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
+        binding.text.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        String key = MediaMetadataSetting.getTmdbKey();
+        binding.text.setText(key);
+        binding.text.setSelection(TextUtils.isEmpty(key) ? 0 : key.length());
+        new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(R.string.metadata_tmdb_key)
+                .setView(binding.getRoot())
+                .setPositiveButton(R.string.dialog_positive, (dialog, which) -> {
+                    CharSequence text = binding.text.getText();
+                    MediaMetadataSetting.putTmdbKey(text == null ? "" : text.toString());
+                    refresh();
+                })
+                .setNegativeButton(R.string.dialog_negative, null)
+                .show();
+    }
+
+    private void onCacheDays(View view) {
+        DialogSingleInputBinding binding = DialogSingleInputBinding.inflate(getLayoutInflater());
+        binding.input.setHint(R.string.metadata_cache_days_hint);
+        binding.text.setInputType(InputType.TYPE_CLASS_NUMBER);
+        binding.text.setText(String.valueOf(MediaMetadataSetting.getCacheDays()));
+        binding.text.setSelection(binding.text.length());
+        new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(R.string.metadata_cache_days)
+                .setView(binding.getRoot())
+                .setPositiveButton(R.string.dialog_positive, (dialog, which) -> {
+                    CharSequence text = binding.text.getText();
+                    int days = MediaMetadataSetting.DEFAULT_CACHE_DAYS;
+                    try {
+                        days = Integer.parseInt(text == null ? "" : text.toString().trim());
+                    } catch (Throwable ignored) {
+                    }
+                    MediaMetadataSetting.putCacheDays(days);
+                    refresh();
+                })
+                .setNegativeButton(R.string.dialog_negative, null)
+                .show();
+    }
+
+    private void onClearCache(View view) {
+        MediaMetadataSetting.clearCache();
+        Notify.show(R.string.metadata_cache_cleared);
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        if (!hidden) refresh();
+    }
+}

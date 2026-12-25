@@ -1,0 +1,323 @@
+package com.fongmi.android.tv.metadata;
+
+import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.bean.MediaMetadataCache;
+import com.fongmi.android.tv.db.AppDatabase;
+import com.google.gson.Gson;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** 内存 L1 + Room L2 缓存。 */
+final class MetadataCache {
+
+    static final String KIND_DETAIL = "detail";
+    static final String KIND_MAPPING = "mapping";
+    static final String KIND_SEARCH = "search";
+    static final String KIND_MISS = "miss";
+
+    static final long SEARCH_TTL_MS = 24L * 60L * 60L * 1000L;
+    static final long MISS_TTL_MS = 60L * 60L * 1000L;
+    static final long MAX_DETAIL_TTL_MS = 180L * 24L * 60L * 60L * 1000L;
+
+    private static final int L1_MAX = 128;
+    private static volatile Map<String, CacheEntry> l1;
+
+    private MetadataCache() {
+    }
+
+    static String detailKey(String provider, String externalId) {
+        return "detail:" + provider + ":" + externalId;
+    }
+
+    static String mappingKey(String provider, String queryKey) {
+        return "map:" + provider + ":" + queryKey;
+    }
+
+    static String searchKey(String provider, String queryKey) {
+        return "search:" + provider + ":" + queryKey;
+    }
+
+    static String missKey(String provider, String queryKey) {
+        return "miss:" + provider + ":" + queryKey;
+    }
+
+    static CacheEntry get(String key) {
+        if (key == null || key.isEmpty()) return null;
+        CacheEntry memory = l1().get(key);
+        if (memory != null) return memory;
+        try {
+            MediaMetadataCache row = AppDatabase.get().getMediaMetadataDao().find(key);
+            if (row == null) return null;
+            CacheEntry entry = CacheEntry.from(row);
+            l1().put(key, entry);
+            return entry;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static void put(String key, String provider, String externalId, String kind, String payloadJson, long fetchedAt, long expiresAt) {
+        if (key == null || key.isEmpty()) return;
+        CacheEntry entry = new CacheEntry();
+        entry.cacheKey = key;
+        entry.provider = provider;
+        entry.externalId = externalId == null ? "" : externalId;
+        entry.kind = kind;
+        entry.payloadJson = payloadJson == null ? "" : payloadJson;
+        entry.fetchedAt = fetchedAt;
+        entry.expiresAt = expiresAt;
+        l1().put(key, entry);
+        try {
+            MediaMetadataCache row = new MediaMetadataCache();
+            row.setCacheKey(key);
+            row.setProvider(provider);
+            row.setExternalId(externalId);
+            row.setPayloadJson(entry.payloadJson);
+            row.setFetchedAt(fetchedAt);
+            row.setExpiresAt(expiresAt);
+            row.setKind(kind);
+            AppDatabase.get().getMediaMetadataDao().insert(row);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static void clear() {
+        l1().clear();
+        try {
+            AppDatabase.get().getMediaMetadataDao().deleteAll();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static void clearMemory() {
+        l1().clear();
+    }
+
+    private static Map<String, CacheEntry> l1() {
+        Map<String, CacheEntry> map = l1;
+        if (map != null) return map;
+        synchronized (MetadataCache.class) {
+            if (l1 == null) {
+                l1 = Collections.synchronizedMap(new LinkedHashMap<String, CacheEntry>(64, 0.75f, true) {
+                    @Override
+                    protected boolean removeEldestEntry(Map.Entry<String, CacheEntry> eldest) {
+                        return size() > L1_MAX;
+                    }
+                });
+            }
+            return l1;
+        }
+    }
+
+    static void putDetail(MediaMetadata metadata, long ttlMillis) {
+        if (metadata == null || metadata.getProvider().isEmpty() || metadata.getExternalId().isEmpty()) return;
+        long now = System.currentTimeMillis();
+        long ttl = Math.max(0, Math.min(ttlMillis, MAX_DETAIL_TTL_MS));
+        String payload = encodeDetail(metadata);
+        put(detailKey(metadata.getProvider(), metadata.getExternalId()), metadata.getProvider(), metadata.getExternalId(), KIND_DETAIL, payload, metadata.getFetchedAt() > 0 ? metadata.getFetchedAt() : now, now + ttl);
+    }
+
+    static MediaMetadata parseDetail(CacheEntry entry) {
+        if (entry == null || entry.payloadJson == null || entry.payloadJson.isEmpty()) return null;
+        try {
+            DetailDto dto = App.gson().fromJson(entry.payloadJson, DetailDto.class);
+            if (dto == null) return null;
+            List<CastMember> cast = new ArrayList<>();
+            if (dto.cast != null) {
+                for (CastDto item : dto.cast) {
+                    if (item == null) continue;
+                    cast.add(new CastMember(item.name, item.role, item.avatarUrl));
+                }
+            }
+            return MediaMetadata.builder()
+                    .title(dto.title)
+                    .originalTitle(dto.originalTitle)
+                    .overview(dto.overview)
+                    .posterUrl(dto.posterUrl)
+                    .backdropUrl(dto.backdropUrl)
+                    .year(dto.year)
+                    .area(dto.area)
+                    .genres(dto.genres)
+                    .directors(dto.directors)
+                    .writers(dto.writers)
+                    .productionCompanies(dto.productionCompanies)
+                    .cast(cast)
+                    .rating(dto.rating)
+                    .ratingCount(dto.ratingCount)
+                    .ratingSource(dto.ratingSource)
+                    .contentRating(dto.contentRating)
+                    .runtimeMinutes(dto.runtimeMinutes)
+                    .provider(dto.provider)
+                    .externalId(dto.externalId)
+                    .attribution(dto.attribution)
+                    .fetchedAt(dto.fetchedAt)
+                    .build();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static void putMapping(String provider, String queryKey, MetadataCandidate candidate, long ttlMillis) {
+        if (candidate == null) return;
+        long now = System.currentTimeMillis();
+        long ttl = Math.max(0, Math.min(ttlMillis, MAX_DETAIL_TTL_MS));
+        put(mappingKey(provider, queryKey), provider, candidate.externalId, KIND_MAPPING, encodeCandidate(candidate), now, now + ttl);
+    }
+
+    static void putSearch(String provider, String queryKey, MetadataCandidate candidate) {
+        if (candidate == null) return;
+        long now = System.currentTimeMillis();
+        put(searchKey(provider, queryKey), provider, candidate.externalId, KIND_SEARCH, encodeCandidate(candidate), now, now + SEARCH_TTL_MS);
+    }
+
+    static MetadataCandidate parseCandidate(CacheEntry entry) {
+        if (entry == null || entry.payloadJson == null || entry.payloadJson.isEmpty()) return null;
+        try {
+            CandidateDto dto = App.gson().fromJson(entry.payloadJson, CandidateDto.class);
+            if (dto == null || dto.externalId == null || dto.externalId.isEmpty()) return null;
+            MetadataCandidate candidate = new MetadataCandidate();
+            candidate.provider = dto.provider;
+            candidate.externalId = dto.externalId;
+            candidate.mediaType = dto.mediaType;
+            candidate.title = dto.title;
+            candidate.originalTitle = dto.originalTitle;
+            candidate.year = dto.year;
+            candidate.area = dto.area;
+            candidate.score = dto.score;
+            return candidate;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static void putMiss(String provider, String queryKey) {
+        long now = System.currentTimeMillis();
+        put(missKey(provider, queryKey), provider, "", KIND_MISS, "", now, now + MISS_TTL_MS);
+    }
+
+    static boolean hasFreshMiss(String provider, String queryKey) {
+        CacheEntry entry = get(missKey(provider, queryKey));
+        return entry != null && entry.isFresh(System.currentTimeMillis());
+    }
+
+    private static String encodeCandidate(MetadataCandidate candidate) {
+        CandidateDto dto = new CandidateDto();
+        dto.provider = candidate.provider;
+        dto.externalId = candidate.externalId;
+        dto.mediaType = candidate.mediaType;
+        dto.title = candidate.title;
+        dto.originalTitle = candidate.originalTitle;
+        dto.year = candidate.year;
+        dto.area = candidate.area;
+        dto.score = candidate.score;
+        return App.gson().toJson(dto);
+    }
+
+    private static String encodeDetail(MediaMetadata metadata) {
+        DetailDto dto = new DetailDto();
+        dto.title = metadata.getTitle();
+        dto.originalTitle = metadata.getOriginalTitle();
+        dto.overview = metadata.getOverview();
+        dto.posterUrl = metadata.getPosterUrl();
+        dto.backdropUrl = metadata.getBackdropUrl();
+        dto.year = metadata.getYear();
+        dto.area = metadata.getArea();
+        dto.genres = metadata.getGenres();
+        dto.directors = metadata.getDirectors();
+        dto.writers = metadata.getWriters();
+        dto.productionCompanies = metadata.getProductionCompanies();
+        dto.cast = new ArrayList<>();
+        for (CastMember member : metadata.getCast()) {
+            CastDto item = new CastDto();
+            item.name = member.getName();
+            item.role = member.getRole();
+            item.avatarUrl = member.getAvatarUrl();
+            dto.cast.add(item);
+        }
+        dto.rating = metadata.getRating();
+        dto.ratingCount = metadata.getRatingCount();
+        dto.ratingSource = metadata.getRatingSource();
+        dto.contentRating = metadata.getContentRating();
+        dto.runtimeMinutes = metadata.getRuntimeMinutes();
+        dto.provider = metadata.getProvider();
+        dto.externalId = metadata.getExternalId();
+        dto.attribution = metadata.getAttribution();
+        dto.fetchedAt = metadata.getFetchedAt();
+        return App.gson().toJson(dto);
+    }
+
+    static final class CacheEntry {
+
+        String cacheKey;
+        String provider;
+        String externalId;
+        String payloadJson;
+        long fetchedAt;
+        long expiresAt;
+        String kind;
+
+        static CacheEntry from(MediaMetadataCache row) {
+            CacheEntry entry = new CacheEntry();
+            entry.cacheKey = row.getCacheKey();
+            entry.provider = row.getProvider();
+            entry.externalId = row.getExternalId();
+            entry.payloadJson = row.getPayloadJson();
+            entry.fetchedAt = row.getFetchedAt();
+            entry.expiresAt = row.getExpiresAt();
+            entry.kind = row.getKind();
+            return entry;
+        }
+
+        boolean isFresh(long now) {
+            return expiresAt > now;
+        }
+    }
+
+    private static final class CandidateDto {
+
+        String provider;
+        String externalId;
+        String mediaType;
+        String title;
+        String originalTitle;
+        int year;
+        String area;
+        double score;
+    }
+
+    private static final class CastDto {
+
+        String name;
+        String role;
+        String avatarUrl;
+    }
+
+    private static final class DetailDto {
+
+        String title;
+        String originalTitle;
+        String overview;
+        String posterUrl;
+        String backdropUrl;
+        String year;
+        String area;
+        List<String> genres;
+        List<String> directors;
+        List<String> writers;
+        List<String> productionCompanies;
+        List<CastDto> cast;
+        Double rating;
+        int ratingCount;
+        String ratingSource;
+        String contentRating;
+        int runtimeMinutes;
+        String provider;
+        String externalId;
+        String attribution;
+        long fetchedAt;
+    }
+}

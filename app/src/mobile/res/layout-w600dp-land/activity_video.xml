@@ -30,7 +30,7 @@
             app:surface_type="surface_view" />
 
         <master.flame.danmaku.ui.widget.DanmakuView
-            android:id="@+id/danmaku"
+            android:id="@+id/danmakuView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="invisible" />
@@ -273,26 +273,11 @@
                 android:textSize="14sp"
                 tools:text="年份：2022 地區：台灣 類型：科幻" />
 
-            <com.google.android.material.textview.MaterialTextView
-                android:id="@+id/director"
+            <include
+                android:id="@+id/metadata"
+                layout="@layout/view_detail_metadata"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:singleLine="true"
-                android:textColor="@color/white"
-                android:textSize="14sp"
-                tools:text="導演：FongMi" />
-
-            <com.google.android.material.textview.MaterialTextView
-                android:id="@+id/actor"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/white"
-                android:textSize="14sp"
-                tools:text="演員：FongMi" />
+                android:layout_height="wrap_content" />
 
             <androidx.appcompat.widget.LinearLayoutCompat
                 android:id="@+id/content_layout"

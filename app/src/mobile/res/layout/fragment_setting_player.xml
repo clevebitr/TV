@@ -114,6 +114,12 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         app:settingTitle="@string/player_ua" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/metadata"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/setting_metadata" />
                 </com.fongmi.android.tv.ui.widget.SettingGroupView>
             </androidx.appcompat.widget.LinearLayoutCompat>
         </androidx.constraintlayout.widget.ConstraintLayout>

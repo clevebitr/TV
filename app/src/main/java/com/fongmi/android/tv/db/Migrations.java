@@ -50,6 +50,13 @@ public class Migrations {
         }
     };
 
+    public static final Migration MIGRATION_36_37 = new Migration(36, 37) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS `MediaMetadataCache` (`cacheKey` TEXT NOT NULL, `provider` TEXT, `externalId` TEXT, `payloadJson` TEXT, `fetchedAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `kind` TEXT, PRIMARY KEY(`cacheKey`))");
+        }
+    };
+
     public static final Migration MIGRATION_35_36 = new Migration(35, 36) {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase database) {
