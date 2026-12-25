@@ -709,6 +709,7 @@
     <string name="setting_section_config">配置</string>
     <string name="setting_section_appearance">外觀</string>
     <string name="setting_section_player">播放</string>
+    <string name="setting_section_gesture">手勢</string>
     <string name="setting_section_advanced">進階</string>
     <string name="setting_section_other">其他</string>
     <string name="setting_wall_blur">背景模糊</string>
@@ -718,7 +719,8 @@
     <string name="player_audio_decode">音訊軟解</string>
     <string name="player_video_decode">視訊軟解</string>
     <string name="player_dv7_fallback">DV7回退</string>
-    <string name="player_gesture_switch">上下滑切換</string>
+    <string name="player_gesture_switch">上下滑換集</string>
+    <string name="player_seek_tap_switch">雙擊邊緣快進/快退</string>
     <string name="player_speed">長按倍速</string>
     <string name="player_decode_setting">解碼設定</string>
     <string name="error_decode_fallback">硬解失敗，已切換軟解</string>

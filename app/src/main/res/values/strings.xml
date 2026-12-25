@@ -746,6 +746,7 @@
     <string name="setting_section_config">Configuration</string>
     <string name="setting_section_appearance">Appearance</string>
     <string name="setting_section_player">Playback</string>
+    <string name="setting_section_gesture">Gestures</string>
     <string name="setting_section_advanced">Advanced</string>
     <string name="setting_section_other">Other</string>
     <string name="setting_wall_blur">Background blur</string>
@@ -755,7 +756,8 @@
     <string name="player_audio_decode">Audio software decode</string>
     <string name="player_video_decode">Video software decode</string>
     <string name="player_dv7_fallback">DV7 fallback</string>
-    <string name="player_gesture_switch">Swipe to switch</string>
+    <string name="player_gesture_switch">Swipe up/down to switch episode</string>
+    <string name="player_seek_tap_switch">Double-tap edge seek</string>
     <string name="player_speed">Press speed</string>
     <string name="player_decode_setting">Decode setting</string>
     <string name="error_decode_fallback">Hardware decoding failed, switched to software decoding</string>

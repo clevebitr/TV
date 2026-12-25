@@ -79,7 +79,19 @@ public class ResUtil {
     }
 
     public static boolean isEdge(Context context, MotionEvent e, int edge) {
-        return e.getRawX() < edge || e.getRawX() > getScreenWidth(context) - edge || e.getRawY() < edge || e.getRawY() > getScreenHeight(context) - edge;
+        return isEdge(context, null, e, edge);
+    }
+
+    public static boolean isEdge(Context context, View view, MotionEvent e, int edge) {
+        float x = e.getRawX();
+        float y = e.getRawY();
+        if (view != null) {
+            int[] location = new int[2];
+            view.getLocationInWindow(location);
+            x = location[0] + e.getX();
+            y = location[1] + e.getY();
+        }
+        return x < edge || x > getScreenWidth(context) - edge || y < edge || y > getScreenHeight(context) - edge;
     }
 
     public static boolean isLand(Context context) {

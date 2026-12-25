@@ -22,6 +22,8 @@ public final class TouchInput extends BaseInput<TouchInput.Listener> {
     private final AudioManager manager;
     private final Activity activity;
     private final PlayerView videoView;
+    // 小窗坐标换算到当前窗口，避免边缘判断误伤点击
+    // agents see: .agents/memories/codes/touch-TouchInput#小窗边缘坐标误判
     private ScrollAction scrollAction = ScrollAction.PENDING;
     private boolean doubleTap;
     private boolean touchEnded;
@@ -78,11 +80,15 @@ public final class TouchInput extends BaseInput<TouchInput.Listener> {
     }
 
     private boolean isEdgeTouch(MotionEvent e) {
-        return ResUtil.isEdge(activity, e, ResUtil.dp2px(24));
+        return ResUtil.isEdge(activity, videoView, e, ResUtil.dp2px(24));
+    }
+
+    private int videoWidth() {
+        return videoView.getWidth() > 0 ? videoView.getWidth() : ResUtil.getScreenWidth(activity);
     }
 
     private boolean isOuterQuarter(MotionEvent e) {
-        int quarter = ResUtil.getScreenWidth(activity) / 4;
+        int quarter = videoWidth() / 4;
         return e.getX() <= quarter || e.getX() >= quarter * 3;
     }
 
@@ -170,7 +176,7 @@ public final class TouchInput extends BaseInput<TouchInput.Listener> {
         if ((float) Math.sqrt(distanceX * distanceX + distanceY * distanceY) < ResUtil.dp2px(20)) return ScrollAction.PENDING;
         if (distanceX >= distanceY) return ScrollAction.SEEK;
         if (!isOuterQuarter(event)) return ScrollAction.NONE;
-        return event.getX() > ResUtil.getScreenWidth(activity) / 2 ? ScrollAction.VOLUME : ScrollAction.BRIGHTNESS;
+        return event.getX() > videoWidth() / 2 ? ScrollAction.VOLUME : ScrollAction.BRIGHTNESS;
     }
 
     private void animateVerticalFling(MotionEvent e1, MotionEvent e2) {

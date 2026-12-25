@@ -2212,7 +2212,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public boolean isSeekTapArea(float x) {
-        return isFullscreen() && !isLock() && mSeekFeedback.directionAt(x) != 0;
+        return PlayerSetting.isSeekTapSwitch() && isFullscreen() && !isLock() && mSeekFeedback.directionAt(x) != 0;
     }
 
     @Override

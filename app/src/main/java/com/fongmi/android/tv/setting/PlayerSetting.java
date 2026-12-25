@@ -105,4 +105,12 @@ public class PlayerSetting {
     public static void putGestureSwitch(boolean gestureSwitch) {
         Prefers.put("gesture_switch", gestureSwitch);
     }
+
+    public static boolean isSeekTapSwitch() {
+        return Prefers.getBoolean("gesture_seek_tap", true);
+    }
+
+    public static void putSeekTapSwitch(boolean seekTapSwitch) {
+        Prefers.put("gesture_seek_tap", seekTapSwitch);
+    }
 }

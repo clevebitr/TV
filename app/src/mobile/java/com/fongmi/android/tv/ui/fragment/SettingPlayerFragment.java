@@ -39,6 +39,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
     protected void initView() {
         mBinding.adblock.setChecked(Setting.isAdblock());
         mBinding.gestureSwitch.setChecked(PlayerSetting.isGestureSwitch());
+        mBinding.seekTapSwitch.setChecked(PlayerSetting.isSeekTapSwitch());
         mBinding.buffer.setValue(String.valueOf(PlayerSetting.getBuffer()));
         mBinding.background.setValue((background = ResUtil.getStringArray(R.array.select_background))[PlayerSetting.getBackground()]);
     }
@@ -51,6 +52,7 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
         mBinding.buffer.setOnClickListener(this::onBuffer);
         mBinding.adblock.setOnSwitchChangedListener(this::setAdblock);
         mBinding.gestureSwitch.setOnSwitchChangedListener(this::setGestureSwitch);
+        mBinding.seekTapSwitch.setOnSwitchChangedListener(this::setSeekTapSwitch);
         mBinding.ua.setOnClickListener(this::onUa);
     }
 
@@ -78,6 +80,10 @@ public class SettingPlayerFragment extends BaseFragment implements UaListener, B
 
     private void setGestureSwitch(boolean checked) {
         PlayerSetting.putGestureSwitch(checked);
+    }
+
+    private void setSeekTapSwitch(boolean checked) {
+        PlayerSetting.putSeekTapSwitch(checked);
     }
 
     private void onPreload(View view) {
