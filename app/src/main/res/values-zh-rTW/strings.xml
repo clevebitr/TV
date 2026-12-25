@@ -834,6 +834,8 @@
     <string name="setting_section_metadata_about">署名聲明</string>
     <string name="metadata_enrich">自動補全</string>
     <string name="metadata_enrich_summary">開啟詳情時自動補全導演、演員、評分與簡介</string>
+    <string name="metadata_translate">自動漢化英文資料</string>
+    <string name="metadata_translate_summary">英文源的標題、簡介與類型自動翻譯為中文，人名保留原文</string>
     <string name="metadata_override">優先使用百科資料</string>
     <string name="metadata_override_summary">關閉時僅補全缺少欄位</string>
     <string name="metadata_tmdb_enabled">TMDB</string>
@@ -842,13 +844,21 @@
     <string name="metadata_tmdb_key_set">已設定</string>
     <string name="metadata_tmdb_key_hint">輸入 TMDB v3 API Key</string>
     <string name="metadata_bangumi_enabled">Bangumi</string>
+    <string name="metadata_anilist_enabled">AniList</string>
+    <string name="metadata_tvmaze_enabled">TVmaze</string>
+    <string name="metadata_wikidata_enabled">Wikidata</string>
+    <string name="metadata_douban_enabled">豆瓣（非官方介面）</string>
     <string name="metadata_cache_days">暫存天數</string>
     <string name="metadata_cache_days_hint">1~180 天</string>
     <string name="metadata_cache_days_value">%1$d 天</string>
+    <string name="metadata_status_loading">正在載入影視資料…</string>
+    <string name="metadata_status_not_found_retry">未找到符合的影視資料，點擊重試</string>
+    <string name="metadata_refresh">重新整理</string>
+    <string name="metadata_status_refreshing">正在重新整理影視資料…</string>
     <string name="metadata_cache_clear">清除影視資料暫存</string>
     <string name="metadata_cache_cleared">影視資料暫存已清除</string>
     <string name="metadata_loaded">影視資料已更新：%1$s</string>
     <string name="metadata_not_found">未找到符合的影視資料</string>
     <string name="metadata_not_found_tmdb">未找到影視資料，請在播放設定→影視資料中填寫 TMDB API Key</string>
-    <string name="metadata_tmdb_attribution">本產品使用 TMDB API，但未獲得 TMDB 認可或認證。資料暫存不超過 6 個月，商用需另行取得授權。</string>
+    <string name="metadata_attribution">資料來源：TMDB（本產品使用 TMDB API，但未獲得 TMDB 認可或認證，資料暫存不超過 6 個月，商用需另行取得授權）、Bangumi、AniList、TVmaze（CC BY-SA）、Wikidata / 維基百科（CC0 / CC BY-SA）、豆瓣電影（非官方介面）；機器翻譯由 MyMemory 提供。</string>
 </resources>

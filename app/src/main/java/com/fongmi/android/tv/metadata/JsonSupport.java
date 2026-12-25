@@ -21,6 +21,16 @@ final class JsonSupport {
         }
     }
 
+    static JsonArray parseArray(String body) {
+        if (body == null || body.trim().isEmpty()) return null;
+        try {
+            JsonElement element = JsonParser.parseString(body);
+            return element != null && element.isJsonArray() ? element.getAsJsonArray() : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     static String str(JsonObject object, String key) {
         if (object == null) return "";
         try {
@@ -99,6 +109,17 @@ final class JsonSupport {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    /** 去除接口返回的 HTML 标签与常见实体，保留段落换行。 */
+    static String stripHtml(String html) {
+        if (html == null || html.isEmpty()) return "";
+        String text = html.replaceAll("(?i)<br\\s*/?>", "\n");
+        text = text.replaceAll("(?i)</p>", "\n");
+        text = text.replaceAll("<[^>]+>", "");
+        text = text.replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">");
+        text = text.replaceAll("[ \\t]+", " ").replaceAll("\\n{3,}", "\n\n");
+        return text.trim();
     }
 
     static String imageUrl(String base, String path) {

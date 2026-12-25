@@ -10,6 +10,11 @@ public class MediaMetadataSetting {
     public static final String KEY_TMDB_KEY = "metadata_tmdb_key";
     public static final String KEY_TMDB_ENABLED = "metadata_tmdb_enabled";
     public static final String KEY_BANGUMI_ENABLED = "metadata_bangumi_enabled";
+    public static final String KEY_ANILIST_ENABLED = "metadata_anilist_enabled";
+    public static final String KEY_TVMAZE_ENABLED = "metadata_tvmaze_enabled";
+    public static final String KEY_WIKIDATA_ENABLED = "metadata_wikidata_enabled";
+    public static final String KEY_DOUBAN_ENABLED = "metadata_douban_enabled";
+    public static final String KEY_TRANSLATE_ENABLED = "metadata_translate_enabled";
     public static final String KEY_OVERRIDE = "metadata_override";
     public static final String KEY_CACHE_DAYS = "metadata_cache_days";
 
@@ -59,6 +64,48 @@ public class MediaMetadataSetting {
 
     public static void putBangumiEnabled(boolean enabled) {
         Prefers.put(KEY_BANGUMI_ENABLED, enabled);
+    }
+
+    public static boolean isAniListEnabled() {
+        return Prefers.getBoolean(KEY_ANILIST_ENABLED, true);
+    }
+
+    public static void putAniListEnabled(boolean enabled) {
+        Prefers.put(KEY_ANILIST_ENABLED, enabled);
+    }
+
+    public static boolean isTvMazeEnabled() {
+        return Prefers.getBoolean(KEY_TVMAZE_ENABLED, true);
+    }
+
+    public static void putTvMazeEnabled(boolean enabled) {
+        Prefers.put(KEY_TVMAZE_ENABLED, enabled);
+    }
+
+    public static boolean isWikidataEnabled() {
+        return Prefers.getBoolean(KEY_WIKIDATA_ENABLED, true);
+    }
+
+    public static void putWikidataEnabled(boolean enabled) {
+        Prefers.put(KEY_WIKIDATA_ENABLED, enabled);
+    }
+
+    public static boolean isDoubanEnabled() {
+        return Prefers.getBoolean(KEY_DOUBAN_ENABLED, true);
+    }
+
+    public static void putDoubanEnabled(boolean enabled) {
+        Prefers.put(KEY_DOUBAN_ENABLED, enabled);
+    }
+
+    public static boolean isTranslateEnabled() {
+        return Prefers.getBoolean(KEY_TRANSLATE_ENABLED, true);
+    }
+
+    public static void putTranslateEnabled(boolean enabled) {
+        if (enabled == isTranslateEnabled()) return;
+        Prefers.put(KEY_TRANSLATE_ENABLED, enabled);
+        clearCache();
     }
 
     public static boolean isOverride() {

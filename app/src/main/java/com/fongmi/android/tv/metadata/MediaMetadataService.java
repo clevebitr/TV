@@ -31,6 +31,10 @@ public final class MediaMetadataService {
     });
     private final MetadataProvider tmdb = new TmdbProvider();
     private final MetadataProvider bangumi = new BangumiProvider();
+    private final MetadataProvider aniList = new AniListProvider();
+    private final MetadataProvider tvMaze = new TvMazeProvider();
+    private final MetadataProvider wikidata = new WikidataProvider();
+    private final MetadataProvider douban = new DoubanProvider();
 
     private MediaMetadataService() {
     }
@@ -129,16 +133,30 @@ public final class MediaMetadataService {
         }
     }
 
+    /** 按类型确定主源顺序，命中即停；TMDB 仅在配置 Key 时参与。 */
     private List<MetadataProvider> orderedProviders(VodQuery query) {
         List<MetadataProvider> providers = new ArrayList<>();
         if (query.anime) {
-            if (bangumi.isAvailable()) providers.add(bangumi);
-            if (tmdb.isAvailable()) providers.add(tmdb);
+            addProvider(providers, bangumi);
+            addProvider(providers, aniList);
+            addProvider(providers, tmdb);
+            addProvider(providers, douban);
+            addProvider(providers, wikidata);
+        } else if ("tv".equals(query.mediaType)) {
+            addProvider(providers, tmdb);
+            addProvider(providers, tvMaze);
+            addProvider(providers, douban);
+            addProvider(providers, wikidata);
         } else {
-            if (tmdb.isAvailable()) providers.add(tmdb);
-            if (bangumi.isAvailable()) providers.add(bangumi);
+            addProvider(providers, tmdb);
+            addProvider(providers, douban);
+            addProvider(providers, wikidata);
         }
         return providers;
+    }
+
+    private void addProvider(List<MetadataProvider> providers, MetadataProvider provider) {
+        if (provider.isAvailable() && !providers.contains(provider)) providers.add(provider);
     }
 
     private CacheHit findCachedDetail(VodQuery query, List<MetadataProvider> providers) {
@@ -229,10 +247,21 @@ public final class MediaMetadataService {
                 return;
             }
             long ttl = MediaMetadataSetting.getCacheTtlMillis();
-            MetadataCache.putDetail(metadata, ttl);
             MetadataCache.putMapping(provider.id(), operation.query.key, mapping, ttl);
+            if (!MetadataTranslator.willTranslate(metadata)) {
+                MetadataCache.putDetail(metadata, ttl);
+                deliverNetwork(operation, metadata);
+                finish(operation);
+                return;
+            }
+            // 先展示原文，翻译完成后再次回调并写入缓存，避免翻译耗时阻塞详情展示。
             deliverNetwork(operation, metadata);
-            finish(operation);
+            MetadataTranslator.translate(metadata, priority, translated -> {
+                if (isCompleted(operation)) return;
+                MetadataCache.putDetail(translated, ttl);
+                if (translated != metadata) deliverNetwork(operation, translated);
+                finish(operation);
+            });
         });
     }
 

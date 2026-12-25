@@ -64,6 +64,16 @@ final class RequestScheduler {
         lane.enqueue(key, priority == null ? Priority.CURRENT : priority, request, callback, sequence.getAndIncrement());
     }
 
+    /** 各 Provider 的稳定请求速率，避免触发公开接口限流。 */
+    private static double rateFor(String provider) {
+        return switch (provider == null ? "" : provider) {
+            case "tmdb" -> 4.0;
+            case "tvmaze" -> 2.0;
+            case "anilist", "douban" -> 0.5;
+            default -> 1.0;
+        };
+    }
+
     private static long parseRetryAfter(String value) {
         if (value == null) return 0;
         String text = value.trim();
@@ -113,7 +123,7 @@ final class RequestScheduler {
 
         Lane(String provider) {
             this.provider = provider;
-            double rate = "tmdb".equals(provider) ? 4.0 : 1.0;
+            double rate = rateFor(provider);
             this.bucket = new TokenBucket(rate, Math.max(1.0, Math.ceil(rate)));
             this.worker = new Thread(this::run, "metadata-" + provider);
             this.worker.setDaemon(true);

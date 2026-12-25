@@ -836,6 +836,8 @@
     <string name="setting_section_metadata_about">署名声明</string>
     <string name="metadata_enrich">自动补全</string>
     <string name="metadata_enrich_summary">打开详情时自动补全导演、演员、评分与简介</string>
+    <string name="metadata_translate">自动汉化英文资料</string>
+    <string name="metadata_translate_summary">英文源的标题、简介与类型自动翻译为中文，人名保留原文</string>
     <string name="metadata_override">优先使用百科资料</string>
     <string name="metadata_override_summary">关闭时仅补全缺失字段</string>
     <string name="metadata_tmdb_enabled">TMDB</string>
@@ -844,13 +846,21 @@
     <string name="metadata_tmdb_key_set">已设置</string>
     <string name="metadata_tmdb_key_hint">输入 TMDB v3 API Key</string>
     <string name="metadata_bangumi_enabled">Bangumi</string>
+    <string name="metadata_anilist_enabled">AniList</string>
+    <string name="metadata_tvmaze_enabled">TVmaze</string>
+    <string name="metadata_wikidata_enabled">Wikidata</string>
+    <string name="metadata_douban_enabled">豆瓣（非官方接口）</string>
     <string name="metadata_cache_days">缓存天数</string>
     <string name="metadata_cache_days_hint">1~180 天</string>
     <string name="metadata_cache_days_value">%1$d 天</string>
+    <string name="metadata_status_loading">正在加载影视资料…</string>
+    <string name="metadata_status_not_found_retry">未找到匹配的影视资料，点击重试</string>
+    <string name="metadata_refresh">刷新</string>
+    <string name="metadata_status_refreshing">正在刷新影视资料…</string>
     <string name="metadata_cache_clear">清除影视资料缓存</string>
     <string name="metadata_cache_cleared">影视资料缓存已清除</string>
     <string name="metadata_loaded">影视资料已更新：%1$s</string>
     <string name="metadata_not_found">未找到匹配的影视资料</string>
     <string name="metadata_not_found_tmdb">未找到影视资料，请在播放设置→影视资料中填写 TMDB API Key</string>
-    <string name="metadata_tmdb_attribution">本产品使用 TMDB API，但未获得 TMDB 认可或认证。数据缓存不超过 6 个月，商用需另行获得授权。</string>
+    <string name="metadata_attribution">资料来源：TMDB（本产品使用 TMDB API，但未获得 TMDB 认可或认证，数据缓存不超过 6 个月，商用需另行获得授权）、Bangumi、AniList、TVmaze（CC BY-SA）、Wikidata / 维基百科（CC0 / CC BY-SA）、豆瓣电影（非官方接口）；机器翻译由 MyMemory 提供。</string>
 </resources>

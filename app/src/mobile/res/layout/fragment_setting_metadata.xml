@@ -53,6 +53,14 @@
                         app:settingTitle="@string/metadata_enrich" />
 
                     <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/translate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSummary="@string/metadata_translate_summary"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/metadata_translate" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
                         android:id="@+id/override"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -89,6 +97,34 @@
                         android:layout_height="wrap_content"
                         app:settingSwitch="true"
                         app:settingTitle="@string/metadata_bangumi_enabled" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/anilist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/metadata_anilist_enabled" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/tvmaze"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/metadata_tvmaze_enabled" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/wikidata"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/metadata_wikidata_enabled" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/douban"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/metadata_douban_enabled" />
                 </com.fongmi.android.tv.ui.widget.SettingGroupView>
 
                 <com.fongmi.android.tv.ui.widget.SettingSectionView
@@ -129,7 +165,7 @@
                         android:layout_height="wrap_content"
                         android:lineSpacingExtra="2dp"
                         android:padding="16dp"
-                        android:text="@string/metadata_tmdb_attribution"
+                        android:text="@string/metadata_attribution"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="@color/white_70" />
                 </com.fongmi.android.tv.ui.widget.SettingGroupView>

@@ -875,6 +875,8 @@
     <string name="setting_section_metadata_about">Attribution</string>
     <string name="metadata_enrich">Auto enrich</string>
     <string name="metadata_enrich_summary">Fetch directors, cast, ratings and overview when opening details</string>
+    <string name="metadata_translate">Translate English metadata</string>
+    <string name="metadata_translate_summary">Translate titles, overviews and genres from English sources into Chinese; person names stay as-is</string>
     <string name="metadata_override">Prefer metadata</string>
     <string name="metadata_override_summary">Off: only fill missing fields</string>
     <string name="metadata_tmdb_enabled">TMDB</string>
@@ -883,13 +885,21 @@
     <string name="metadata_tmdb_key_set">Set</string>
     <string name="metadata_tmdb_key_hint">Enter TMDB v3 API key</string>
     <string name="metadata_bangumi_enabled">Bangumi</string>
+    <string name="metadata_anilist_enabled">AniList</string>
+    <string name="metadata_tvmaze_enabled">TVmaze</string>
+    <string name="metadata_wikidata_enabled">Wikidata</string>
+    <string name="metadata_douban_enabled">Douban (unofficial)</string>
     <string name="metadata_cache_days">Cache duration</string>
     <string name="metadata_cache_days_hint">1-180 days</string>
     <string name="metadata_cache_days_value">%1$d days</string>
+    <string name="metadata_status_loading">Loading media info…</string>
+    <string name="metadata_status_not_found_retry">No matching media info found. Tap to retry</string>
+    <string name="metadata_refresh">Refresh</string>
+    <string name="metadata_status_refreshing">Refreshing media info…</string>
     <string name="metadata_cache_clear">Clear metadata cache</string>
     <string name="metadata_cache_cleared">Metadata cache cleared</string>
     <string name="metadata_loaded">Media info updated: %1$s</string>
     <string name="metadata_not_found">No matching media info found</string>
     <string name="metadata_not_found_tmdb">No matching media info found; set a TMDB API Key in Playback > Media info</string>
-    <string name="metadata_tmdb_attribution">This product uses the TMDB API but is not endorsed or certified by TMDB. Metadata is cached for no more than 6 months; commercial use requires a separate license.</string>
+    <string name="metadata_attribution">Metadata sources: TMDB (this product uses the TMDB API but is not endorsed or certified by TMDB; cached no more than 6 months, commercial use requires a separate license), Bangumi, AniList, TVmaze (CC BY-SA), Wikidata / Wikipedia (CC0 / CC BY-SA), Douban (unofficial interface); machine translation by MyMemory.</string>
 </resources>

@@ -44,8 +44,13 @@ public class SettingMetadataFragment extends BaseFragment {
             refresh();
         });
         mBinding.override.setOnSwitchChangedListener(MediaMetadataSetting::putOverride);
+        mBinding.translate.setOnSwitchChangedListener(MediaMetadataSetting::putTranslateEnabled);
         mBinding.tmdb.setOnSwitchChangedListener(MediaMetadataSetting::putTmdbEnabled);
         mBinding.bangumi.setOnSwitchChangedListener(MediaMetadataSetting::putBangumiEnabled);
+        mBinding.anilist.setOnSwitchChangedListener(MediaMetadataSetting::putAniListEnabled);
+        mBinding.tvmaze.setOnSwitchChangedListener(MediaMetadataSetting::putTvMazeEnabled);
+        mBinding.wikidata.setOnSwitchChangedListener(MediaMetadataSetting::putWikidataEnabled);
+        mBinding.douban.setOnSwitchChangedListener(MediaMetadataSetting::putDoubanEnabled);
         mBinding.tmdbKey.setOnClickListener(this::onTmdbKey);
         mBinding.cacheDays.setOnClickListener(this::onCacheDays);
         mBinding.clearCache.setOnClickListener(this::onClearCache);
@@ -54,8 +59,13 @@ public class SettingMetadataFragment extends BaseFragment {
     private void refresh() {
         mBinding.enrich.setChecked(MediaMetadataSetting.isEnrichEnabled());
         mBinding.override.setChecked(MediaMetadataSetting.isOverride());
+        mBinding.translate.setChecked(MediaMetadataSetting.isTranslateEnabled());
         mBinding.tmdb.setChecked(MediaMetadataSetting.isTmdbEnabled());
         mBinding.bangumi.setChecked(MediaMetadataSetting.isBangumiEnabled());
+        mBinding.anilist.setChecked(MediaMetadataSetting.isAniListEnabled());
+        mBinding.tvmaze.setChecked(MediaMetadataSetting.isTvMazeEnabled());
+        mBinding.wikidata.setChecked(MediaMetadataSetting.isWikidataEnabled());
+        mBinding.douban.setChecked(MediaMetadataSetting.isDoubanEnabled());
         mBinding.tmdbKey.setValue(MediaMetadataSetting.getTmdbKey().isEmpty() ? getString(R.string.metadata_tmdb_key_empty) : getString(R.string.metadata_tmdb_key_set));
         mBinding.cacheDays.setValue(getString(R.string.metadata_cache_days_value, MediaMetadataSetting.getCacheDays()));
     }
