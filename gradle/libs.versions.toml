@@ -106,5 +106,5 @@ chaquo-python = { id = "com.chaquo.python", version.ref = "python" }
 [bundles]
 glide = ["glide", "glide-annotations", "glide-avif-integration", "glide-okhttp3-integration"]
 jupnp = ["org-jupnp", "org-jupnp-android", "org-jupnp-support"]
-media3 = ["media3-datasource-okhttp", "media3-datasource-rtmp", "media3-exoplayer", "media3-exoplayer-dash", "media3-exoplayer-hls", "media3-exoplayer-rtsp", "media3-exoplayer-smoothstreaming", "media3-session", "media3-transformer", "media3-ui"]
+media3 = ["media3-datasource-okhttp", "media3-exoplayer", "media3-exoplayer-dash", "media3-exoplayer-hls", "media3-exoplayer-rtsp", "media3-exoplayer-smoothstreaming", "media3-session", "media3-transformer", "media3-ui"]
 okhttp = ["okhttp", "okhttp-dnsoverhttps"]

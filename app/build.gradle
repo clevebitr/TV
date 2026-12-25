@@ -123,6 +123,12 @@ dependencies {
     implementation libs.lifecycle.service
     implementation libs.media
     implementation libs.bundles.media3
+    // 官方 rtmp-client 的 ELF 只按 4KB 对齐，需排除并改用 16KB 对齐版本
+    // agents see: .agents/memories/codes/app-build.gradle.md#rtmp-16kb
+    implementation(libs.media3.datasource.rtmp) {
+        exclude group: 'io.antmedia', module: 'rtmp-client'
+    }
+    implementation files('libs/rtmp-client-16k.aar')
     implementation libs.palette
     implementation libs.recyclerview
     implementation libs.room.runtime
