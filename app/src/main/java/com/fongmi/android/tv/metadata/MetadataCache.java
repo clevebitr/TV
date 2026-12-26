@@ -19,10 +19,13 @@ final class MetadataCache {
     static final String KIND_SEARCH = "search";
     static final String KIND_MISS = "miss";
     static final String KIND_LOCK = "lock";
+    static final String KIND_ALIAS = "alias";
 
     static final long SEARCH_TTL_MS = 24L * 60L * 60L * 1000L;
     static final long MISS_TTL_MS = 60L * 60L * 1000L;
     static final long MAX_DETAIL_TTL_MS = 180L * 24L * 60L * 60L * 1000L;
+    static final long ALIAS_TTL_MS = 30L * 24L * 60L * 60L * 1000L;
+    static final long ALIAS_MISS_TTL_MS = 6L * 60L * 60L * 1000L;
 
     private static final int L1_MAX = 128;
     private static volatile Map<String, CacheEntry> l1;
@@ -30,20 +33,50 @@ final class MetadataCache {
     private MetadataCache() {
     }
 
+    /** 详情缓存版本：新增字段（如分集资料、多源短评）或聚合补位规则变化时递增，旧缓存自动失效重新拉取。 */
+    static final String DETAIL_VERSION = "v5";
+
     static String detailKey(String provider, String externalId, int season) {
-        return "detail:" + provider + ":" + externalId + (season > 0 ? ":s" + season : "");
+        return "detail:" + DETAIL_VERSION + ":" + provider + ":" + externalId + (season > 0 ? ":s" + season : "");
     }
 
     static String mappingKey(String provider, String queryKey) {
-        return "map:" + provider + ":" + queryKey;
+        return "map:v3:" + provider + ":" + queryKey;
     }
 
     static String searchKey(String provider, String queryKey) {
-        return "search:" + provider + ":" + queryKey;
+        return "search:v3:" + provider + ":" + queryKey;
     }
 
     static String missKey(String provider, String queryKey) {
-        return "miss:" + provider + ":" + queryKey;
+        return "miss:v3:" + provider + ":" + queryKey;
+    }
+
+    /** 归一化后为空（如纯符号片名）时返回 null，避免不同符号片名共用同一个 alias 键。 */
+    /** 别名缓存版本：放宽多语言别名解析后递增，旧空结果缓存自动失效。 */
+    static final String ALIAS_VERSION = "v2";
+
+    static String aliasKey(String title) {
+        String normalized = TitleMatcher.normalize(title);
+        return normalized.isEmpty() ? null : "alias:" + ALIAS_VERSION + ":" + normalized;
+    }
+
+    /** 已缓存的英文译名；未命中返回 null，命中但解析失败返回空串。 */
+    static String getAlias(String title) {
+        String key = aliasKey(title);
+        if (key == null) return null;
+        CacheEntry entry = get(key);
+        if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
+        return entry.payloadJson == null ? "" : entry.payloadJson;
+    }
+
+    static void putAlias(String title, String english) {
+        String key = aliasKey(title);
+        if (key == null) return;
+        String value = english == null ? "" : english.trim();
+        long now = System.currentTimeMillis();
+        long ttl = value.isEmpty() ? ALIAS_MISS_TTL_MS : ALIAS_TTL_MS;
+        put(key, KIND_ALIAS, TitleMatcher.normalize(title), KIND_ALIAS, value, now, now + ttl);
     }
 
     static String lockKey(String queryKey) {
@@ -175,6 +208,13 @@ final class MetadataCache {
                     comments.add(new MediaComment(item.author, item.content, item.rating, item.time, item.votes));
                 }
             }
+            List<EpisodeInfo> episodes = new ArrayList<>();
+            if (dto.episodes != null) {
+                for (EpisodeDto item : dto.episodes) {
+                    if (item == null || item.number <= 0) continue;
+                    episodes.add(new EpisodeInfo(item.number, item.title, item.stillUrl, item.airDate));
+                }
+            }
             return MediaMetadata.builder()
                     .title(dto.title)
                     .originalTitle(dto.originalTitle)
@@ -189,6 +229,7 @@ final class MetadataCache {
                     .productionCompanies(dto.productionCompanies)
                     .cast(cast)
                     .comments(comments)
+                    .episodes(episodes)
                     .season(dto.season)
                     .rating(dto.rating)
                     .ratingCount(dto.ratingCount)
@@ -230,6 +271,7 @@ final class MetadataCache {
             candidate.title = dto.title;
             candidate.originalTitle = dto.originalTitle;
             candidate.year = dto.year;
+            candidate.season = dto.season;
             candidate.area = dto.area;
             candidate.score = dto.score;
             return candidate;
@@ -293,6 +335,15 @@ final class MetadataCache {
             item.votes = comment.getVotes();
             dto.comments.add(item);
         }
+        dto.episodes = new ArrayList<>();
+        for (EpisodeInfo info : metadata.getEpisodes()) {
+            EpisodeDto item = new EpisodeDto();
+            item.number = info.getNumber();
+            item.title = info.getTitle();
+            item.stillUrl = info.getStillUrl();
+            item.airDate = info.getAirDate();
+            dto.episodes.add(item);
+        }
         dto.season = metadata.getSeason();
         dto.rating = metadata.getRating();
         dto.ratingCount = metadata.getRatingCount();
@@ -353,6 +404,14 @@ final class MetadataCache {
         String avatarUrl;
     }
 
+    private static final class EpisodeDto {
+
+        int number;
+        String title;
+        String stillUrl;
+        String airDate;
+    }
+
     private static final class CommentDto {
 
         String author;
@@ -377,6 +436,7 @@ final class MetadataCache {
         List<String> productionCompanies;
         List<CastDto> cast;
         List<CommentDto> comments;
+        List<EpisodeDto> episodes;
         int season;
         Double rating;
         int ratingCount;

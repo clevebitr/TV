@@ -4,13 +4,23 @@
     <string name="subtitle_service_assrt">偽射手網</string>
     <string name="subtitle_service_shooter">射手網</string>
     <string name="subtitle_service_xunlei">迅雷</string>
+    <string name="subtitle_lang_chinese">中文</string>
+    <string name="subtitle_lang_traditional">繁體</string>
+    <string name="subtitle_lang_english">英文</string>
+    <string name="subtitle_lang_japanese">日文</string>
+    <string name="subtitle_lang_korean">韓文</string>
+    <string name="subtitle_lang_multi">多語言</string>
+    <string name="subtitle_lang_bilingual">雙語</string>
+    <string name="subtitle_lang_unknown">語言未知</string>
+    <string name="subtitle_external">外掛</string>
     <string name="subtitle_service_no_ready">請先設定並啟用字幕服務。</string>
     <string name="subtitle_service_invalid_token">請輸入有效的 Token。</string>
     <string name="subtitle_source_title">搜尋來源</string>
     <string name="subtitle_source_all">全部來源</string>
     <string name="subtitle_search_title">片名</string>
+    <string name="subtitle_search_season">季</string>
     <string name="subtitle_search_episode">集數</string>
-    <string name="subtitle_search_episode_invalid">請輸入集數，例如 5 或 S02E05。</string>
+    <string name="subtitle_search_episode_invalid">請輸入集數；季數留空時預設第 1 季。</string>
     <string name="subtitle_search_failed_sources">搜尋失敗：%1$s</string>
 
 </resources>

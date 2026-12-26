@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
+import androidx.media3.common.MediaMetadata;
 import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.App;
@@ -19,6 +20,8 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.DanmakuApi;
 import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.databinding.DialogDanmakuSearchBinding;
+import com.fongmi.android.tv.metadata.MediaIdentity;
+import com.fongmi.android.tv.playback.vod.VodPlaybackMedia;
 import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.ui.adapter.DanmakuAdapter;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
@@ -37,6 +40,8 @@ import okhttp3.ResponseBody;
 
 /** 通过自定义接口搜索弹幕的对话框。 */
 public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements DanmakuAdapter.OnClickListener, Callback {
+
+    private static final String SEARCH_TAG = DanmakuSearchDialog.class.getSimpleName();
 
     private final DanmakuAdapter adapter;
     private DialogDanmakuSearchBinding binding;
@@ -67,14 +72,18 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
 
     @Override
     protected void initView() {
+        if (player == null) return;
         binding.recycler.setAdapter(adapter);
         binding.recycler.setItemAnimator(null);
         binding.recycler.setHasFixedSize(false);
         binding.recycler.addItemDecoration(new SpaceItemDecoration(1, 16));
         binding.searchBar.searchSource.setVisibility(GONE);
-        String title = player.getMetadata() == null || player.getMetadata().title == null ? "" : player.getMetadata().title.toString();
-        String episode = player.getMetadata() == null || player.getMetadata().artist == null ? "" : player.getMetadata().artist.toString();
-        setText(binding.searchBar.keyword, title);
+        MediaMetadata metadata = player.getMetadata();
+        MediaIdentity identity = VodPlaybackMedia.identity(metadata).prepare();
+        String rawEpisode = metadata == null || metadata.artist == null ? "" : metadata.artist.toString();
+        String keyword = identity.getSeason() > 0 ? identity.getTitle() + " 第" + identity.getSeason() + "季" : identity.getTitle();
+        String episode = rawEpisode.isEmpty() ? identity.getEpisodeTag() : rawEpisode;
+        setText(binding.searchBar.keyword, keyword);
         setText(binding.searchBar.episode, episode);
         Util.showKeyboard(binding.searchBar.keyword);
     }
@@ -121,40 +130,47 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
         showProgress();
         adapter.clear();
         Util.hideKeyboard(binding.searchBar.keyword);
-        DanmakuApi.newCall(keyword, episode).enqueue(this);
+        DanmakuApi.newCall(keyword, episode, SEARCH_TAG).enqueue(this);
     }
 
     private void onSuccess(List<Danmaku> items) {
+        if (binding == null || !isAdded()) return;
         adapter.addAll(items);
         hideProgress(items.isEmpty());
         if (!items.isEmpty()) binding.recycler.requestFocus();
     }
 
-    private void onError(Exception e) {
+    private void onError() {
+        if (binding == null || !isAdded()) return;
         hideProgress(true);
-        Notify.show(e.getMessage());
+        Notify.show(ResUtil.getString(R.string.error_empty));
     }
 
     @Override
     public void onResponse(@NonNull Call call, @NonNull Response response) {
+        if (call.isCanceled()) return;
         try (ResponseBody body = response.body()) {
-            if (body == null) throw new Exception(ResUtil.getString(R.string.error_empty));
+            if (!response.isSuccessful()) throw new IOException(ResUtil.getString(R.string.error_empty));
+            if (body == null) throw new IOException(ResUtil.getString(R.string.error_empty));
             List<Danmaku> items = Danmaku.arrayFrom(body.string());
-            if (items.isEmpty()) throw new Exception(ResUtil.getString(R.string.error_empty));
+            if (items.isEmpty()) throw new IOException(ResUtil.getString(R.string.error_empty));
             App.post(() -> onSuccess(items));
         } catch (Exception e) {
-            App.post(() -> onError(e));
+            App.post(this::onError);
         }
     }
 
     @Override
     public void onFailure(@NonNull Call call, @NonNull IOException e) {
-        App.post(() -> onError(e));
+        if (call.isCanceled()) return;
+        App.post(this::onError);
     }
 
     @Override
     public void onDestroyView() {
+        DanmakuApi.cancel(SEARCH_TAG);
+        binding = null;
+        player = null;
         super.onDestroyView();
-        DanmakuApi.cancel();
     }
 }

@@ -22,8 +22,10 @@ final class BangumiProvider implements MetadataProvider {
 
     static final String ID = "bangumi";
     private static final String BASE = "https://api.bgm.tv";
+    private static final String NEXT_BASE = "https://next.bgm.tv";
     private static final String USER_AGENT = "clevebitr/TV/5.9.8 (Android) (https://github.com/clevebitr/TV)";
     private static final String ATTRIBUTION = "Bangumi (bgm.tv)";
+    private static final int REVIEW_LIMIT = 5;
 
     @Override
     public String id() {
@@ -43,6 +45,11 @@ final class BangumiProvider implements MetadataProvider {
     @Override
     public boolean isAvailable() {
         return MediaMetadataSetting.isBangumiEnabled();
+    }
+
+    @Override
+    public boolean providesReviews() {
+        return true;
     }
 
     @Override
@@ -102,11 +109,76 @@ final class BangumiProvider implements MetadataProvider {
             }
             try {
                 MediaMetadata metadata = parseDetail(query, externalId, body);
-                callback.onResult(metadata, metadata == null);
+                if (metadata == null) {
+                    callback.onResult(null, true);
+                    return;
+                }
+                // 短评属于增强信息，单独请求失败时仍返回无短评的详情
+                fetchComments(metadata.getExternalId().isEmpty() ? externalId : metadata.getExternalId(), priority, comments -> {
+                    try {
+                        callback.onResult(comments.isEmpty() ? metadata : metadata.toBuilder().comments(comments).build(), false);
+                    } catch (Throwable ignored) {
+                        callback.onResult(metadata, false);
+                    }
+                });
             } catch (Throwable ignored) {
                 callback.onResult(null, true);
             }
         });
+    }
+
+    /** 新版接口的条目吐槽箱，取前 5 条短评；评分由 10 分制折算为 1~5 星。 */
+    private void fetchComments(String externalId, RequestScheduler.Priority priority, CommentCallback callback) {
+        HttpUrl base = HttpUrl.parse(NEXT_BASE + "/p1/subjects/" + externalId + "/comments");
+        if (base == null) {
+            callback.onResult(Collections.emptyList());
+            return;
+        }
+        HttpUrl url = base.newBuilder()
+                .addQueryParameter("limit", String.valueOf(REVIEW_LIMIT))
+                .addQueryParameter("offset", "0")
+                .build();
+        Request request = new Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "application/json")
+                .get()
+                .build();
+        RequestScheduler.get().enqueue(ID, "comments:" + externalId, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(Collections.emptyList());
+                return;
+            }
+            try {
+                callback.onResult(parseComments(body));
+            } catch (Throwable ignored) {
+                callback.onResult(Collections.emptyList());
+            }
+        });
+    }
+
+    private List<MediaComment> parseComments(String body) {
+        JsonArray data = JsonSupport.arr(JsonSupport.parseObject(body), "data");
+        if (data == null) return Collections.emptyList();
+        List<MediaComment> comments = new ArrayList<>();
+        for (JsonElement element : data) {
+            if (comments.size() >= REVIEW_LIMIT) break;
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            String content = JsonSupport.clip(JsonSupport.str(item, "comment"), 500);
+            if (content.isEmpty()) continue;
+            JsonObject user = JsonSupport.obj(item, "user");
+            String author = JsonSupport.firstNonEmpty(JsonSupport.str(user, "nickname"), JsonSupport.str(user, "username"));
+            int rate = JsonSupport.integer(item, "rate");
+            Double rating = rate > 0 ? Math.min(5.0, Math.max(1.0, rate / 2.0)) : null;
+            String time = JsonSupport.formatEpochDate(JsonSupport.longValue(item, "updatedAt"));
+            comments.add(new MediaComment(author, content, rating, time, 0));
+        }
+        return comments;
+    }
+
+    private interface CommentCallback {
+        void onResult(List<MediaComment> comments);
     }
 
     private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {

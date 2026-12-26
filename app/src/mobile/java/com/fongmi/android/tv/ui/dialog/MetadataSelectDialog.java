@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.content.Context;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 
@@ -9,11 +10,13 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.viewbinding.ViewBinding;
 
+import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.DialogMetadataSelectBinding;
 import com.fongmi.android.tv.metadata.MediaCandidate;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.ui.adapter.MetadataCandidateAdapter;
+import com.fongmi.android.tv.utils.ResUtil;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.List;
@@ -97,11 +100,18 @@ public final class MetadataSelectDialog extends BaseAlertDialog implements Metad
         binding.progress.setVisibility(View.VISIBLE);
         binding.empty.setVisibility(View.GONE);
         binding.recycler.setVisibility(View.GONE);
+        binding.failedSources.setVisibility(View.GONE);
         MediaMetadataService.get().candidates(vod, keyword, new MediaMetadataService.CandidatesCallback() {
             @Override
             public void onResult(List<MediaCandidate> candidates) {
                 if (current != token || binding == null) return;
                 render(candidates);
+            }
+
+            @Override
+            public void onFailedSources(List<String> sources) {
+                if (current != token || binding == null) return;
+                renderFailedSources(sources);
             }
 
             @Override
@@ -123,6 +133,17 @@ public final class MetadataSelectDialog extends BaseAlertDialog implements Metad
         binding.progress.setVisibility(View.GONE);
         binding.empty.setVisibility(View.GONE);
         binding.recycler.setVisibility(View.VISIBLE);
+    }
+
+    /** 把请求失败的来源列在面板里，避免与「该来源确实没有此条目」混淆。 */
+    private void renderFailedSources(List<String> sources) {
+        if (binding == null) return;
+        if (sources == null || sources.isEmpty()) {
+            binding.failedSources.setVisibility(View.GONE);
+            return;
+        }
+        binding.failedSources.setText(ResUtil.getString(R.string.metadata_select_failed_sources, TextUtils.join("、", sources)));
+        binding.failedSources.setVisibility(View.VISIBLE);
     }
 
     @Override

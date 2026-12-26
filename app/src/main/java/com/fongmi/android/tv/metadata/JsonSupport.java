@@ -122,6 +122,24 @@ final class JsonSupport {
         return text.trim();
     }
 
+    /** 截断过长正文，避免长评把详情缓存撑大；界面只展示前四行。 */
+    static String clip(String text, int max) {
+        if (text == null) return "";
+        String value = text.trim();
+        if (max <= 0 || value.length() <= max) return value;
+        return value.substring(0, max - 1) + "\u2026";
+    }
+
+    /** 秒级时间戳格式化为 yyyy-MM-dd，供短评时间展示统一使用。 */
+    static String formatEpochDate(long seconds) {
+        if (seconds <= 0) return "";
+        try {
+            return java.time.Instant.ofEpochSecond(seconds).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     static String imageUrl(String base, String path) {
         if (path == null) return null;
         String value = path.trim();

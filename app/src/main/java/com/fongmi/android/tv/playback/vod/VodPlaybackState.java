@@ -9,6 +9,7 @@ import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.History;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.setting.PlayerSetting;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -172,8 +173,18 @@ public class VodPlaybackState {
     void applyQuality(VodPlayRequest request, Result result) {
         var url = result.getUrl();
         if (url.getValues().isEmpty()) return;
-        if (result.getYouTubeDirectQuality() == null) url.set(request.getQualityPosition());
+        if (result.getYouTubeDirectQuality() == null) url.set(rememberedQualityPosition(request, url));
         else request.applyYouTubeQuality(result);
+    }
+
+    /** 用户未显式指定清晰度（位置 0）时，按记住的清晰度名称匹配，匹配不到保持原逻辑。 */
+    private int rememberedQualityPosition(VodPlayRequest request, com.fongmi.android.tv.bean.Url url) {
+        int position = request.getQualityPosition();
+        if (position > 0 || !PlayerSetting.isRememberQuality() || url.getValues().size() <= 1) return position;
+        String saved = PlayerSetting.getQualityName();
+        if (saved.isEmpty()) return position;
+        for (int i = 0; i < url.getValues().size(); i++) if (saved.equals(url.n(i))) return i;
+        return position;
     }
 
     void setQualityPosition(int qualityPosition) {

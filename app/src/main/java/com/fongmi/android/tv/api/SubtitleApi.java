@@ -2,14 +2,17 @@ package com.fongmi.android.tv.api;
 
 import androidx.annotation.NonNull;
 
+import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.SubtitleSearchItem;
 import com.fongmi.android.tv.bean.SubtitleSearchPage;
 import com.fongmi.android.tv.impl.ApiCallback;
+import com.fongmi.android.tv.metadata.TitleDictionary;
 import com.fongmi.android.tv.setting.SubtitleServiceSetting.Option;
 import com.fongmi.android.tv.setting.SubtitleServiceSetting.Service;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.SubtitleArchive;
+import com.fongmi.android.tv.utils.SubtitleName;
 import com.github.catvod.net.Download;
 import com.github.catvod.net.NetOptions;
 import com.github.catvod.net.OkHttp;
@@ -74,26 +77,70 @@ public final class SubtitleApi {
             result.accept(new SearchResult(List.of(), Map.of(), List.of()));
             return;
         }
+        boolean alias = needsEnglishAlias(sources, query);
         boolean preferChinese = offsets.isEmpty() && Locale.getDefault().getLanguage().equals("zh") && sources.stream().anyMatch(option -> option.service() == Service.SUBTITLEDB);
-        SearchBatch batch = new SearchBatch(sources, preferChinese, result);
-        for (Option option : sources) searchSource(id, option, query, offsets.getOrDefault(option.service(), 0), batch);
+        SearchBatch batch = new SearchBatch(id, requestId, sources, preferChinese, result);
+        // 中文关键词源不依赖英文别名，立即发起；英文类源延后到别名回调后再发，计数已覆盖全部源
+        for (Option option : sources) {
+            if (alias && usesEnglishKeyword(option.service())) continue;
+            searchSource(id, option, query, query, offsets.getOrDefault(option.service(), 0), batch);
+        }
         if (preferChinese) enqueue(id, SubtitleServiceSource.subtitleDbSearch(query, 0, "zh,zt,zc,za"), batch::onPreferredPage, e -> batch.onPreferredError());
+        if (!alias) return;
+        // TitleDictionary 回调在后台线程，统一切回主线程发起请求；别名失败或为空时回落原关键词
+        TitleDictionary.resolve(query.title(), english -> {
+            if (id != requestId.get()) return;
+            App.post(() -> startEnglishSources(id, sources, query, english, offsets, batch));
+        });
     }
 
-    private void searchSource(int id, Option option, SubtitleQuery query, int pos, SearchBatch batch) {
+    private void startEnglishSources(int id, List<Option> sources, SubtitleQuery query, String english, Map<Service, Integer> offsets, SearchBatch batch) {
+        if (id != requestId.get()) return;
+        SubtitleQuery englishQuery = english == null || english.isEmpty() ? query : new SubtitleQuery(english, query.season(), query.episode());
+        for (Option option : sources) {
+            if (!usesEnglishKeyword(option.service())) continue;
+            searchSource(id, option, query, englishQuery, offsets.getOrDefault(option.service(), 0), batch);
+        }
+    }
+
+    private boolean needsEnglishAlias(List<Option> sources, SubtitleQuery query) {
+        String title = query.title() == null ? "" : query.title();
+        boolean chinese = false;
+        for (int i = 0; i < title.length(); i++) {
+            char c = title.charAt(i);
+            if (c >= 0x4E00 && c <= 0x9FFF) {
+                chinese = true;
+                break;
+            }
+        }
+        if (!chinese) return false;
+        for (Option option : sources) if (usesEnglishKeyword(option.service())) return true;
+        return false;
+    }
+
+    private static boolean usesEnglishKeyword(Service service) {
+        return switch (service) {
+            case SUBDL, OPENSUBTITLES, SUBSOURCE, GESTDOWN, SUBTIS, SUBTITLECAT -> true;
+            default -> false;
+        };
+    }
+
+    private void searchSource(int id, Option option, SubtitleQuery query, SubtitleQuery englishQuery, int pos, SearchBatch batch) {
         Service service = option.service();
+        SubtitleQuery target = usesEnglishKeyword(service) ? englishQuery : query;
         Consumer<SubtitleSearchPage> success = page -> batch.onPage(service, page);
         Consumer<Exception> error = e -> batch.onError(service);
         switch (service) {
-            case ASSRT -> lookupAssrt(id, AssrtSource.search(option, query.title(), pos), AssrtMirrorSource.search(query.title(), pos), success, error);
-            case SHOOTER -> enqueue(id, SubtitleServiceSource.shooterSearch(query.title()), success, error);
-            case XUNLEI -> enqueue(id, SubtitleServiceSource.xunleiSearch(query), success, error);
-            case SUBDL -> enqueue(id, SubtitleServiceSource.subdlSearch(option, query), success, error);
-            case SUBTITLEDB -> enqueue(id, SubtitleServiceSource.subtitleDbSearch(query, pos, ""), success, error);
-            case GESTDOWN -> lookupTitle(id, SubtitleServiceSource.gestdownLookup(query), success, error);
-            case SUBTIS -> lookupTitle(id, SubtitleServiceSource.subtisLookup(query.title()), success, error);
-            case OPENSUBTITLES -> enqueue(id, SubtitleServiceSource.openSubtitlesSearch(option, query), success, error);
-            case SUBSOURCE -> lookupTitle(id, SubtitleServiceSource.subSourceLookup(option, query), success, error);
+            case ASSRT -> lookupAssrt(id, AssrtSource.search(option, target.title(), pos), AssrtMirrorSource.search(target.title(), pos), success, error);
+            case SHOOTER -> enqueue(id, SubtitleServiceSource.shooterSearch(target.title()), success, error);
+            case XUNLEI -> enqueue(id, SubtitleServiceSource.xunleiSearch(target), success, error);
+            case SUBDL -> enqueue(id, SubtitleServiceSource.subdlSearch(option, target), success, error);
+            case SUBTITLEDB -> enqueue(id, SubtitleServiceSource.subtitleDbSearch(target, pos, ""), success, error);
+            case GESTDOWN -> lookupTitle(id, SubtitleServiceSource.gestdownLookup(target), success, error);
+            case SUBTIS -> lookupTitle(id, SubtitleServiceSource.subtisLookup(target.title()), success, error);
+            case OPENSUBTITLES -> enqueue(id, SubtitleServiceSource.openSubtitlesSearch(option, target), success, error);
+            case SUBSOURCE -> lookupTitle(id, SubtitleServiceSource.subSourceLookup(option, target), success, error);
+            case SUBTITLECAT -> enqueue(id, SubtitleServiceSource.subtitleCatSearch(target), success, error);
         }
     }
 
@@ -224,7 +271,8 @@ public final class SubtitleApi {
 
     private void selectAssrtMember(HttpUrl url, List<SubtitleSearchItem> files, Consumer<List<SubtitleSearchItem>> success, Consumer<Exception> error) {
         String name = AssrtDownloadSource.filename(url);
-        List<SubtitleSearchItem> matches = files.stream().filter(file -> name.equals(file.getName())).toList();
+        String cleaned = SubtitleName.clean(name);
+        List<SubtitleSearchItem> matches = files.stream().filter(file -> name.equals(file.getRawName()) || cleaned.equals(file.getName())).toList();
         if (matches.size() == 1) success.accept(matches);
         else error.accept(new IOException("ASSRT subtitle file unavailable"));
     }
@@ -247,10 +295,23 @@ public final class SubtitleApi {
 
     private void resolveFile(int id, Option option, SubtitleSearchItem item, Consumer<SubtitleSearchItem> success, Consumer<Exception> error) {
         if (item.getService() == Service.OPENSUBTITLES && !item.hasUrl()) enqueue(id, SubtitleServiceSource.resolveOpenSubtitles(option, item), success, error);
-        else success.accept(item);
+        else if (item.getService() == Service.SUBTITLECAT && isSubtitleCatPage(item.getUrl())) {
+            try {
+                enqueue(id, SubtitleServiceSource.subtitleCatResolve(item), success, error);
+            } catch (Exception e) {
+                error.accept(e);
+            }
+        } else success.accept(item);
+    }
+
+    private static boolean isSubtitleCatPage(String url) {
+        HttpUrl parsed = HttpUrl.parse(url == null ? "" : url);
+        if (parsed != null) return parsed.isHttps() && parsed.encodedPath().endsWith(".html");
+        return url != null && url.startsWith("https://") && url.endsWith(".html");
     }
 
     private static Request downloadRequest(Option option, SubtitleSearchItem item) {
+        if (item.getService() == Service.SUBTITLECAT) return SubtitleServiceSource.subtitleCatDownload(item);
         if (needsDownloadKey(item)) return SubtitleServiceSource.subSourceDownload(option, item.getUrl());
         return new Request.Builder().url(item.getUrl()).build();
     }
@@ -343,41 +404,57 @@ public final class SubtitleApi {
 
     static final class SearchBatch {
 
+        private final int id;
+        private final AtomicInteger currentId;
         private final List<Option> options;
         private final Consumer<SearchResult> result;
         private final EnumMap<Service, SubtitleSearchPage> pages = new EnumMap<>(Service.class);
         private final Set<Service> failures = EnumSet.noneOf(Service.class);
 
         private int pending;
+        private boolean completed;
         private List<SubtitleSearchItem> preferred = List.of();
 
-        SearchBatch(List<Option> options, boolean preferChinese, Consumer<SearchResult> result) {
+        SearchBatch(int id, AtomicInteger currentId, List<Option> options, boolean preferChinese, Consumer<SearchResult> result) {
+            this.id = id;
+            this.currentId = currentId;
             this.options = options;
             this.result = result;
             this.pending = options.size() + (preferChinese ? 1 : 0);
         }
 
-        void onPage(Service service, SubtitleSearchPage page) {
+        synchronized void onPage(Service service, SubtitleSearchPage page) {
+            if (completed) return;
             pages.put(service, page);
             complete();
         }
 
-        void onPreferredPage(SubtitleSearchPage page) {
+        synchronized void onPreferredPage(SubtitleSearchPage page) {
+            if (completed) return;
             preferred = page.getItems();
             complete();
         }
 
-        void onPreferredError() {
+        synchronized void onPreferredError() {
             complete();
         }
 
-        void onError(Service service) {
+        synchronized void onError(Service service) {
+            if (completed) return;
             failures.add(service);
             complete();
         }
 
         private void complete() {
-            if (--pending == 0) result.accept(mergePages());
+            if (completed || pending <= 0) return;
+            if (--pending != 0) return;
+            completed = true;
+            if (id != currentId.get()) return;
+            SearchResult merged = mergePages();
+            // 统一投递到主线程回调，避免后台线程直接触发 UI 逻辑
+            App.post(() -> {
+                if (id == currentId.get()) result.accept(merged);
+            });
         }
 
         private SearchResult mergePages() {

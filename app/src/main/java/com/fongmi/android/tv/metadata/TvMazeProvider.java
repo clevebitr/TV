@@ -20,6 +20,9 @@ final class TvMazeProvider implements MetadataProvider {
     static final String ID = "tvmaze";
     private static final String BASE = "https://api.tvmaze.com";
     private static final String ATTRIBUTION = "TV show data provided by TVmaze.com (CC BY-SA)";
+    /** 国内直连 static.tvmaze.com 极慢，剧照统一经 wsrv.nl 图片代理切到 320 宽。 */
+    private static final String IMAGE_PROXY = "https://wsrv.nl/?url=";
+    private static final String IMAGE_HOST = "static.tvmaze.com/";
 
     @Override
     public String id() {
@@ -52,8 +55,8 @@ final class TvMazeProvider implements MetadataProvider {
             requestShows(query, keyword, priority, callback);
             return;
         }
-        // TVmaze 不认中文关键词，先用 Wikidata 拿英文原名再搜，失败时回落原关键词
-        WikidataTitle.resolve(keyword, priority, english -> {
+        // TVmaze 不认中文关键词，先经译名解析拿英文原名再搜，失败时回落原关键词
+        TitleDictionary.resolve(keyword, priority, english -> {
             if (english.isEmpty() || english.equalsIgnoreCase(keyword)) {
                 requestShows(query, keyword, priority, callback);
                 return;
@@ -93,7 +96,11 @@ final class TvMazeProvider implements MetadataProvider {
             callback.onResult(null, true);
             return;
         }
-        HttpUrl url = base.newBuilder().addQueryParameter("embed[]", "cast").build();
+        HttpUrl url = base.newBuilder()
+                .addQueryParameter("embed[]", "cast")
+                .addQueryParameter("embed[]", "seasons")
+                .addQueryParameter("embed[]", "episodes")
+                .build();
         Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
         RequestScheduler.get().enqueue(ID, "detail:" + externalId, priority, request, (body, failed) -> {
             if (failed || body == null) {
@@ -106,12 +113,23 @@ final class TvMazeProvider implements MetadataProvider {
                     callback.onResult(null, true);
                     return;
                 }
-                if (query.season <= 0 || !"tv".equals(query.mediaType)) {
+                if (!"tv".equals(query.mediaType)) {
                     callback.onResult(builder.build(), false);
                     return;
                 }
-                // 第 N 季：用季简介、季海报与首播年覆盖整部剧的对应字段，其余沿用剧集资料
-                fetchSeason(query, externalId, priority, season -> {
+                int seasonNumber = query.season > 0 ? query.season : singleSeasonNumber(body);
+                if (seasonNumber <= 0) {
+                    callback.onResult(builder.build(), false);
+                    return;
+                }
+                SeasonData embedded = embeddedSeason(body, seasonNumber);
+                if (embedded != null) {
+                    callback.onResult(applySeason(builder, embedded).build(), false);
+                    return;
+                }
+                // 响应未嵌入季信息时退回单独请求季与分集接口
+                VodQuery target = query.withSeason(seasonNumber);
+                fetchSeason(target, externalId, priority, season -> {
                     try {
                         callback.onResult(applySeason(builder, season).build(), false);
                     } catch (Throwable ignored) {
@@ -137,11 +155,124 @@ final class TvMazeProvider implements MetadataProvider {
                 return;
             }
             try {
-                callback.onResult(findSeason(body, query.season));
+                JsonObject season = findSeason(body, query.season);
+                if (season == null) {
+                    callback.onResult(null);
+                    return;
+                }
+                String seasonId = JsonSupport.str(season, "id");
+                if (seasonId.isEmpty()) {
+                    callback.onResult(new SeasonData(season, List.of()));
+                    return;
+                }
+                fetchSeasonEpisodes(seasonId, season, priority, callback);
             } catch (Throwable ignored) {
                 callback.onResult(null);
             }
         });
+    }
+
+    private void fetchSeasonEpisodes(String seasonId, JsonObject season, RequestScheduler.Priority priority, SeasonCallback callback) {
+        HttpUrl base = HttpUrl.parse(BASE + "/seasons/" + seasonId + "/episodes");
+        if (base == null) {
+            callback.onResult(new SeasonData(season, List.of()));
+            return;
+        }
+        Request request = new Request.Builder().url(base).header("Accept", "application/json").build();
+        RequestScheduler.get().enqueue(ID, "episodes:" + seasonId, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(new SeasonData(season, List.of()));
+                return;
+            }
+            try {
+                callback.onResult(new SeasonData(season, parseEpisodes(body)));
+            } catch (Throwable ignored) {
+                callback.onResult(new SeasonData(season, List.of()));
+            }
+        });
+    }
+
+    /** 韩文/日文假名/西里尔等非拉丁文字，TVmaze 按原名命中后无法用标题相似度评分。 */
+    private static boolean hasHangulKana(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= 0xAC00 && c <= 0xD7A3) return true;
+            if (c >= 0x3040 && c <= 0x30FF) return true;
+            if (c >= 0x0400 && c <= 0x04FF) return true;
+        }
+        return false;
+    }
+
+    /** 未明确季号时，响应里只有一个正季号才自动采用（多数韩剧/迷你剧为单季）。 */
+    private int singleSeasonNumber(String body) {
+        JsonObject root = JsonSupport.parseObject(body);
+        JsonObject embedded = JsonSupport.obj(root, "_embedded");
+        if (embedded == null) return 0;
+        JsonArray seasons = JsonSupport.arr(embedded, "seasons");
+        if (seasons == null) return 0;
+        int found = 0;
+        int count = 0;
+        for (JsonElement element : seasons) {
+            if (element == null || !element.isJsonObject()) continue;
+            int number = JsonSupport.integer(element.getAsJsonObject(), "number");
+            if (number <= 0) continue;
+            count++;
+            found = number;
+        }
+        return count == 1 ? found : 0;
+    }
+
+    @Nullable
+    private SeasonData embeddedSeason(String body, int number) {
+        JsonObject root = JsonSupport.parseObject(body);
+        JsonObject embedded = JsonSupport.obj(root, "_embedded");
+        if (embedded == null) return null;
+        JsonObject season = null;
+        JsonArray seasons = JsonSupport.arr(embedded, "seasons");
+        if (seasons != null) {
+            for (JsonElement element : seasons) {
+                if (element == null || !element.isJsonObject()) continue;
+                JsonObject item = element.getAsJsonObject();
+                if (JsonSupport.integer(item, "number") == number) {
+                    season = item;
+                    break;
+                }
+            }
+        }
+        if (season == null) return null;
+        List<EpisodeInfo> episodes = parseEpisodes(JsonSupport.arr(embedded, "episodes"), number);
+        // 嵌入数据缺少该季分集时返回 null，让 detail 回退到单独的分集接口
+        if (episodes.isEmpty()) return null;
+        return new SeasonData(season, episodes);
+    }
+
+    private List<EpisodeInfo> parseEpisodes(String body) {
+        return parseEpisodes(JsonSupport.parseArray(body), 0);
+    }
+
+    private List<EpisodeInfo> parseEpisodes(@Nullable JsonArray array, int seasonFilter) {
+        if (array == null) return List.of();
+        List<EpisodeInfo> episodes = new ArrayList<>();
+        for (JsonElement element : array) {
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            if (seasonFilter > 0 && JsonSupport.integer(item, "season") != seasonFilter) continue;
+            int number = JsonSupport.integer(item, "number");
+            if (number <= 0) continue;
+            JsonObject image = JsonSupport.obj(item, "image");
+            String still = imageUrl(JsonSupport.firstNonEmpty(JsonSupport.str(image, "medium"), JsonSupport.str(image, "original")), 320);
+            episodes.add(new EpisodeInfo(number, JsonSupport.str(item, "name"), still, JsonSupport.str(item, "airdate")));
+        }
+        return episodes;
+    }
+
+    @Nullable
+    private static String imageUrl(String url, int width) {
+        if (url == null || url.isEmpty()) return null;
+        int index = url.indexOf(IMAGE_HOST);
+        String source = index >= 0 ? url.substring(index) : url.replaceFirst("^https?://", "");
+        return IMAGE_PROXY + source + "&w=" + width + "&output=jpg";
     }
 
     private JsonObject findSeason(String body, int number) {
@@ -155,21 +286,34 @@ final class TvMazeProvider implements MetadataProvider {
         return null;
     }
 
-    private MediaMetadata.Builder applySeason(MediaMetadata.Builder builder, JsonObject season) {
-        if (season == null) return builder;
+    private MediaMetadata.Builder applySeason(MediaMetadata.Builder builder, SeasonData data) {
+        if (data == null || data.season == null) return builder;
+        JsonObject season = data.season;
         String overview = JsonSupport.stripHtml(JsonSupport.str(season, "summary"));
         if (!overview.isEmpty()) builder.overview(overview);
         JsonObject image = JsonSupport.obj(season, "image");
-        String poster = JsonSupport.firstNonEmpty(JsonSupport.str(image, "original"), JsonSupport.str(image, "medium"));
-        if (!poster.isEmpty()) builder.posterUrl(poster);
+        String poster = imageUrl(JsonSupport.firstNonEmpty(JsonSupport.str(image, "original"), JsonSupport.str(image, "medium")), 500);
+        if (poster != null) builder.posterUrl(poster);
         int year = TitleMatcher.parseYear(JsonSupport.str(season, "premiereDate"));
         if (year > 0) builder.year(String.valueOf(year));
+        if (!data.episodes.isEmpty()) builder.episodes(data.episodes);
         return builder;
     }
 
-    /** 季信息拉取回调，未命中季时传 null。 */
+    /** 季信息与分集资料，未命中季时传 null。 */
+    private static final class SeasonData {
+
+        final JsonObject season;
+        final List<EpisodeInfo> episodes;
+
+        SeasonData(JsonObject season, List<EpisodeInfo> episodes) {
+            this.season = season;
+            this.episodes = episodes;
+        }
+    }
+
     private interface SeasonCallback {
-        void onResult(@Nullable JsonObject season);
+        void onResult(@Nullable SeasonData data);
     }
 
     private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {
@@ -194,7 +338,16 @@ final class TvMazeProvider implements MetadataProvider {
             candidate.originalTitle = "";
             candidate.year = year;
             candidate.area = area;
-            candidate.score = TitleMatcher.score(query, title, "", year, "tv", area);
+            double score = TitleMatcher.score(query, title, "", year, "tv", area);
+            // TVmaze 已按别名或韩/日文原名命中时，首位候选在年份一致或非拉丁别名时兜底提分
+            String alias = query.alias;
+            boolean aliasSearch = !alias.isEmpty();
+            boolean nonLatinAlias = aliasSearch ? hasHangulKana(alias) : hasHangulKana(query.searchTitle);
+            if (candidates.isEmpty() && (aliasSearch || nonLatinAlias)) {
+                boolean yearMatch = query.year > 0 && year > 0 && Math.abs(year - query.year) <= 1;
+                if (yearMatch || nonLatinAlias) score = Math.max(score, 90.0);
+            }
+            candidate.score = score;
             candidate.season = query.season;
             candidates.add(candidate);
         }
@@ -211,8 +364,7 @@ final class TvMazeProvider implements MetadataProvider {
         String yearText = year > 0 ? String.valueOf(year) : "";
 
         JsonObject image = JsonSupport.obj(root, "image");
-        String poster = JsonSupport.firstNonEmpty(JsonSupport.str(image, "original"), JsonSupport.str(image, "medium"));
-        if (poster.isEmpty()) poster = null;
+        String poster = imageUrl(JsonSupport.firstNonEmpty(JsonSupport.str(image, "original"), JsonSupport.str(image, "medium")), 500);
 
         List<String> genres = new ArrayList<>();
         JsonArray genreArray = JsonSupport.arr(root, "genres");
@@ -236,8 +388,8 @@ final class TvMazeProvider implements MetadataProvider {
                 JsonObject character = JsonSupport.obj(item, "character");
                 String role = JsonSupport.str(character, "name");
                 JsonObject personImage = JsonSupport.obj(person, "image");
-                String avatar = JsonSupport.firstNonEmpty(JsonSupport.str(personImage, "medium"), JsonSupport.str(personImage, "original"));
-                cast.add(new CastMember(name, role, avatar.isEmpty() ? null : avatar));
+                String avatar = imageUrl(JsonSupport.firstNonEmpty(JsonSupport.str(personImage, "medium"), JsonSupport.str(personImage, "original")), 160);
+                cast.add(new CastMember(name, role, avatar));
             }
         }
 

@@ -22,6 +22,7 @@ final class AniListProvider implements MetadataProvider {
     static final String ID = "anilist";
     private static final String ENDPOINT = "https://graphql.anilist.co";
     private static final String ATTRIBUTION = "AniList (anilist.co)";
+    private static final int REVIEW_LIMIT = 5;
 
     private static final String SEARCH_QUERY = """
             query ($search: String) {
@@ -67,6 +68,17 @@ final class AniListProvider implements MetadataProvider {
                     voiceActors(language: JAPANESE) { name { full } }
                   }
                 }
+                reviews(perPage: 5, sort: RATING_DESC) {
+                  nodes {
+                    id
+                    summary
+                    body(asHtml: false)
+                    score
+                    rating
+                    createdAt
+                    user { name }
+                  }
+                }
               }
             }
             """;
@@ -89,6 +101,11 @@ final class AniListProvider implements MetadataProvider {
     @Override
     public boolean isAvailable() {
         return MediaMetadataSetting.isAniListEnabled();
+    }
+
+    @Override
+    public boolean providesReviews() {
+        return true;
     }
 
     @Override
@@ -264,6 +281,7 @@ final class AniListProvider implements MetadataProvider {
         int averageScore = JsonSupport.integer(media, "averageScore");
         Double rating = averageScore > 0 ? averageScore / 10.0 : null;
         int popularity = JsonSupport.integer(media, "popularity");
+        List<MediaComment> comments = parseReviews(media);
 
         return MediaMetadata.builder()
                 .title(title)
@@ -278,6 +296,7 @@ final class AniListProvider implements MetadataProvider {
                 .writers(new ArrayList<>(writers))
                 .productionCompanies(companies)
                 .cast(cast)
+                .comments(comments)
                 .rating(rating)
                 .ratingCount(popularity)
                 .ratingSource("AniList")
@@ -289,6 +308,29 @@ final class AniListProvider implements MetadataProvider {
                 .attribution(ATTRIBUTION)
                 .fetchedAt(System.currentTimeMillis())
                 .build();
+    }
+
+    /** 解析媒体评价，正文为空时退回短标题；score 为百分制，折算为 1~5 星。 */
+    private List<MediaComment> parseReviews(JsonObject media) {
+        JsonObject reviews = JsonSupport.obj(media, "reviews");
+        JsonArray nodes = JsonSupport.arr(reviews, "nodes");
+        if (nodes == null) return List.of();
+        List<MediaComment> comments = new ArrayList<>();
+        for (JsonElement element : nodes) {
+            if (comments.size() >= REVIEW_LIMIT) break;
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            String body = JsonSupport.clip(JsonSupport.stripHtml(JsonSupport.str(item, "body")), 500);
+            String content = body.isEmpty() ? JsonSupport.str(item, "summary") : body;
+            if (content.isEmpty()) continue;
+            JsonObject user = JsonSupport.obj(item, "user");
+            String author = JsonSupport.str(user, "name");
+            double score = JsonSupport.dbl(item, "score");
+            Double rating = score > 0 ? Math.min(5.0, Math.max(1.0, score / 20.0)) : null;
+            String time = JsonSupport.formatEpochDate(JsonSupport.longValue(item, "createdAt"));
+            comments.add(new MediaComment(author, content, rating, time, JsonSupport.integer(item, "rating")));
+        }
+        return comments;
     }
 
     private static List<String> titles(JsonObject media) {

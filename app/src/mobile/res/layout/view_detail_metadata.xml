@@ -184,6 +184,17 @@
             android:orientation="horizontal"
             app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
             tools:listitem="@layout/adapter_detail_cast" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/castEmpty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/metadata_no_cast"
+            android:textColor="@color/white_60"
+            android:textSize="13sp"
+            android:visibility="gone"
+            tools:visibility="visible" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
     <androidx.appcompat.widget.LinearLayoutCompat

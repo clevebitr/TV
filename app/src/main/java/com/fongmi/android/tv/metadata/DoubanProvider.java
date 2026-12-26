@@ -44,6 +44,11 @@ final class DoubanProvider implements MetadataProvider {
     }
 
     @Override
+    public boolean providesReviews() {
+        return true;
+    }
+
+    @Override
     public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         HttpUrl base = HttpUrl.parse(SUGGEST_BASE);
         if (base == null) {
@@ -172,10 +177,11 @@ final class DoubanProvider implements MetadataProvider {
             // 详情接口按查询类型请求，候选类型保持与详情路径一致，只在评分时参考接口返回的类型。
             candidate.mediaType = query.mediaType;
             candidate.title = title;
-            candidate.originalTitle = "";
+            candidate.originalTitle = JsonSupport.str(item, "sub_title");
             candidate.year = year;
             candidate.area = "";
-            candidate.score = TitleMatcher.score(query, title, "", year, type, "");
+            // 把已解析的 sub_title 当英文原名一并参与评分，英文片名也能命中
+            candidate.score = TitleMatcher.score(query, title, candidate.originalTitle, year, type, "");
             candidate.season = query.season;
             candidates.add(candidate);
         }

@@ -106,6 +106,30 @@ public class PlayerSetting {
         Prefers.put("gesture_switch", gestureSwitch);
     }
 
+    public static boolean isAutoNext() {
+        return Prefers.getBoolean("player_auto_next", true);
+    }
+
+    public static void putAutoNext(boolean enabled) {
+        Prefers.put("player_auto_next", enabled);
+    }
+
+    public static boolean isRememberQuality() {
+        return Prefers.getBoolean("player_remember_quality", true);
+    }
+
+    public static void putRememberQuality(boolean enabled) {
+        Prefers.put("player_remember_quality", enabled);
+    }
+
+    public static String getQualityName() {
+        return Prefers.getString("player_quality_name", "").trim();
+    }
+
+    public static void putQualityName(String name) {
+        Prefers.put("player_quality_name", name == null ? "" : name.trim());
+    }
+
     public static boolean isSeekTapSwitch() {
         return Prefers.getBoolean("gesture_seek_tap", true);
     }

@@ -35,6 +35,7 @@ import com.fongmi.android.tv.databinding.DialogTrackBinding;
 import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.player.track.TrackUtil;
+import com.fongmi.android.tv.ui.activity.PlaybackActivity;
 import com.fongmi.android.tv.ui.activity.VideoActivity;
 import com.fongmi.android.tv.ui.adapter.TrackAdapter;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
@@ -107,8 +108,10 @@ public final class TrackDialog extends BaseBottomSheetDialog implements Player.L
         if (player == null) return;
         setRecyclerView(true);
         int actionVisibility = type == C.TRACK_TYPE_TEXT && player.isVod() ? View.VISIBLE : View.GONE;
+        boolean supportsSetting = getActivity() instanceof PlaybackActivity playback && playback.supportsSubtitleSettings();
         binding.search.setVisibility(actionVisibility);
         binding.choose.setVisibility(actionVisibility);
+        binding.setting.setVisibility(actionVisibility == View.VISIBLE && supportsSetting ? View.VISIBLE : View.GONE);
         binding.title.setText(ResUtil.getStringArray(R.array.select_track)[type - 1]);
         observePlayer();
         applyPendingSubtitle();
@@ -132,11 +135,11 @@ public final class TrackDialog extends BaseBottomSheetDialog implements Player.L
 
     @Override
     protected void initEvent() {
-        binding.setting.setVisibility(View.GONE);
         binding.content.setVisibility(View.GONE);
         binding.translate.setVisibility(View.GONE);
         binding.search.setOnClickListener(this::onSearch);
         binding.choose.setOnClickListener(this::onChoose);
+        binding.setting.setOnClickListener(this::onSubtitleSetting);
     }
 
     private void refreshTrackRows() {
@@ -173,6 +176,13 @@ public final class TrackDialog extends BaseBottomSheetDialog implements Player.L
         SubtitleSearchDialog.create().show(activity);
     }
 
+    private void onSubtitleSetting(View view) {
+        FragmentActivity activity = requireActivity();
+        if (!(activity instanceof PlaybackActivity playback) || !playback.supportsSubtitleSettings()) return;
+        dismissNow();
+        playback.openSubtitleSettings();
+    }
+
     private void onChoose(View view) {
         if (!PlaybackDialog.isCurrentPlayer(this, player)) return;
         FileChooser.from(launcher).show(new String[]{MimeTypes.APPLICATION_SUBRIP, MimeTypes.TEXT_SSA, MimeTypes.TEXT_VTT, MimeTypes.APPLICATION_TTML, "audio/*", "text/*", "application/octet-stream"});
@@ -181,6 +191,7 @@ public final class TrackDialog extends BaseBottomSheetDialog implements Player.L
 
     private List<TrackAdapter.TrackItem> getTrack() {
         List<TrackAdapter.TrackItem> items = new ArrayList<>();
+        if (type == C.TRACK_TYPE_TEXT && player != null) addExternalSubtitleItem(items);
         Tracks tracks = player.getCurrentTracks();
         VodPlaybackController vod = getVideoQualityController();
         Result result = vod == null ? null : vod.getYouTubeVideoQualities();
@@ -203,6 +214,21 @@ public final class TrackDialog extends BaseBottomSheetDialog implements Player.L
     @Nullable
     private VodPlaybackController getVideoQualityController() {
         return type == C.TRACK_TYPE_VIDEO && requireActivity() instanceof VideoActivity activity ? activity.getVodPlaybackController() : null;
+    }
+
+    private void addExternalSubtitleItem(List<TrackAdapter.TrackItem> items) {
+        Sub external = player.getExternalSubtitle();
+        if (external == null) return;
+        String name = getString(R.string.subtitle_external) + " · " + external.getName();
+        boolean selected = player.isExternalSubtitleActive();
+        items.add(new TrackAdapter.TrackItem(name, selected, 0, this::toggleExternalSubtitle));
+    }
+
+    private void toggleExternalSubtitle() {
+        if (!PlaybackDialog.isCurrentPlayer(this, player)) return;
+        if (player.isExternalSubtitleActive()) player.disableExternalSubtitle();
+        else player.activateExternalSubtitle();
+        dismiss();
     }
 
     private TrackAdapter.TrackItem createVideoQualityItem(VodPlaybackController vod, Result result, int position) {

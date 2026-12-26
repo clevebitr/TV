@@ -103,7 +103,8 @@
             android:id="@+id/prev"
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:background="@drawable/shape_control"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:padding="8dp"
             android:src="@drawable/exo_icon_previous" />
 
         <androidx.appcompat.widget.AppCompatImageView
@@ -112,14 +113,16 @@
             android:layout_height="40dp"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="4dp"
-            android:background="@drawable/shape_control"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:padding="8dp"
             android:src="@drawable/exo_icon_play" />
 
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/next"
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:background="@drawable/shape_control"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:padding="8dp"
             android:src="@drawable/exo_icon_next" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>

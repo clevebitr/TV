@@ -19,8 +19,15 @@ import com.fongmi.android.tv.player.SeekPosition;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.Clock;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
+import com.fongmi.android.tv.player.subtitle.StyledSubtitleView;
+import com.fongmi.android.tv.metadata.MediaIdentity;
+import com.fongmi.android.tv.playback.vod.VodPlaybackMedia;
+import com.fongmi.android.tv.player.subtitle.SubtitleCache;
 import com.fongmi.android.tv.player.track.TrackSelectionRestorer;
 
+import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.Constant;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Danmaku;
@@ -83,6 +90,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
     private final TrackSelectionRestorer trackSelectionRestorer = new TrackSelectionRestorer();
     private float speed = SpeedSetting.NORMAL;
     private float tempo = 1.0f;
+    private ExternalSubtitleOverlay externalSubtitle;
 
     public PlayerManager(Callback callback) {
         this.callback = callback;
@@ -102,6 +110,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         timeshift.clear();
         stopParse();
         speedOverride.clear();
+        if (externalSubtitle != null) externalSubtitle.reset();
         if (player != null) player.removeListener(listener);
         if (engine != null) engine.release();
         engine = null;
@@ -406,9 +415,89 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         return Util.timeMs(Math.max(0, getDuration()));
     }
 
+    /** 外挂字幕直接叠加渲染，不重载媒体源；解析失败时才回退到重建媒体项。 */
     public void setSub(Sub sub) {
         if (sub == null || sub.isEmpty() || spec == null || engine == null) return;
         spec.setSub(sub);
+        externalSubtitleOverlay().show(sub);
+        SubtitleCache.remember(subtitleCacheKey(), sub);
+    }
+
+    @Nullable
+    public Sub getExternalSubtitle() {
+        return externalSubtitle == null ? null : externalSubtitle.getSubtitle();
+    }
+
+    public boolean isExternalSubtitleActive() {
+        return externalSubtitle != null && externalSubtitle.isActive();
+    }
+
+    public void activateExternalSubtitle() {
+        if (externalSubtitle != null) externalSubtitle.activate();
+    }
+
+    public void deactivateExternalSubtitle() {
+        if (externalSubtitle != null) externalSubtitle.deactivate();
+    }
+
+    /** 用户主动关闭外挂字幕：同时忘掉记忆，避免下次进入又自动应用。 */
+    public void disableExternalSubtitle() {
+        if (externalSubtitle != null) externalSubtitle.deactivateOnly();
+        SubtitleCache.forget(subtitleCacheKey());
+    }
+
+    /** 字幕记忆键：播放 key 加上剧集名，避免同一部剧不同集共用一条记忆。 */
+    private String subtitleCacheKey() {
+        String key = getKey();
+        if (key == null) return null;
+        MediaMetadata metadata = getMetadata();
+        if (metadata == null) return key;
+        MediaIdentity identity = VodPlaybackMedia.identity(metadata);
+        return key + "\n" + identity.getTitle() + "\n" + identity.getEpisodeTag() + "\n" + identity.getEpisodeLabel();
+    }
+
+    public void refreshSubtitleOffset() {
+        if (externalSubtitle != null) externalSubtitle.refresh();
+    }
+
+    private ExternalSubtitleOverlay externalSubtitleOverlay() {
+        if (externalSubtitle == null) {
+            externalSubtitle = new ExternalSubtitleOverlay(new ExternalSubtitleOverlay.Host() {
+                @Override
+                public Player getPlayer() {
+                    return player;
+                }
+
+                @Override
+                public StyledSubtitleView getSubtitleView() {
+                    return callback.getSubtitleView();
+                }
+
+                @Override
+                public void setEmbeddedTextDisabled(boolean disabled) {
+                    setEmbeddedTextDisabledInternal(disabled);
+                }
+
+                @Override
+                public void onUnsupported(Sub sub) {
+                    App.post(() -> fallbackSubtitleReload(sub));
+                }
+            });
+        }
+        return externalSubtitle;
+    }
+
+    private void setEmbeddedTextDisabledInternal(boolean disabled) {
+        if (player == null) return;
+        try {
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, disabled).build());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void fallbackSubtitleReload(Sub sub) {
+        if (sub == null || spec == null || engine == null) return;
+        if (externalSubtitle != null) externalSubtitle.reset();
         startCurrent();
     }
 
@@ -459,6 +548,12 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
     }
 
     public void setTrack(Track track) {
+        if (track == null) return;
+        if (track.getType() == C.TRACK_TYPE_TEXT) {
+            if (externalSubtitle != null && externalSubtitle.getSubtitle() != null) deactivateExternalSubtitle();
+            Sub cached = SubtitleCache.recall(subtitleCacheKey());
+            if (cached != null && !cached.getName().equals(track.getName())) SubtitleCache.forget(subtitleCacheKey());
+        }
         TrackSelectionOverride selection = TrackUtil.findRestorationOverride(player.getCurrentTracks(), track);
         if (selection != null) setMediaTrack(track, selection);
     }
@@ -487,6 +582,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
 
     public void stopForEpisodeTransition() {
         playbackSource = null;
+        if (externalSubtitle != null) externalSubtitle.reset();
         stopPlayback();
         spec = null;
         notifyDanmakuSourceChanged();
@@ -504,6 +600,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
     public void clearMediaItems() {
         playbackReporter.clear();
         playbackSource = null;
+        if (externalSubtitle != null) externalSubtitle.reset();
         startupTimeout.cancel();
         timeshift.clear();
         endSpeedPress();
@@ -683,6 +780,10 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         if (newMedia) timeshift.start(spec);
         prepareMediaStart(newMedia, newContent);
         if (newMedia) playbackReporter.bind(spec.getPlaybackReporter(), spec.getKey());
+        if (externalSubtitle != null) externalSubtitle.reset();
+        // 同一播放项再次进入时自动应用上次选择的字幕
+        Sub cachedSubtitle = SubtitleCache.recall(subtitleCacheKey());
+        if (cachedSubtitle != null) spec.setSub(cachedSubtitle);
         loadMediaItem(startPositionMs, newMedia, prepare, playWhenReady);
         notifyDanmakuSourceChanged();
         if (prepare) {
@@ -789,6 +890,14 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         default void onPreloadTransition(Object tag, long oldPositionMs, long oldDurationMs) {
         }
 
+        @Nullable
+        default StyledSubtitleView getSubtitleView() {
+            return null;
+        }
+
+        default void onCues(List<Cue> cues) {
+        }
+
         void onPrepare();
 
         void onTracksChanged();
@@ -822,6 +931,12 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         @Override
         public void onEvents(@NonNull Player source, @NonNull Player.Events events) {
             if (source == player) playbackReporter.onEvents();
+        }
+
+        @Override
+        public void onCues(@NonNull CueGroup cueGroup) {
+            if (externalSubtitle != null && externalSubtitle.isActive()) return;
+            callback.onCues(cueGroup.cues);
         }
 
         @Override

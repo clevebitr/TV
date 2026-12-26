@@ -14,7 +14,7 @@ import okhttp3.Request;
 final class WikidataTitle {
 
     interface Callback {
-        void onResult(String englishTitle);
+        void onResult(String englishTitle, boolean ok);
     }
 
     private static final String API_BASE = "https://www.wikidata.org/w/api.php";
@@ -32,7 +32,7 @@ final class WikidataTitle {
     static void resolve(String keyword, RequestScheduler.Priority priority, Callback callback) {
         HttpUrl base = HttpUrl.parse(API_BASE);
         if (base == null || keyword == null || keyword.isEmpty()) {
-            callback.onResult("");
+            callback.onResult("", false);
             return;
         }
         HttpUrl url = base.newBuilder()
@@ -51,18 +51,18 @@ final class WikidataTitle {
                 .build();
         RequestScheduler.get().enqueue(PROVIDER, "title-search:" + keyword, priority, request, (body, failed) -> {
             if (failed || body == null) {
-                callback.onResult("");
+                callback.onResult("", false);
                 return;
             }
             try {
                 List<String> ids = parseIds(body);
                 if (ids.isEmpty()) {
-                    callback.onResult("");
+                    callback.onResult("", true);
                     return;
                 }
                 fetchLabels(keyword, ids, priority, callback);
             } catch (Throwable ignored) {
-                callback.onResult("");
+                callback.onResult("", false);
             }
         });
     }
@@ -70,7 +70,7 @@ final class WikidataTitle {
     private static void fetchLabels(String keyword, List<String> ids, RequestScheduler.Priority priority, Callback callback) {
         HttpUrl base = HttpUrl.parse(API_BASE);
         if (base == null) {
-            callback.onResult("");
+            callback.onResult("", false);
             return;
         }
         HttpUrl url = base.newBuilder()
@@ -87,13 +87,13 @@ final class WikidataTitle {
                 .build();
         RequestScheduler.get().enqueue(PROVIDER, "title-labels:" + keyword, priority, request, (body, failed) -> {
             if (failed || body == null) {
-                callback.onResult("");
+                callback.onResult("", false);
                 return;
             }
             try {
-                callback.onResult(pickEnglish(body, ids));
+                callback.onResult(pickEnglish(body, ids), true);
             } catch (Throwable ignored) {
-                callback.onResult("");
+                callback.onResult("", false);
             }
         });
     }

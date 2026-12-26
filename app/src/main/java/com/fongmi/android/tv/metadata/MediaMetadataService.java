@@ -10,9 +10,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -27,6 +28,10 @@ public final class MediaMetadataService {
     public interface CandidatesCallback {
         /** 每个数据源返回后都会回调一次累计结果，供 UI 增量渲染。 */
         void onResult(List<MediaCandidate> candidates);
+
+        /** 每次源返回后回调当前请求失败的来源名，便于区分「没搜到」与「请求失败」。 */
+        default void onFailedSources(List<String> sources) {
+        }
 
         /** 全部数据源都已返回（含失败）后回调一次。 */
         default void onComplete() {
@@ -96,9 +101,13 @@ public final class MediaMetadataService {
             });
             return;
         }
-        List<MetadataCandidate> results = Collections.synchronizedList(new ArrayList<>());
+        Object stateLock = new Object();
+        List<MetadataCandidate> results = new ArrayList<>();
+        List<String> failedSources = new ArrayList<>();
         AtomicInteger pending = new AtomicInteger(providers.size());
-        for (MetadataProvider provider : providers) requestCandidates(provider, query, results, pending, callback);
+        // 自增版本号：增量回调的异步投递可能滞后，旧结果不得覆盖更新的结果
+        AtomicInteger version = new AtomicInteger();
+        for (MetadataProvider provider : providers) requestCandidates(provider, query, results, failedSources, stateLock, pending, version, callback);
     }
 
     /** 手动选定候选条目：写入锁定与映射后拉取详情，之后自动匹配与刷新都不会覆盖。 */
@@ -114,6 +123,8 @@ public final class MediaMetadataService {
             return;
         }
         MetadataCandidate mapping = candidate.toMapping();
+        // 查询自带季号时以查询为准，保证写入与读取的详情缓存键一致
+        mapping.season = query.season > 0 ? query.season : candidate.getSeason();
         MetadataCache.putLock(query.key, mapping);
         MetadataCache.putMapping(mapping.provider, query.key, mapping, MediaMetadataSetting.getCacheTtlMillis());
         discardOperation(query.key);
@@ -153,6 +164,11 @@ public final class MediaMetadataService {
         MediaMetadata cached = null;
         synchronized (lock) {
             operation = operations.get(query.key);
+            // 手动刷新不复用正在进行的旧操作：先丢弃再重建，避免静默返回旧结果
+            if (forceRefresh && operation != null) {
+                discardOperation(query.key);
+                operation = null;
+            }
             if (operation == null || operation.completed) {
                 operation = new LoadOperation(query);
                 operations.put(query.key, operation);
@@ -184,7 +200,7 @@ public final class MediaMetadataService {
                 runLocked(operation, lockHit, providers, priority, forceRefresh);
                 return;
             }
-            if (forceRefresh) prepareRefresh(operation, providers);
+            // 刷新语义：优先重拉当前主源的详情并重新聚合补位，不换源；找不到当前主源时才清缓存重新搜索
             CacheHit hit = findCachedDetail(operation.query, providers);
             if (hit != null) {
                 emitCached(operation, hit.metadata);
@@ -196,34 +212,24 @@ public final class MediaMetadataService {
                 fetchDetail(operation, hit.provider, hit.mapping, providers, index, priority, forceRefresh, true, false);
                 return;
             }
+            if (forceRefresh) prepareRefresh(operation);
             resolveProvider(operation, providers, 0, priority);
         } catch (Throwable ignored) {
             finish(operation);
         }
     }
 
-    /** 刷新前清掉该条目的搜索与映射缓存，并排除上一次命中的候选，避免重新匹配回同一条。 */
-    private void prepareRefresh(LoadOperation operation, List<MetadataProvider> providers) {
-        MetadataCandidate previous = findCurrentMapping(operation.query, providers);
-        if (previous != null) {
-            operation.excludeProvider = previous.provider;
-            operation.excludeExternalId = previous.externalId;
-        }
+    /** 刷新找不到当前主源时清掉该条目的搜索、映射与未命中缓存，便于重新匹配；详情与手动锁定不受影响。 */
+    private void prepareRefresh(LoadOperation operation) {
         List<String> ids = new ArrayList<>();
         for (MetadataProvider provider : allProviders()) ids.add(provider.id());
         MetadataCache.clearQuery(operation.query.key, ids);
     }
 
-    private MetadataCandidate findCurrentMapping(VodQuery query, List<MetadataProvider> providers) {
-        for (MetadataProvider provider : providers) {
-            MetadataCache.CacheEntry mappingEntry = MetadataCache.get(MetadataCache.mappingKey(provider.id(), query.key));
-            MetadataCandidate mapping = MetadataCache.parseCandidate(mappingEntry);
-            if (mapping == null) continue;
-            MetadataCache.CacheEntry detailEntry = MetadataCache.get(MetadataCache.detailKey(provider.id(), mapping.externalId, mapping.season));
-            if (MetadataCache.parseDetail(detailEntry) == null) continue;
-            return mapping;
-        }
-        return null;
+    /** 详情缓存键与详情请求共用的有效季号：映射自带季号优先，缺失时沿用查询季号。 */
+    private int effectiveSeason(VodQuery query, MetadataCandidate mapping) {
+        if (mapping != null && mapping.season > 0) return mapping.season;
+        return query == null ? 0 : query.season;
     }
 
     private LockHit findLockHit(VodQuery query, List<MetadataProvider> providers) {
@@ -240,7 +246,8 @@ public final class MediaMetadataService {
     }
 
     private void runLocked(LoadOperation operation, LockHit lockHit, List<MetadataProvider> providers, RequestScheduler.Priority priority, boolean forceRefresh) {
-        MetadataCache.CacheEntry detailEntry = MetadataCache.get(MetadataCache.detailKey(lockHit.provider.id(), lockHit.candidate.externalId, lockHit.candidate.season));
+        int season = effectiveSeason(operation.query, lockHit.candidate);
+        MetadataCache.CacheEntry detailEntry = MetadataCache.get(MetadataCache.detailKey(lockHit.provider.id(), lockHit.candidate.externalId, season));
         MediaMetadata cached = MetadataCache.parseDetail(detailEntry);
         boolean hadCached = false;
         if (cached != null) {
@@ -268,6 +275,8 @@ public final class MediaMetadataService {
             addProvider(providers, tmdb);
             addProvider(providers, tvMaze);
             addProvider(providers, douban);
+            // 非动画剧集同样接入 Bangumi 的三次元条目，兜底韩剧、日剧与国产剧
+            addProvider(providers, bangumi);
             addProvider(providers, wikidata);
         } else {
             addProvider(providers, tmdb);
@@ -292,37 +301,82 @@ public final class MediaMetadataService {
         }
     }
 
-    private void requestCandidates(MetadataProvider provider, VodQuery query, List<MetadataCandidate> results, AtomicInteger pending, CandidatesCallback callback) {
+    private void requestCandidates(MetadataProvider provider, VodQuery query, List<MetadataCandidate> results, List<String> failedSources, Object stateLock, AtomicInteger pending, AtomicInteger version, CandidatesCallback callback) {
         try {
             provider.searchCandidates(query, RequestScheduler.Priority.MANUAL, (candidates, failed) -> {
-                if (candidates != null && !candidates.isEmpty()) results.addAll(candidates);
-                onProviderCandidates(results, pending, callback);
+                synchronized (stateLock) {
+                    if (failed) recordFailedSourceLocked(failedSources, provider);
+                    if (candidates != null && !candidates.isEmpty()) results.addAll(candidates);
+                }
+                onProviderCandidates(results, failedSources, stateLock, pending, version, callback);
             });
         } catch (Throwable ignored) {
-            onProviderCandidates(results, pending, callback);
+            synchronized (stateLock) {
+                recordFailedSourceLocked(failedSources, provider);
+            }
+            onProviderCandidates(results, failedSources, stateLock, pending, version, callback);
         }
     }
 
-    /** 每个源返回后立即增量回调，全部源返回后再补一次 onComplete。 */
-    private void onProviderCandidates(List<MetadataCandidate> results, AtomicInteger pending, CandidatesCallback callback) {
-        List<MediaCandidate> merged = mergeCandidates(results);
-        App.post(() -> callback.onResult(merged));
+    private void recordFailedSourceLocked(List<String> failedSources, MetadataProvider provider) {
+        if (provider == null) return;
+        String name = provider.sourceName();
+        if (name == null || name.trim().isEmpty()) name = provider.id();
+        if (!failedSources.contains(name)) failedSources.add(name);
+    }
+
+    /** 每个源返回后立即增量回调，全部源返回后再补一次 onComplete；版本号丢弃过时的 App.post。 */
+    private void onProviderCandidates(List<MetadataCandidate> results, List<String> failedSources, Object stateLock, AtomicInteger pending, AtomicInteger version, CandidatesCallback callback) {
+        List<MediaCandidate> merged;
+        List<String> failed;
+        int stamp;
+        // 快照与版本号在同一把锁内生成，保证拿到最大版本号的回调包含最完整的结果与失败清单
+        synchronized (stateLock) {
+            merged = mergeCandidates(results);
+            failed = new ArrayList<>(failedSources);
+            stamp = version.incrementAndGet();
+        }
+        App.post(() -> {
+            if (version.get() != stamp) return;
+            callback.onResult(merged);
+            callback.onFailedSources(failed);
+        });
         if (pending.decrementAndGet() == 0) App.post(callback::onComplete);
     }
 
-    /** 同一作品按标题与年份去重，中文源排在前面，其次看匹配分。 */
+    /** 同一作品按标题、英文原名、年份与类型去重，中文源排在前面，其次看匹配分。 */
     private List<MediaCandidate> mergeCandidates(List<MetadataCandidate> results) {
         List<MetadataCandidate> sorted = new ArrayList<>(results);
         sorted.sort(Comparator.comparingInt((MetadataCandidate candidate) -> sourceRank(candidate.provider)).thenComparingDouble(candidate -> -candidate.score));
-        Map<String, MediaCandidate> unique = new LinkedHashMap<>();
+        Set<String> seen = new HashSet<>();
+        List<MediaCandidate> unique = new ArrayList<>();
         for (MetadataCandidate candidate : sorted) {
             if (candidate == null) continue;
-            String key = TitleMatcher.normalize(candidate.title) + "|" + candidate.year + "|" + candidate.mediaType;
-            if (unique.containsKey(key)) continue;
-            unique.put(key, new MediaCandidate(candidate, sourceNameOf(candidate.provider)));
+            List<String> keys = dedupeKeys(candidate);
+            if (keys.isEmpty()) continue;
+            boolean duplicate = false;
+            for (String key : keys) {
+                if (seen.contains(key)) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            seen.addAll(keys);
+            unique.add(new MediaCandidate(candidate, sourceNameOf(candidate.provider)));
             if (unique.size() >= CANDIDATE_LIMIT) break;
         }
-        return new ArrayList<>(unique.values());
+        return unique;
+    }
+
+    /** 去重键同时录入标题与英文原名的归一化结果，使中英文同一条目不重复。 */
+    private List<String> dedupeKeys(MetadataCandidate candidate) {
+        List<String> keys = new ArrayList<>(2);
+        String title = TitleMatcher.normalize(candidate.title);
+        if (!title.isEmpty()) keys.add(title + "|" + candidate.year + "|" + candidate.mediaType);
+        String original = TitleMatcher.normalize(candidate.originalTitle);
+        if (!original.isEmpty() && !original.equals(title)) keys.add(original + "|" + candidate.year + "|" + candidate.mediaType);
+        return keys;
     }
 
     private int sourceRank(String provider) {
@@ -345,7 +399,7 @@ public final class MediaMetadataService {
             MetadataCache.CacheEntry mappingEntry = MetadataCache.get(MetadataCache.mappingKey(provider.id(), query.key));
             MetadataCandidate mapping = MetadataCache.parseCandidate(mappingEntry);
             if (mapping == null) continue;
-            MetadataCache.CacheEntry detailEntry = MetadataCache.get(MetadataCache.detailKey(provider.id(), mapping.externalId, mapping.season));
+            MetadataCache.CacheEntry detailEntry = MetadataCache.get(MetadataCache.detailKey(provider.id(), mapping.externalId, effectiveSeason(query, mapping)));
             MediaMetadata metadata = MetadataCache.parseDetail(detailEntry);
             if (metadata == null) continue;
             CacheHit hit = new CacheHit();
@@ -372,20 +426,20 @@ public final class MediaMetadataService {
         long now = System.currentTimeMillis();
         MetadataCache.CacheEntry mappingEntry = MetadataCache.get(MetadataCache.mappingKey(provider.id(), operation.query.key));
         MetadataCandidate mapping = MetadataCache.parseCandidate(mappingEntry);
-        if (mapping != null && mappingEntry.isFresh(now) && !isExcluded(mapping, operation)) {
+        if (mapping != null && mappingEntry.isFresh(now)) {
             fetchDetail(operation, provider, mapping, providers, index, priority, false, false, false);
             return;
         }
         MetadataCache.CacheEntry searchEntry = MetadataCache.get(MetadataCache.searchKey(provider.id(), operation.query.key));
         MetadataCandidate searchCandidate = MetadataCache.parseCandidate(searchEntry);
-        if (searchCandidate != null && searchEntry.isFresh(now) && !isExcluded(searchCandidate, operation)) {
+        if (searchCandidate != null && searchEntry.isFresh(now)) {
             MetadataCache.putMapping(provider.id(), operation.query.key, searchCandidate, MediaMetadataSetting.getCacheTtlMillis());
             fetchDetail(operation, provider, searchCandidate, providers, index, priority, false, false, false);
             return;
         }
         provider.searchCandidates(operation.query, priority, (candidates, failed) -> {
             if (isCompleted(operation)) return;
-            MetadataCandidate candidate = pickCandidate(candidates, operation);
+            MetadataCandidate candidate = pickCandidate(candidates);
             if (candidate == null) {
                 MetadataCache.putMiss(provider.id(), operation.query.key);
                 resolveProvider(operation, providers, index + 1, priority);
@@ -398,27 +452,23 @@ public final class MediaMetadataService {
         });
     }
 
-    /** 从候选列表里取分数最高且不低于阈值、且不在刷新排除名单中的条目。 */
-    private MetadataCandidate pickCandidate(List<MetadataCandidate> candidates, LoadOperation operation) {
+    /** 从候选列表里取分数最高且不低于阈值的条目。 */
+    private MetadataCandidate pickCandidate(List<MetadataCandidate> candidates) {
         if (candidates == null) return null;
         MetadataCandidate best = null;
         for (MetadataCandidate candidate : candidates) {
             if (candidate == null || candidate.externalId == null || candidate.externalId.isEmpty()) continue;
             if (candidate.score < TitleMatcher.MATCH_THRESHOLD) continue;
-            if (isExcluded(candidate, operation)) continue;
             if (best == null || candidate.score > best.score) best = candidate;
         }
         return best;
     }
 
-    private boolean isExcluded(MetadataCandidate candidate, LoadOperation operation) {
-        if (candidate == null || operation.excludeProvider == null || operation.excludeExternalId == null) return false;
-        return operation.excludeProvider.equals(candidate.provider) && operation.excludeExternalId.equals(candidate.externalId);
-    }
-
     private void fetchDetail(LoadOperation operation, MetadataProvider provider, MetadataCandidate mapping, List<MetadataProvider> providers, int index, RequestScheduler.Priority priority, boolean forceNetwork, boolean hadCached, boolean locked) {
         if (isCompleted(operation)) return;
-        String detailKey = MetadataCache.detailKey(provider.id(), mapping.externalId, mapping.season);
+        // 读缓存与发请求用同一个有效季号，才不会因映射季号为 0 而读不到带季号的详情缓存
+        int season = effectiveSeason(operation.query, mapping);
+        String detailKey = MetadataCache.detailKey(provider.id(), mapping.externalId, season);
         MetadataCache.CacheEntry detailEntry = MetadataCache.get(detailKey);
         MediaMetadata cached = MetadataCache.parseDetail(detailEntry);
         boolean cachedNow = false;
@@ -437,7 +487,7 @@ public final class MediaMetadataService {
             return;
         }
         boolean hadCachedFinal = hadCached;
-        VodQuery detailQuery = operation.query.withSeason(mapping.season);
+        VodQuery detailQuery = operation.query.withSeason(season);
         provider.detail(detailQuery, mapping.externalId, priority, (metadata, failed) -> {
             if (isCompleted(operation)) return;
             if (metadata == null) {
@@ -452,19 +502,24 @@ public final class MediaMetadataService {
             }
             long ttl = MediaMetadataSetting.getCacheTtlMillis();
             MetadataCache.putMapping(provider.id(), operation.query.key, mapping, ttl);
-            if (!MetadataTranslator.willTranslate(metadata)) {
-                MetadataCache.putDetail(metadata, ttl);
-                deliverNetwork(operation, metadata);
-                finish(operation);
-                return;
-            }
-            // 先展示原文，翻译完成后再次回调并写入缓存，避免翻译耗时阻塞详情展示。
+            // 主源结果先展示，再由聚合补位服务在后台补齐缺失字段并回调刷新
             deliverNetwork(operation, metadata);
-            MetadataTranslator.translate(metadata, priority, translated -> {
+            MediaMetadataAggregator.aggregate(detailQuery, provider, metadata, providers, allProviders(), priority, merged -> {
                 if (isCompleted(operation)) return;
-                MetadataCache.putDetail(translated, ttl);
-                if (translated != metadata) deliverNetwork(operation, translated);
-                finish(operation);
+                boolean changed = merged != metadata;
+                if (!MetadataTranslator.willTranslate(merged)) {
+                    MetadataCache.putDetail(merged, ttl);
+                    if (changed) deliverNetwork(operation, merged);
+                    finish(operation);
+                    return;
+                }
+                // 聚合后再翻译，译文写入缓存并仅在内容变化时再次回调
+                MetadataTranslator.translate(merged, priority, translated -> {
+                    if (isCompleted(operation)) return;
+                    MetadataCache.putDetail(translated, ttl);
+                    if (changed || translated != merged) deliverNetwork(operation, translated);
+                    finish(operation);
+                });
             });
         });
     }
@@ -505,11 +560,13 @@ public final class MediaMetadataService {
 
     private void finish(LoadOperation operation) {
         List<Listener> listeners = null;
+        boolean emitted;
         synchronized (lock) {
             if (operation.completed) return;
             operation.completed = true;
             if (operations.get(operation.query.key) == operation) operations.remove(operation.query.key);
-            if (!operation.emitted) listeners = new ArrayList<>(operation.listeners);
+            emitted = operation.emitted;
+            if (!emitted) listeners = new ArrayList<>(operation.listeners);
         }
         if (listeners != null) for (Listener listener : listeners) deliverOne(listener, null);
     }
@@ -554,8 +611,6 @@ public final class MediaMetadataService {
         MediaMetadata cachedMetadata;
         boolean emitted;
         boolean completed;
-        String excludeProvider;
-        String excludeExternalId;
 
         LoadOperation(VodQuery query) {
             this.query = query;

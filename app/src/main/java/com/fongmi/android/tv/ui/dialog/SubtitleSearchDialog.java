@@ -30,7 +30,8 @@ import com.fongmi.android.tv.api.SubtitleQuery;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.SubtitleSearchItem;
 import com.fongmi.android.tv.databinding.DialogSubtitleSearchBinding;
-import com.fongmi.android.tv.databinding.ViewPlaybackSearchBinding;
+import com.fongmi.android.tv.metadata.MediaIdentity;
+import com.fongmi.android.tv.databinding.ViewSubtitleSearchBinding;
 import com.fongmi.android.tv.playback.vod.VodPlaybackMedia;
 import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.setting.SubtitleServiceSetting;
@@ -47,8 +48,8 @@ import com.google.android.material.sidesheet.SideSheetDialog;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -67,6 +68,7 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
     private PlayerManager player;
     private boolean keywordInitialized;
     private String keyword;
+    private String season;
     private String episode;
     private SubtitleQuery query;
     private String playbackId;
@@ -158,13 +160,14 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
 
     @Override
     protected void initEvent() {
-        ViewPlaybackSearchBinding searchBar = binding.searchBar;
+        ViewSubtitleSearchBinding searchBar = binding.searchBar;
         searchBar.searchButton.setOnClickListener(view -> search());
         searchBar.searchSource.setOnClickListener(this::onSource);
         getChildFragmentManager().setFragmentResultListener(SubtitleServicesDialog.RESULT, getViewLifecycleOwner(), (key, result) -> onServicesChanged());
         getChildFragmentManager().setFragmentResultListener(SubtitleSourcesDialog.RESULT, getViewLifecycleOwner(), (key, result) -> onSourceSelected(result));
         requireDialog().setOnKeyListener((dialog, keyCode, event) -> KeyUtil.isActionDown(event) && KeyUtil.isBackKey(event) && restoreState());
         searchBar.keyword.setOnEditorActionListener((textView, actionId, event) -> onSearchAction(actionId));
+        searchBar.season.setOnEditorActionListener((textView, actionId, event) -> onSearchAction(actionId));
         searchBar.episode.setOnEditorActionListener((textView, actionId, event) -> onSearchAction(actionId));
     }
 
@@ -190,8 +193,10 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
     private void bindSearchInputs() {
         playbackId = player.getPlaybackId();
         MediaMetadata metadata = player.getMetadata();
-        setKeyword(metadata == null ? null : metadata.title);
-        setEpisode(SubtitleQuery.episodeInput(VodPlaybackMedia.episodeLabel(metadata)));
+        MediaIdentity identity = VodPlaybackMedia.identity(metadata).prepare();
+        setKeyword(identity.getTitle());
+        setSeason(identity.getSeason() > 0 ? String.valueOf(identity.getSeason()) : "");
+        setEpisode(identity.getEpisode() > 0 ? String.valueOf(identity.getEpisode()) : "");
     }
 
     private String getKeyword() {
@@ -204,7 +209,14 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
         binding.searchBar.keyword.setSelection(binding.searchBar.keyword.length());
     }
 
+    private void setSeason(String text) {
+        if (text == null) text = "";
+        binding.searchBar.season.setText(text);
+        binding.searchBar.season.setSelection(binding.searchBar.season.length());
+    }
+
     private void setEpisode(String text) {
+        if (text == null) text = "";
         binding.searchBar.episode.setText(text);
         binding.searchBar.episode.setSelection(binding.searchBar.episode.length());
     }
@@ -237,14 +249,21 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
     }
 
     private void bindEpisodeField(boolean show) {
-        ViewPlaybackSearchBinding searchBar = binding.searchBar;
+        ViewSubtitleSearchBinding searchBar = binding.searchBar;
         int visibility = show ? VISIBLE : GONE;
-        if (!show && searchBar.episode.hasFocus()) searchBar.searchButton.requestFocus();
+        if (!show && (searchBar.season.hasFocus() || searchBar.episode.hasFocus())) searchBar.searchButton.requestFocus();
+        searchBar.season.setVisibility(visibility);
         searchBar.episode.setVisibility(visibility);
-        if (Util.isLeanback()) searchBar.keyword.setActivated(!show);
-        else searchBar.getRoot().findViewById(R.id.episodeDivider).setVisibility(visibility);
-        searchBar.keyword.setNextFocusRightId(show ? R.id.episode : R.id.searchButton);
+        searchBar.keyword.setNextFocusRightId(show ? R.id.season : R.id.searchButton);
         searchBar.searchButton.setNextFocusLeftId(show ? R.id.episode : R.id.keyword);
+        if (Util.isLeanback()) {
+            searchBar.keyword.setActivated(!show);
+        } else {
+            View divider = searchBar.getRoot().findViewById(R.id.episodeDivider);
+            if (divider != null) divider.setVisibility(visibility);
+            View seasonDivider = searchBar.getRoot().findViewById(R.id.seasonDivider);
+            if (seasonDivider != null) seasonDivider.setVisibility(visibility);
+        }
     }
 
     private void onServicesChanged() {
@@ -284,11 +303,12 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
 
     private void search(List<Option> ready) {
         String keyword = getKeyword();
+        String season = binding.searchBar.season.getText().toString().trim();
         String episode = binding.searchBar.episode.getText().toString().trim();
         boolean supportsEpisode = ready.stream().anyMatch(option -> option.service().supportsEpisodes());
         SubtitleQuery query;
         try {
-            query = SubtitleQuery.from(keyword, supportsEpisode ? episode : "");
+            query = supportsEpisode ? SubtitleQuery.from(keyword, season, episode) : SubtitleQuery.from(keyword, "", "");
         } catch (IllegalArgumentException e) {
             if (!sources.equals(ready)) clearSearch();
             binding.searchBar.episode.requestFocus();
@@ -301,6 +321,7 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
         resetResults();
         showProgress();
         this.keyword = keyword;
+        this.season = season;
         this.episode = episode;
         this.query = query;
         requestSearch();
@@ -377,7 +398,7 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
             adapter.addAll(items);
             return;
         }
-        Map<Service, Set<String>> urls = new EnumMap<>(Service.class);
+        Map<Service, Set<String>> urls = new HashMap<>();
         for (SubtitleSearchItem item : adapter.getItems()) if (item.hasUrl()) addSearchUrl(urls, item);
         List<SubtitleSearchItem> page = new ArrayList<>();
         for (SubtitleSearchItem item : items) if (!item.hasUrl() || addSearchUrl(urls, item)) page.add(item);
@@ -453,6 +474,7 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
         adapter.setItems(state.items());
         scroller.endLoading(state.hasMore());
         setKeyword(keyword);
+        setSeason(season);
         setEpisode(episode);
         if (states.isEmpty()) bindSearchStatus();
         showResults(adapter.getItemCount() == 0);
@@ -494,6 +516,7 @@ public final class SubtitleSearchDialog extends BaseBottomSheetDialog implements
         scroller.endLoading(false);
         sources = List.of();
         keyword = null;
+        season = null;
         episode = null;
         query = null;
     }

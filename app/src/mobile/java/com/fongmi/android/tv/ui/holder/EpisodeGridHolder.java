@@ -1,16 +1,27 @@
 package com.fongmi.android.tv.ui.holder;
 
+import android.text.TextUtils;
+import android.view.View;
+
 import androidx.annotation.NonNull;
+import androidx.constraintlayout.widget.ConstraintLayout;
+
+import com.bumptech.glide.Glide;
 
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.databinding.AdapterEpisodeGridBinding;
 import com.fongmi.android.tv.ui.adapter.EpisodeAdapter;
 import com.fongmi.android.tv.ui.base.BaseEpisodeHolder;
+import com.fongmi.android.tv.utils.ImgUtil;
+import com.fongmi.android.tv.utils.ResUtil;
 
 public class EpisodeGridHolder extends BaseEpisodeHolder {
 
+    private static final long FALLBACK_TIMEOUT_MS = 8_000L;
+
     private final EpisodeAdapter.OnClickListener listener;
     private final AdapterEpisodeGridBinding binding;
+    private Runnable pendingFallback;
 
     public EpisodeGridHolder(@NonNull AdapterEpisodeGridBinding binding, EpisodeAdapter.OnClickListener listener) {
         super(binding.getRoot());
@@ -20,8 +31,71 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
 
     @Override
     public void initView(Episode item) {
-        binding.text.setSelected(item.isSelected());
-        binding.text.setText(item.getDesc().concat(item.getName()));
-        binding.text.setOnClickListener(v -> listener.onItemClick(item));
+        binding.getRoot().setSelected(item.isSelected());
+        binding.title.setSelected(item.isSelected());
+        binding.title.setText(item.getName());
+        String subtitle = item.getTitle();
+        boolean showSubtitle = !TextUtils.isEmpty(subtitle) && !subtitle.equalsIgnoreCase(item.getName());
+        binding.subtitle.setVisibility(showSubtitle ? View.VISIBLE : View.GONE);
+        if (showSubtitle) binding.subtitle.setText(subtitle);
+        String still = item.getStill();
+        boolean showImage = !TextUtils.isEmpty(still);
+        cancelWatchdog();
+        applyLayout(showImage, showSubtitle);
+        binding.image.setTag(still);
+        if (showImage) {
+            binding.image.setImageDrawable(null);
+            binding.image.setVisibility(View.VISIBLE);
+            ImgUtil.load(item.getName(), still, binding.image, true, () -> onImageFallback(still));
+            // 命中失败缓存的地址会同步回退，此时不再重复挂看门狗
+            if (binding.image.getVisibility() == View.VISIBLE) {
+                pendingFallback = () -> {
+                    if (!still.equals(binding.image.getTag())) return;
+                    if (binding.image.getDrawable() == null) onImageFallback(still);
+                };
+                binding.image.postDelayed(pendingFallback, FALLBACK_TIMEOUT_MS);
+            }
+        } else {
+            Glide.with(binding.image).clear(binding.image);
+            binding.image.setVisibility(View.GONE);
+        }
+        binding.getRoot().setOnClickListener(v -> listener.onItemClick(item));
+    }
+
+    @Override
+    public void recycle() {
+        cancelWatchdog();
+    }
+
+    private void cancelWatchdog() {
+        if (pendingFallback == null) return;
+        binding.image.removeCallbacks(pendingFallback);
+        pendingFallback = null;
+    }
+
+    /** 剧照隐藏后收起上方占位，把标题区变成垂直居中的紧凑文字按钮。 */
+    private void applyLayout(boolean showImage, boolean showSubtitle) {
+        ConstraintLayout.LayoutParams params = (ConstraintLayout.LayoutParams) binding.title.getLayoutParams();
+        if (showImage) {
+            params.topToTop = ConstraintLayout.LayoutParams.UNSET;
+            params.topToBottom = binding.image.getId();
+            params.bottomToBottom = ConstraintLayout.LayoutParams.UNSET;
+            params.topMargin = ResUtil.dp2px(6);
+        } else {
+            params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID;
+            params.topToBottom = ConstraintLayout.LayoutParams.UNSET;
+            params.bottomToBottom = showSubtitle ? ConstraintLayout.LayoutParams.UNSET : ConstraintLayout.LayoutParams.PARENT_ID;
+            params.topMargin = 0;
+        }
+        binding.title.setLayoutParams(params);
+        binding.title.setMinHeight(!showImage && !showSubtitle ? ResUtil.dp2px(28) : 0);
+    }
+
+    private void onImageFallback(String still) {
+        if (!still.equals(binding.image.getTag())) return;
+        cancelWatchdog();
+        binding.image.setImageDrawable(null);
+        binding.image.setVisibility(View.GONE);
+        applyLayout(false, binding.subtitle.getVisibility() == View.VISIBLE);
     }
 }

@@ -29,6 +29,8 @@ import androidx.media3.session.SessionCommands;
 import androidx.media3.session.SessionError;
 import androidx.media3.session.SessionResult;
 import androidx.media3.session.SessionToken;
+import androidx.media3.common.text.Cue;
+import com.fongmi.android.tv.player.subtitle.StyledSubtitleView;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.BuildConfig;
@@ -889,6 +891,21 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         playerCallbacks.forEach(PlayerCallback::onTracksChanged);
     }
 
+    @Nullable
+    @Override
+    public StyledSubtitleView getSubtitleView() {
+        for (PlayerCallback callback : playerCallbacks) {
+            StyledSubtitleView view = callback.getSubtitleView();
+            if (view != null) return view;
+        }
+        return null;
+    }
+
+    @Override
+    public void onCues(List<Cue> cues) {
+        playerCallbacks.forEach(callback -> callback.onCues(cues));
+    }
+
     @Override
     public void onDecodeChanged() {
         playerCallbacks.forEach(PlayerCallback::onDecodeChanged);
@@ -1023,6 +1040,14 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
     }
 
     public interface PlayerCallback {
+
+        @Nullable
+        default StyledSubtitleView getSubtitleView() {
+            return null;
+        }
+
+        default void onCues(List<Cue> cues) {
+        }
 
         default void onPreloadError(Object tag) {
         }

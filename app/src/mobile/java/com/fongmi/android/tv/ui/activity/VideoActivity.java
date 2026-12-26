@@ -75,6 +75,7 @@ import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.metadata.CastMember;
 import com.fongmi.android.tv.metadata.MediaCandidate;
 import com.fongmi.android.tv.metadata.MediaComment;
+import com.fongmi.android.tv.metadata.MediaIdentity;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.fongmi.android.tv.sync.SyncPlayHud;
@@ -97,6 +98,7 @@ import com.fongmi.android.tv.playback.vod.VodDetailResult;
 import com.fongmi.android.tv.playback.vod.VodPlayRequest;
 import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.playback.vod.VodPlaybackHost;
+import com.fongmi.android.tv.playback.vod.VodPlaybackMedia;
 import com.fongmi.android.tv.player.danmaku.DanmakuPlayer;
 import com.fongmi.android.tv.player.media.MediaItemFactory;
 import com.fongmi.android.tv.player.media.PlaySpec;
@@ -128,6 +130,7 @@ import com.fongmi.android.tv.ui.dialog.MetadataSelectDialog;
 import com.fongmi.android.tv.ui.dialog.ParseDialog;
 import com.fongmi.android.tv.ui.dialog.ReceiveDialog;
 import com.fongmi.android.tv.ui.dialog.SpeedSettingDialog;
+import com.fongmi.android.tv.ui.dialog.SubtitleSettingDialog;
 import com.fongmi.android.tv.ui.dialog.SyncPlayDialog;
 import com.fongmi.android.tv.ui.dialog.TrackDialog;
 import com.fongmi.android.tv.utils.Clock;
@@ -459,8 +462,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void updateEpisodeSpan(int panelWidth) {
         if (!(mBinding.episode.getLayoutManager() instanceof GridLayoutManager manager)) return;
         int content = Math.max(0, panelWidth - ResUtil.dp2px(32));
-        int target = ResUtil.dp2px(96);
-        int span = Math.max(3, Math.min(6, Math.round(content / (float) Math.max(1, target))));
+        int target = ResUtil.dp2px(140);
+        int span = Math.max(2, Math.min(4, Math.round(content / (float) Math.max(1, target))));
         if (span == mEpisodeSpan) return;
         mEpisodeSpan = span;
         manager.setSpanCount(span);
@@ -1195,6 +1198,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mCurrentMetadata = null;
         mCommentsExpanded = false;
         mMetadataSelectShown = false;
+        MediaIdentity.of(item).prepare();
         renderDetailContent(item, null);
         startMetadataLoad(item);
         updateKeep();
@@ -1212,6 +1216,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             playbackDescription = "";
         }
         mCurrentVod = item;
+        MediaIdentity.of(item).prepare();
         renderDetailContent(item, mCurrentMetadata);
         if (mCurrentMetadata == null) startMetadataLoad(item);
         else loadMetadata(item);
@@ -1246,6 +1251,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     public void renderEpisodes(List<Episode> items) {
         syncSwitching = false;
+        applyEpisodeInfo(items, mCurrentMetadata);
         setEpisodeAdapter(items);
         selectPendingEpisode(items);
         SyncPlayManager.get().flushPendingRemote();
@@ -1280,6 +1286,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void renderReverseEpisodes(List<Episode> items, boolean scroll) {
+        applyEpisodeInfo(items, mCurrentMetadata);
         setEpisodeAdapter(items);
         if (scroll) scrollToPosition(mBinding.episode, mEpisodeAdapter.getPosition());
     }
@@ -1439,9 +1446,31 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         loadMetadata(item);
     }
 
+    /** 按集号把资料源的分集剧照与标题写入爬虫集对象，匹配不到保持原文字按钮。 */
+    private void applyEpisodeInfo(List<Episode> items, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        if (items == null || items.isEmpty()) return;
+        java.util.Map<Integer, com.fongmi.android.tv.metadata.EpisodeInfo> map = new java.util.HashMap<>();
+        if (metadata != null) {
+            for (com.fongmi.android.tv.metadata.EpisodeInfo info : metadata.getEpisodes()) {
+                if (info.getNumber() > 0) map.putIfAbsent(info.getNumber(), info);
+            }
+        }
+        for (Episode item : items) {
+            com.fongmi.android.tv.metadata.EpisodeInfo info = item.getNumber() > 0 ? map.get(item.getNumber()) : null;
+            item.setStill(info == null ? null : info.getStillUrl());
+            item.setTitle(info == null ? null : info.getTitle());
+        }
+    }
+
     private void applyMetadataResult(Vod target, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
         mCurrentMetadata = metadata;
         renderDetailContent(target, metadata);
+        if (mEpisodeAdapter != null && !mEpisodeAdapter.isEmpty()) {
+            List<Episode> items = mEpisodeAdapter.getItems();
+            applyEpisodeInfo(items, metadata);
+            mEpisodeAdapter.notifyItemRangeChanged(0, items.size());
+        }
+        if (metadata != null) prefetchEpisodeStills(metadata);
         if (metadata != null) {
             showMetadataStatus(0, false, false);
         } else if (MediaMetadataSetting.isEnrichEnabled()) {
@@ -1453,6 +1482,16 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             }
         } else {
             showMetadataStatus(0, false, false);
+        }
+    }
+
+    private void prefetchEpisodeStills(com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        int count = 0;
+        for (com.fongmi.android.tv.metadata.EpisodeInfo info : metadata.getEpisodes()) {
+            String still = info.getStillUrl();
+            if (still == null || still.isEmpty()) continue;
+            if (++count > 6) break;
+            ImgUtil.prefetch(still);
         }
     }
 
@@ -1475,6 +1514,16 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         MetadataSelectDialog.create().vod(mCurrentVod).show(this);
     }
 
+    @Override
+    public void openSubtitleSettings() {
+        SubtitleSettingDialog.create().show(this);
+    }
+
+    @Override
+    public boolean supportsSubtitleSettings() {
+        return true;
+    }
+
     private void onMetadataStatusClick() {
         if (mBinding.metadata.statusRow.isClickable()) refreshMetadata();
     }
@@ -1482,7 +1531,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     /** 手动刷新百科：按钮、长按资料区或点击重试提示均走此入口。 */
     private void refreshMetadata() {
         if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
-        if (mBinding.metadata.statusProgress.getVisibility() == View.VISIBLE) return;
+        if (mBinding.metadata.statusRow.getVisibility() == View.VISIBLE && mBinding.metadata.statusProgress.getVisibility() == View.VISIBLE) return;
         final int token = ++metadataRequestToken;
         final Vod target = mCurrentVod;
         mMetadataSelectShown = false;
@@ -1498,6 +1547,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (textRes == 0 && !loading) {
             mBinding.metadata.statusRow.setVisibility(View.GONE);
             mBinding.metadata.statusRow.setClickable(false);
+            // 进度圈必须一并隐藏，否则 refreshMetadata 的 guard 会一直拦掉刷新点击
+            mBinding.metadata.statusProgress.setVisibility(View.GONE);
             return;
         }
         mBinding.metadata.statusRow.setVisibility(View.VISIBLE);
@@ -1522,16 +1573,20 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void renderDetailContent(Vod item, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
         if (item == null) return;
         boolean override = MediaMetadataSetting.isOverride();
+        boolean enrich = MediaMetadataSetting.isEnrichEnabled();
+        String none = enrich ? getString(R.string.metadata_none) : "";
         String title = pick(item.getName(), metadata == null ? "" : metadata.getTitle(), override);
         mBinding.name.setText(title);
         String siteName = getSite() == null ? "" : getSite().getName();
         setText(mBinding.site, R.string.detail_site, siteName);
         setText(mBinding.remark, 0, item.getRemarks());
         setOther(mBinding.other, item, metadata, override);
-        setText(mBinding.metadata.director, R.string.detail_director, pick(item.getDirector(), join(metadata == null ? null : metadata.getDirectors()), override));
-        setText(mBinding.metadata.writers, R.string.detail_writers, join(metadata == null ? null : metadata.getWriters()));
-        setText(mBinding.metadata.companies, R.string.detail_companies, join(metadata == null ? null : metadata.getProductionCompanies()));
-        boolean useCast = metadata != null && !metadata.getCast().isEmpty() && (override || TextUtils.isEmpty(item.getActor()));
+        setText(mBinding.metadata.director, R.string.detail_director, withNone(pick(item.getDirector(), join(metadata == null ? null : metadata.getDirectors()), override), none));
+        setText(mBinding.metadata.writers, R.string.detail_writers, withNone(join(metadata == null ? null : metadata.getWriters()), none));
+        setText(mBinding.metadata.companies, R.string.detail_companies, withNone(join(metadata == null ? null : metadata.getProductionCompanies()), none));
+        // 站点演员字段可能是纯年份垃圾值，回退前先清洗
+        String siteActor = sanitizeActor(item.getActor());
+        boolean useCast = metadata != null && !metadata.getCast().isEmpty() && (override || TextUtils.isEmpty(siteActor));
         if (mCastAdapter != null) {
             if (useCast) {
                 mBinding.metadata.actor.setText("");
@@ -1543,11 +1598,29 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
                     if (castItems.size() > max) castItems = castItems.subList(0, max);
                 }
                 mCastAdapter.addAll(castItems);
+                mBinding.metadata.cast.setVisibility(View.VISIBLE);
+                mBinding.metadata.castEmpty.setVisibility(View.GONE);
+                mBinding.metadata.castSection.setVisibility(View.VISIBLE);
+            } else if (!siteActor.isEmpty()) {
+                mBinding.metadata.castSection.setVisibility(View.GONE);
+                mBinding.metadata.castEmpty.setVisibility(View.GONE);
+                mBinding.metadata.cast.setVisibility(View.VISIBLE);
+                mCastAdapter.addAll(null);
+                setText(mBinding.metadata.actor, R.string.detail_actor, siteActor);
+            } else if (enrich) {
+                // 补全开启时保留演员区并展示空占位，避免元数据到达前后布局跳动
+                mBinding.metadata.actor.setText("");
+                mBinding.metadata.actor.setVisibility(View.GONE);
+                mCastAdapter.addAll(null);
+                mBinding.metadata.cast.setVisibility(View.GONE);
+                mBinding.metadata.castEmpty.setVisibility(View.VISIBLE);
                 mBinding.metadata.castSection.setVisibility(View.VISIBLE);
             } else {
                 mBinding.metadata.castSection.setVisibility(View.GONE);
+                mBinding.metadata.castEmpty.setVisibility(View.GONE);
+                mBinding.metadata.cast.setVisibility(View.VISIBLE);
                 mCastAdapter.addAll(null);
-                setText(mBinding.metadata.actor, R.string.detail_actor, item.getActor());
+                setText(mBinding.metadata.actor, R.string.detail_actor, "");
             }
         }
         List<String> genres = metadata == null ? null : metadata.getGenres();
@@ -1571,7 +1644,15 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void renderRating(@Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
         Double rating = metadata == null ? null : metadata.getRating();
         if (rating == null) {
-            mBinding.metadata.ratingCard.setVisibility(View.GONE);
+            if (!MediaMetadataSetting.isEnrichEnabled()) {
+                mBinding.metadata.ratingCard.setVisibility(View.GONE);
+                updateMetadataHead();
+                return;
+            }
+            mBinding.metadata.ratingValue.setText("—");
+            mBinding.metadata.ratingSource.setText(R.string.metadata_no_rating);
+            mBinding.metadata.ratingSource.setVisibility(View.VISIBLE);
+            mBinding.metadata.ratingCard.setVisibility(View.VISIBLE);
             updateMetadataHead();
             return;
         }
@@ -1630,7 +1711,27 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (item == null) return;
         String fallback = TextUtils.isEmpty(playbackDescription) ? item.getContent() : playbackDescription;
         String overview = metadata == null ? "" : metadata.getOverview();
-        setText(mBinding.content, 0, pick(fallback, overview, MediaMetadataSetting.isOverride()));
+        String text = pick(fallback, overview, MediaMetadataSetting.isOverride());
+        if (text.isEmpty() && MediaMetadataSetting.isEnrichEnabled()) text = getString(R.string.metadata_no_overview);
+        setText(mBinding.content, 0, text);
+    }
+
+    /** 站点演员字段偶有纯四位年份垃圾值（如「2026」），按 / 切分后丢弃纯年份 token。 */
+    private static String sanitizeActor(String raw) {
+        if (raw == null) return "";
+        StringBuilder builder = new StringBuilder();
+        for (String token : raw.split("/")) {
+            String value = token.trim();
+            if (value.isEmpty() || value.matches("\\d{4}")) continue;
+            if (builder.length() > 0) builder.append(" / ");
+            builder.append(value);
+        }
+        return builder.toString();
+    }
+
+    private static String withNone(String value, String none) {
+        if (value != null && !value.trim().isEmpty()) return value;
+        return none == null ? "" : none;
     }
 
     private static String pick(String vodValue, String metadataValue, boolean override) {
@@ -2121,23 +2222,36 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void searchDanmaku(Result result, MediaMetadata metadata) {
         if (isWebPlaybackActive() || metadata == null || !DanmakuApi.canSearch()) return;
-        String title = metadata.title == null ? "" : metadata.title.toString();
+        MediaIdentity identity = VodPlaybackMedia.identity(metadata).prepare();
+        String title = identity.getTitle();
         if (title.isEmpty()) return;
-        String artist = metadata.artist == null ? "" : metadata.artist.toString();
-        String episode = artist.isEmpty() ? title : artist;
+        String keyword = identity.getSeason() > 0 ? title + " 第" + identity.getSeason() + "季" : title;
+        String episode = danmakuEpisode(identity, title);
         boolean spiderFirst = DanmakuSetting.isSpiderFirst() && !result.getDanmaku().isEmpty();
         String key = getHistoryKey();
         String playbackId = player().getPlaybackId();
-        DanmakuApi.search(title, episode, item -> {
+        DanmakuApi.search(keyword, episode, item -> {
             if (isFinishing() || !Objects.equals(key, getHistoryKey())) return;
             if (playbackId != null && !Objects.equals(playbackId, player().getPlaybackId())) return;
             MediaMetadata current = player().getMetadata();
             if (current == null) return;
-            String currentTitle = current.title == null ? "" : current.title.toString();
-            if (!Objects.equals(title, currentTitle)) return;
+            MediaIdentity currentIdentity = VodPlaybackMedia.identity(current);
+            String currentTitle = currentIdentity.getTitle();
+            String currentKeyword = currentIdentity.getSeason() > 0 ? currentTitle + " 第" + currentIdentity.getSeason() + "季" : currentTitle;
+            if (!Objects.equals(keyword, currentKeyword)) return;
+            String currentEpisode = danmakuEpisode(currentIdentity, currentTitle);
+            if (!Objects.equals(episode, currentEpisode)) return;
             if (spiderFirst) player().addDanmaku(item);
             else player().setDanmaku(item);
         });
+    }
+
+    /** 弹幕集参数：优先集名，其次季集标记，电影或单集没有集号时回落到片名。 */
+    private static String danmakuEpisode(MediaIdentity identity, String title) {
+        String label = identity.getEpisodeLabel();
+        if (!label.isEmpty()) return label;
+        String tag = identity.getEpisodeTag();
+        return tag.isEmpty() ? title : tag;
     }
 
     @Override

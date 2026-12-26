@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.StringJoiner;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import okhttp3.FormBody;
@@ -45,6 +46,11 @@ final class SubtitleServiceSource {
     private static final HttpUrl SUB_SOURCE = HttpUrl.get("https://api.subsource.net/api/v1/");
     private static final String LIMIT = "30";
     private static final Pattern TITLE_YEAR = Pattern.compile(" \\([0-9]{4}\\)$");
+    private static final HttpUrl SUBTITLECAT = HttpUrl.get("https://www.subtitlecat.com/");
+    private static final String BROWSER_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
+    private static final Pattern SUBTITLECAT_ROW = Pattern.compile("<a\\b[^>]*?\\shref\\s*=\\s*['\"]([^'\"]*?subs/[^'\"]+\\.html(?:\\?[^'\"]*)?)['\"][^>]*>(.*?)</a>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern SUBTITLECAT_FILE = Pattern.compile("\\shref\\s*=\\s*['\"]([^'\"]+\\.srt(?:\\?[^'\"]*)?)['\"]", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SUBTITLECAT_LANG = Pattern.compile("-([a-zA-Z]{2}(?:-[A-Za-z]{2})?)\\.srt$", Pattern.CASE_INSENSITIVE);
 
     static SubtitleRequest<SubtitleSearchPage> shooterSearch(String keyword) {
         FormBody body = new FormBody.Builder().add("format", "json").add("lang", "Chn").add("pathinfo", Trans.t2s(false, keyword)).build();
@@ -136,6 +142,103 @@ final class SubtitleServiceSource {
         String name = first(subtitle, "release_name", Json.safeString(subtitle, "name"));
         if (name.isEmpty()) name = url.pathSegments().get(url.pathSize() - 1);
         return SubtitleSearchItem.result(Service.SUBDL, 0, name, url.toString(), Json.safeString(subtitle, "language"));
+    }
+
+    static SubtitleRequest<SubtitleSearchPage> subtitleCatSearch(SubtitleQuery query) {
+        String keyword = query.isEpisode()
+                ? String.format(Locale.ROOT, "%s S%02dE%02d", query.title(), Integer.parseInt(query.season()), Integer.parseInt(query.episode()))
+                : query.title();
+        HttpUrl url = SUBTITLECAT.newBuilder().addPathSegment("index.php").addQueryParameter("search", keyword).build();
+        Request request = new Request.Builder().url(url).header("User-Agent", BROWSER_UA).header("Accept", "text/html").build();
+        return new SubtitleRequest<>(request, response -> readSubtitleCat(response, query));
+    }
+
+    private static SubtitleSearchPage readSubtitleCat(Response response, SubtitleQuery query) throws IOException {
+        String html = SubtitleRequest.read(response);
+        List<SubtitleSearchItem> items = new ArrayList<>();
+        Matcher matcher = SUBTITLECAT_ROW.matcher(html);
+        while (matcher.find()) {
+            HttpUrl file = resolveSubtitleCatUrl(matcher.group(1));
+            if (file == null || !file.encodedPath().toLowerCase(Locale.ROOT).endsWith(".html")) continue;
+            String name = stripTags(htmlDecode(matcher.group(2)));
+            if (name.isEmpty()) name = query.title();
+            items.add(SubtitleSearchItem.result(Service.SUBTITLECAT, 0, name, file.toString(), "multi"));
+        }
+        return SubtitleSearchPage.from(items, 0);
+    }
+
+    /** 将 SubtitleCat 链接归一为绝对地址，仅接受同源 HTTPS 链接。 */
+    private static HttpUrl resolveSubtitleCatUrl(String value) {
+        String href = value == null ? "" : value.trim().replace(" ", "%20");
+        if (href.isEmpty()) return null;
+        HttpUrl url = SUBTITLECAT.resolve(href);
+        if (url == null || !url.isHttps() || !url.host().equals(SUBTITLECAT.host()) || url.port() != SUBTITLECAT.port()) return null;
+        return url;
+    }
+
+    static SubtitleRequest<SubtitleSearchItem> subtitleCatResolve(SubtitleSearchItem item) {
+        HttpUrl page = HttpUrl.parse(item.getUrl());
+        if (page == null || !page.isHttps()) throw new IllegalArgumentException("Invalid SubtitleCat page");
+        Request request = new Request.Builder().url(page).header("User-Agent", BROWSER_UA).header("Accept", "text/html").build();
+        return new SubtitleRequest<>(request, response -> readSubtitleCatFile(response, item));
+    }
+
+    static Request subtitleCatDownload(SubtitleSearchItem item) {
+        return new Request.Builder().url(item.getUrl()).header("User-Agent", BROWSER_UA).build();
+    }
+
+    /** SubtitleCat 条目页列出多语言 srt，按中文、英文、其它语言优先级取一条。 */
+    private static SubtitleSearchItem readSubtitleCatFile(Response response, SubtitleSearchItem item) throws IOException {
+        String html = SubtitleRequest.read(response);
+        Matcher matcher = SUBTITLECAT_FILE.matcher(html);
+        SubtitleSearchItem best = null;
+        int bestRank = Integer.MAX_VALUE;
+        while (matcher.find()) {
+            HttpUrl file = resolveSubtitleCatUrl(matcher.group(1));
+            if (file == null) continue;
+            String path = file.encodedPath();
+            if (!path.toLowerCase(Locale.ROOT).endsWith(".srt")) continue;
+            String lang = subtitleCatLanguage(path);
+            int rank = subtitleCatLanguageRank(lang);
+            if (rank >= bestRank) continue;
+            String name = subtitleCatFileName(file, lang);
+            if (name.isEmpty()) name = item.getName() == null ? "" : item.getName();
+            if (name.isEmpty()) continue;
+            bestRank = rank;
+            best = SubtitleSearchItem.result(Service.SUBTITLECAT, 0, name, file.toString(), lang);
+        }
+        if (best == null) throw new IOException("SubtitleCat subtitle file unavailable");
+        return best;
+    }
+
+    private static String subtitleCatLanguage(String path) {
+        Matcher matcher = SUBTITLECAT_LANG.matcher(path);
+        return matcher.find() ? matcher.group(1) : "";
+    }
+
+    private static int subtitleCatLanguageRank(String lang) {
+        if (lang.equalsIgnoreCase("zh-CN") || lang.equalsIgnoreCase("zh")) return 0;
+        if (lang.equalsIgnoreCase("zh-TW") || lang.equalsIgnoreCase("zh-HK")) return 1;
+        if (lang.equalsIgnoreCase("en")) return 2;
+        return 3;
+    }
+
+    private static String subtitleCatFileName(HttpUrl file, String lang) {
+        String base = file.pathSize() > 0 ? file.pathSegments().get(file.pathSize() - 1) : "";
+        if (base.isEmpty()) return "";
+        String lower = base.toLowerCase(Locale.ROOT);
+        String suffix = "-" + lang.toLowerCase(Locale.ROOT) + ".srt";
+        if (!lang.isEmpty() && lower.endsWith(suffix)) base = base.substring(0, base.length() - suffix.length());
+        else if (lower.endsWith(".srt")) base = base.substring(0, base.length() - 4);
+        return base.isEmpty() ? "" : base + ".srt";
+    }
+
+    private static String stripTags(String html) {
+        return html.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private static String htmlDecode(String text) {
+        return text.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ");
     }
 
     static SubtitleRequest<SubtitleSearchPage> subtitleDbSearch(SubtitleQuery query, int offset, String languages) {

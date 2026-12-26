@@ -62,36 +62,6 @@
         app:iconGravity="textStart"
         app:iconTint="?attr/colorPrimary" />
 
-    <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/fontHeader"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="24dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp"
-        android:text="@string/playback_font"
-        android:textAppearance="?attr/textAppearanceBodyLarge" />
-
-    <HorizontalScrollView
-        android:id="@+id/fontContainer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:fillViewport="false"
-        android:focusable="false"
-        android:scrollbars="none">
-
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/fontGroup"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="24dp"
-            app:chipSpacingVertical="0dp"
-            app:selectionRequired="true"
-            app:singleLine="true"
-            app:singleSelection="true" />
-
-    </HorizontalScrollView>
-
     <androidx.appcompat.widget.LinearLayoutCompat
         android:id="@+id/textSection"
         android:layout_width="match_parent"
@@ -285,14 +255,6 @@
 
         <include
             android:id="@+id/edgeOpacity"
-            layout="@layout/view_setting_slider" />
-
-        <include
-            android:id="@+id/edgeWidth"
-            layout="@layout/view_setting_slider" />
-
-        <include
-            android:id="@+id/shadow"
             layout="@layout/view_setting_slider" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>

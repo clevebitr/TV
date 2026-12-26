@@ -33,11 +33,9 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.net.HttpHeaders;
 
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import jahirfiquitiva.libs.textdrawable.TextDrawable;
@@ -47,7 +45,8 @@ public class ImgUtil {
     private static final int MAX_CACHE_SIZE = 16 * 1024 * 1024;
     private static final int MAX_DATA_URI_LENGTH = 8 * 1024 * 1024;
     private static final Pattern IMAGE_MIME = Pattern.compile("image/[a-z0-9.+-]+");
-    private static final Set<String> failed = Collections.synchronizedSet(new HashSet<>());
+    /** 加载失败的 URL 短时拉黑，避免网络抖动一次就永久降级。 */
+    private static final Cache<String, Long> FAILED = CacheBuilder.newBuilder().expireAfterWrite(5, TimeUnit.MINUTES).build();
     private static final Cache<String, Image> CACHE = CacheBuilder.newBuilder().maximumWeight(MAX_CACHE_SIZE).weigher((String key, Image value) -> value.data().length).build();
 
     public static void logo(ImageView view) {
@@ -79,6 +78,11 @@ public class ImgUtil {
     }
 
     public static void load(String text, String url, ImageView view, boolean vod) {
+        load(text, url, view, vod, null);
+    }
+
+    /** 加载失败或已标记失败时执行 onFallback，供外部做文字按钮等降级展示。 */
+    public static void load(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback) {
         view.setScaleType(vod ? CENTER_CROP : FIT_CENTER);
         if (!vod && TextUtils.isEmpty(url)) {
             Glide.with(view).clear(view);
@@ -87,21 +91,34 @@ public class ImgUtil {
             return;
         }
         if (!vod) view.setVisibility(View.VISIBLE);
-        if (TextUtils.isEmpty(url) || failed.contains(url)) {
+        if (TextUtils.isEmpty(url) || FAILED.getIfPresent(url) != null) {
             Glide.with(view).clear(view);
             view.setImageDrawable(getTextDrawable(text, vod));
+            if (onFallback != null) onFallback.run();
             return;
         }
-        loadImage(text, url, view, vod);
+        loadImage(text, url, view, vod, onFallback);
     }
 
-    private static void loadImage(String text, String url, ImageView view, boolean vod) {
+    private static void loadImage(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback) {
         try {
-            RequestBuilder<Drawable> builder = Glide.with(view).load(getUrl(url)).listener(getListener(text, url, view, vod));
+            RequestBuilder<Drawable> builder = Glide.with(view).load(getUrl(url)).listener(getListener(text, url, view, vod, onFallback));
             if (vod) builder.centerCrop().into(view);
             else builder.fitCenter().into(view);
         } catch (Throwable e) {
             e.printStackTrace();
+            if (onFallback != null) onFallback.run();
+        }
+    }
+
+    /** 预取到 Glide 磁盘缓存，供选集卡片滚动或打开选集弹窗时直接命中。 */
+    public static void prefetch(String url) {
+        if (TextUtils.isEmpty(url) || FAILED.getIfPresent(url) != null) return;
+        try {
+            Object model = getUrl(url);
+            if (model == null) return;
+            Glide.with(App.get()).downloadOnly().load(model).preload();
+        } catch (Throwable ignored) {
         }
     }
 
@@ -125,7 +142,7 @@ public class ImgUtil {
         if (TextUtils.isEmpty(key)) return "";
         if (CACHE.asMap().computeIfAbsent(key, ignored -> decode(url)) == null) return "";
         String address = Server.get().getAddress("/image/" + key);
-        failed.remove(address);
+        FAILED.invalidate(address);
         return address;
     }
 
@@ -166,17 +183,27 @@ public class ImgUtil {
         return builder.buildRoundRect(text, ColorGenerator.get400(text), ResUtil.dp2px(4));
     }
 
-    private static RequestListener<Drawable> getListener(String text, String url, ImageView view, boolean vod) {
+    private static void fallback(ImageView view, String text, String url, boolean vod, @Nullable Runnable onFallback) {
+        view.setImageDrawable(getTextDrawable(text, vod));
+        FAILED.put(url, System.currentTimeMillis());
+        if (onFallback != null) onFallback.run();
+    }
+
+    private static RequestListener<Drawable> getListener(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback) {
         return new RequestListener<>() {
             @Override
             public boolean onLoadFailed(@Nullable GlideException e, Object model, @NonNull Target<Drawable> target, boolean isFirstResource) {
-                view.setImageDrawable(getTextDrawable(text, vod));
-                failed.add(url);
+                fallback(view, text, url, vod, onFallback);
                 return true;
             }
 
             @Override
             public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean isFirstResource) {
+                // wsrv 等代理在上游失败时可能返回 200 的极小占位图，按失败处理触发回退
+                if (resource != null && (resource.getIntrinsicWidth() < 32 || resource.getIntrinsicHeight() < 32)) {
+                    fallback(view, text, url, vod, onFallback);
+                    return true;
+                }
                 return false;
             }
         };

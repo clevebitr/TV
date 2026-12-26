@@ -68,7 +68,7 @@ final class AssrtMirrorSource {
         Matcher match = DOWNLOAD.matcher(download.attr("onclick"));
         if (!match.find()) return null;
         HttpUrl url = getDownloadUrl(base, match.group(1));
-        return url == null ? null : SubtitleSearchItem.result(Service.ASSRT, 0, title.text(), url.toString(), "");
+        return url == null ? null : SubtitleSearchItem.result(Service.ASSRT, 0, title.text(), url.toString(), "zh");
     }
 
     private static List<SubtitleSearchItem> parseDetail(Response response, int id) throws IOException {
@@ -79,7 +79,7 @@ final class AssrtMirrorSource {
         Element link = links.stream().filter(element -> element.hasAttr("href")).findFirst().orElse(null);
         HttpUrl url = link == null ? null : getDownloadUrl(response.request().url(), link.attr("href"));
         if (url == null || AssrtDownloadSource.subtitleId(url) != id || !SubtitleArchive.isSupported("", url.toString())) throw new IOException(ResUtil.getString(R.string.error_empty));
-        return List.of(SubtitleSearchItem.result(Service.ASSRT, id, AssrtDownloadSource.filename(url), url.toString(), ""));
+        return List.of(SubtitleSearchItem.result(Service.ASSRT, id, AssrtDownloadSource.filename(url), url.toString(), "zh"));
     }
 
     private static HttpUrl getDownloadUrl(HttpUrl base, String path) {

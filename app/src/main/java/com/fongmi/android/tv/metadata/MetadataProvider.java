@@ -15,6 +15,11 @@ interface MetadataProvider {
 
     boolean isAvailable();
 
+    /** 该来源是否能返回用户短评，聚合只向具备短评的来源补评价。 */
+    default boolean providesReviews() {
+        return false;
+    }
+
     /** 搜索候选条目，由调用方按分数挑选与过滤。 */
     void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback);
 

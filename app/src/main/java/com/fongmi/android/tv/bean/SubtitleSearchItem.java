@@ -2,6 +2,8 @@ package com.fongmi.android.tv.bean;
 
 import com.fongmi.android.tv.setting.SubtitleServiceSetting.Service;
 import com.fongmi.android.tv.utils.SubtitleArchive;
+import com.fongmi.android.tv.utils.SubtitleLanguage;
+import com.fongmi.android.tv.utils.SubtitleName;
 import com.fongmi.android.tv.utils.SubtitleFile;
 import com.github.catvod.utils.UriUtil;
 
@@ -13,13 +15,15 @@ public final class SubtitleSearchItem {
 
     private final int id;
     private final String name;
+    private final String rawName;
     private final String url;
     private final String lang;
     private final Service service;
 
     private SubtitleSearchItem(int id, String name, String url, String lang, Service service) {
         this.id = id;
-        this.name = name;
+        this.rawName = name == null ? "" : name.trim();
+        this.name = SubtitleName.clean(name);
         this.url = url;
         this.lang = lang;
         this.service = service;
@@ -47,6 +51,11 @@ public final class SubtitleSearchItem {
         return name == null || name.isEmpty() ? String.valueOf(id) : name;
     }
 
+    /** 未清洗的原始文件名，供 ASSRT 等按下载地址文件名匹配成员时使用。 */
+    public String getRawName() {
+        return rawName;
+    }
+
     public String getUrl() {
         return url == null ? "" : url;
     }
@@ -56,7 +65,7 @@ public final class SubtitleSearchItem {
     }
 
     public String getText() {
-        return getLang().isEmpty() ? getName() : getName() + " - " + getLang();
+        return SubtitleLanguage.label(getLang()) + " · " + getName();
     }
 
     public Service getService() {

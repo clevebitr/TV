@@ -207,6 +207,7 @@ final class MetadataTranslator {
                 .productionCompanies(source.getProductionCompanies())
                 .cast(source.getCast())
                 .comments(source.getComments())
+                .episodes(source.getEpisodes())
                 .season(source.getSeason())
                 .rating(source.getRating())
                 .ratingCount(source.getRatingCount())

@@ -25,6 +25,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
     private int index;
     private int number;
     private boolean selected;
+    private String still;
+    private String title;
 
     private Episode(String name, String desc, String url) {
         this.number = Util.getNumber(name);
@@ -42,6 +44,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
         this.url = in.readString();
         this.number = in.readInt();
         this.selected = in.readByte() != 0;
+        this.still = in.readString();
+        this.title = in.readString();
     }
 
     public static Episode create(String name, String url) {
@@ -92,6 +96,24 @@ public class Episode implements Parcelable, Diffable<Episode> {
         setSelected(false);
     }
 
+    /** 分集剧照地址，未匹配到资料时为空。 */
+    public String getStill() {
+        return TextUtils.isEmpty(still) ? "" : still;
+    }
+
+    public void setStill(String still) {
+        this.still = still;
+    }
+
+    /** 资料源提供的剧集标题，仅作副标题展示，不替换爬虫集名。 */
+    public String getTitle() {
+        return TextUtils.isEmpty(title) ? "" : title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
     public int getScore(String name, int number) {
         if (getName().equalsIgnoreCase(name)) return 100;
         if (number != -1 && getNumber() == number) return 80;
@@ -136,6 +158,8 @@ public class Episode implements Parcelable, Diffable<Episode> {
         dest.writeString(this.url);
         dest.writeInt(this.number);
         dest.writeByte(this.selected ? (byte) 1 : (byte) 0);
+        dest.writeString(this.still);
+        dest.writeString(this.title);
     }
 
     @Override

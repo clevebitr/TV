@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.api;
 
+import android.net.Uri;
 import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
@@ -14,6 +15,7 @@ import com.github.catvod.utils.Trans;
 import java.util.function.Consumer;
 
 import okhttp3.Call;
+import okhttp3.HttpUrl;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
@@ -32,18 +34,29 @@ public class DanmakuApi {
     }
 
     public static Call newCall(String name, String episode) {
-        OkHttp.cancel(TAG);
+        return newCall(name, episode, TAG);
+    }
+
+    public static Call newCall(String name, String episode, String tag) {
+        OkHttp.cancel(tag);
         name = Trans.t2s(name == null ? "" : name);
         episode = Trans.t2s(episode == null ? "" : episode);
         String url = DanmakuSetting.getEffectiveApiUrl();
         if (url.contains("{name}") || url.contains("{episode}")) {
-            return OkHttp.newCall(url.replace("{name}", name).replace("{episode}", episode), TAG);
+            return OkHttp.newCall(templateUrl(url, name, episode), tag);
         } else {
             ArrayMap<String, String> params = new ArrayMap<>();
             params.put("name", name);
             params.put("episode", episode);
-            return OkHttp.newCall(url, OkHttp.toBody(params), TAG);
+            return OkHttp.newCall(url, OkHttp.toBody(params), tag);
         }
+    }
+
+    /** GET 模板中的名称与集数按组件编码后再交给 HttpUrl 解析，避免未编码字符破坏请求地址。 */
+    private static String templateUrl(String template, String name, String episode) {
+        String url = template.replace("{name}", Uri.encode(name, "")).replace("{episode}", Uri.encode(episode, ""));
+        HttpUrl parsed = HttpUrl.parse(url);
+        return parsed == null ? url : parsed.toString();
     }
 
     public static void search(String name, String episode, Consumer<Danmaku> found) {
@@ -60,6 +73,10 @@ public class DanmakuApi {
     }
 
     public static void cancel() {
-        OkHttp.cancel(TAG);
+        cancel(TAG);
+    }
+
+    public static void cancel(String tag) {
+        OkHttp.cancel(tag);
     }
 }

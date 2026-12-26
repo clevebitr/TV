@@ -74,6 +74,20 @@
                         android:layout_height="wrap_content"
                         app:settingSwitch="true"
                         app:settingTitle="@string/player_adblock" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/autoNext"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/player_auto_next" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/rememberQuality"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/player_remember_quality" />
                 </com.fongmi.android.tv.ui.widget.SettingGroupView>
 
                 <com.fongmi.android.tv.ui.widget.SettingSectionView

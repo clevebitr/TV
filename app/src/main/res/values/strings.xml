@@ -772,6 +772,8 @@
     <string name="player_dv7_fallback">DV7 fallback</string>
     <string name="player_gesture_switch">Swipe up/down to switch episode</string>
     <string name="player_seek_tap_switch">Double-tap edge seek</string>
+    <string name="player_auto_next">Auto play next episode</string>
+    <string name="player_remember_quality">Remember quality</string>
     <string name="player_speed">Press speed</string>
     <string name="player_decode_setting">Decode setting</string>
     <string name="error_decode_fallback">Hardware decoding failed, switched to software decoding</string>
@@ -910,7 +912,12 @@
     <string name="metadata_select_search">Search metadata</string>
     <string name="metadata_select_movie">Movie</string>
     <string name="metadata_select_tv">Series</string>
+    <string name="metadata_select_failed_sources">Some sources failed: %1$s</string>
     <string name="metadata_status_refreshing">Refreshing media info…</string>
+    <string name="metadata_no_rating">No rating</string>
+    <string name="metadata_no_cast">No cast information</string>
+    <string name="metadata_no_overview">No summary</string>
+    <string name="metadata_none">N/A</string>
     <string name="metadata_cache_clear">Clear metadata cache</string>
     <string name="metadata_cache_cleared">Metadata cache cleared</string>
     <string name="metadata_loaded">Media info updated: %1$s</string>

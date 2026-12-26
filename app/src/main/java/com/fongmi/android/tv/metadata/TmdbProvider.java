@@ -23,7 +23,9 @@ final class TmdbProvider implements MetadataProvider {
     static final String ID = "tmdb";
     private static final String BASE = "https://api.themoviedb.org/3";
     private static final String IMAGE_BASE = "https://image.tmdb.org/t/p/w500";
+    private static final String STILL_BASE = "https://image.tmdb.org/t/p/w300";
     private static final String ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
+    private static final int REVIEW_LIMIT = 5;
 
     @Override
     public String id() {
@@ -43,6 +45,11 @@ final class TmdbProvider implements MetadataProvider {
     @Override
     public boolean isAvailable() {
         return MediaMetadataSetting.isTmdbEnabled() && !MediaMetadataSetting.getTmdbKey().isEmpty();
+    }
+
+    @Override
+    public boolean providesReviews() {
+        return true;
     }
 
     @Override
@@ -92,7 +99,7 @@ final class TmdbProvider implements MetadataProvider {
             callback.onResult(null, true);
             return;
         }
-        String append = tv ? "aggregate_credits,external_ids,content_ratings" : "credits,external_ids,release_dates,content_ratings";
+        String append = tv ? "aggregate_credits,external_ids,content_ratings,reviews" : "credits,external_ids,release_dates,content_ratings,reviews";
         HttpUrl url = base.newBuilder()
                 .addQueryParameter("api_key", apiKey)
                 .addQueryParameter("language", "zh-CN")
@@ -110,12 +117,13 @@ final class TmdbProvider implements MetadataProvider {
                     callback.onResult(null, true);
                     return;
                 }
-                if (!tv || query.season <= 0) {
+                int seasonNumber = tv ? (query.season > 0 ? query.season : singleSeasonNumber(body)) : 0;
+                if (!tv || seasonNumber <= 0) {
                     callback.onResult(builder.build(), false);
                     return;
                 }
-                // 第 N 季：用 TMDB 季接口的简介、海报、首播年与季评分覆盖整部剧字段
-                fetchSeason(apiKey, externalId, query.season, priority, season -> {
+                // 第 N 季：用 TMDB 季接口的简介、海报、首播年、季评分与分集资料覆盖整部剧字段
+                fetchSeason(apiKey, externalId, seasonNumber, priority, season -> {
                     try {
                         callback.onResult(applySeason(builder, season).build(), false);
                     } catch (Throwable ignored) {
@@ -126,6 +134,23 @@ final class TmdbProvider implements MetadataProvider {
                 callback.onResult(null, true);
             }
         });
+    }
+
+    /** 未明确季号且详情中只有一个正季号时自动采用（多数韩剧/迷你剧为单季）。 */
+    private int singleSeasonNumber(String body) {
+        JsonObject root = JsonSupport.parseObject(body);
+        JsonArray seasons = JsonSupport.arr(root, "seasons");
+        if (seasons == null) return 0;
+        int found = 0;
+        int count = 0;
+        for (JsonElement element : seasons) {
+            if (element == null || !element.isJsonObject()) continue;
+            int number = JsonSupport.integer(element.getAsJsonObject(), "season_number");
+            if (number <= 0) continue;
+            count++;
+            found = number;
+        }
+        return count == 1 ? found : 0;
     }
 
     private void fetchSeason(String apiKey, String seriesId, int seasonNumber, RequestScheduler.Priority priority, SeasonCallback callback) {
@@ -162,7 +187,24 @@ final class TmdbProvider implements MetadataProvider {
         if (year > 0) builder.year(String.valueOf(year));
         double average = JsonSupport.dbl(season, "vote_average");
         if (average > 0) builder.rating(average);
+        List<EpisodeInfo> episodes = parseEpisodes(season);
+        if (!episodes.isEmpty()) builder.episodes(episodes);
         return builder;
+    }
+
+    private List<EpisodeInfo> parseEpisodes(JsonObject season) {
+        JsonArray array = JsonSupport.arr(season, "episodes");
+        if (array == null) return List.of();
+        List<EpisodeInfo> episodes = new ArrayList<>();
+        for (JsonElement element : array) {
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            int number = JsonSupport.integer(item, "episode_number");
+            if (number <= 0) continue;
+            String still = JsonSupport.imageUrl(STILL_BASE, JsonSupport.str(item, "still_path"));
+            episodes.add(new EpisodeInfo(number, JsonSupport.str(item, "name"), still, JsonSupport.str(item, "air_date")));
+        }
+        return episodes;
     }
 
     /** 季信息拉取回调，未命中季时传 null。 */
@@ -356,6 +398,7 @@ final class TmdbProvider implements MetadataProvider {
         }
 
         String contentRating = parseContentRating(root);
+        List<MediaComment> comments = parseReviews(root);
 
         return MediaMetadata.builder()
                 .title(title)
@@ -370,6 +413,7 @@ final class TmdbProvider implements MetadataProvider {
                 .writers(new ArrayList<>(writerSet))
                 .productionCompanies(new ArrayList<>(new LinkedHashSet<>(companies)))
                 .cast(cast)
+                .comments(comments)
                 .rating(rating)
                 .ratingCount(voteCount)
                 .ratingSource("TMDB")
@@ -380,6 +424,27 @@ final class TmdbProvider implements MetadataProvider {
                 .externalId(externalId)
                 .attribution(ATTRIBUTION)
                 .fetchedAt(System.currentTimeMillis());
+    }
+
+    /** 解析随详情附带的用户短评，评分由 10 分制折算为 1~5 星。 */
+    private List<MediaComment> parseReviews(JsonObject root) {
+        JsonObject reviews = JsonSupport.obj(root, "reviews");
+        JsonArray results = JsonSupport.arr(reviews, "results");
+        if (results == null) return List.of();
+        List<MediaComment> comments = new ArrayList<>();
+        for (JsonElement element : results) {
+            if (comments.size() >= REVIEW_LIMIT) break;
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            String content = JsonSupport.clip(JsonSupport.stripHtml(JsonSupport.str(item, "content")), 500);
+            if (content.isEmpty()) continue;
+            String author = JsonSupport.str(item, "author");
+            JsonObject details = JsonSupport.obj(item, "author_details");
+            double value = details == null ? 0 : JsonSupport.dbl(details, "rating");
+            Double rating = value > 0 ? Math.min(5.0, Math.max(1.0, value / 2.0)) : null;
+            comments.add(new MediaComment(author, content, rating, JsonSupport.str(item, "created_at"), 0));
+        }
+        return comments;
     }
 
     private String parseContentRating(JsonObject root) {

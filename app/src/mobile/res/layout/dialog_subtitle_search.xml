@@ -8,7 +8,7 @@
 
     <include
         android:id="@+id/searchBar"
-        layout="@layout/view_playback_search" />
+        layout="@layout/view_subtitle_search" />
 
     <com.google.android.material.textview.MaterialTextView
         android:id="@+id/searchStatus"

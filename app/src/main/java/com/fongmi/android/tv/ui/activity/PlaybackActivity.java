@@ -35,7 +35,9 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.session.MediaController;
 import com.fongmi.android.tv.ui.custom.PlayerSeekView;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.common.text.Cue;
 import androidx.media3.ui.SubtitleView;
+import com.fongmi.android.tv.player.subtitle.StyledSubtitleView;
 import androidx.media3.ui.TimeBar;
 
 import com.fongmi.android.tv.Constant;
@@ -157,8 +159,17 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         return false;
     }
 
-    public SubtitleView getPlaybackSubtitleView() {
-        return getPlayerView().getSubtitleView();
+    public StyledSubtitleView getPlaybackSubtitleView() {
+        return styledSubtitleView;
+    }
+
+    /** 打开字幕样式设置，手机端覆写实现。 */
+    public void openSubtitleSettings() {
+    }
+
+    /** 当前页面是否支持字幕样式设置。 */
+    public boolean supportsSubtitleSettings() {
+        return false;
     }
 
     private void updatePlaybackPlayerState() {
@@ -825,11 +836,20 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private void attachPlayerView() {
         getPlayerView().setVisibility(View.VISIBLE);
         if (mService != null) syncPlayerView(player().getPlayer());
+        try {
+            if (mService != null && player().isExternalSubtitleActive()) {
+                player().refreshSubtitleOffset();
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (styledSubtitleView != null && !lastCues.isEmpty()) styledSubtitleView.setCues(lastCues);
     }
 
     private void detachPlayerView() {
         PlayerView playerView = getPlayerView();
         playerView.setPlayer(null);
+        if (styledSubtitleView != null) styledSubtitleView.setCues(null);
         onPlaybackPlayerChanged(null);
     }
 
@@ -848,9 +868,33 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         onPlaybackPlayerChanged(player);
     }
 
+    private StyledSubtitleView styledSubtitleView;
+    private List<Cue> lastCues = List.of();
+
     private void configurePlayerView() {
         PlayerView playerView = getPlayerView();
-        SubtitleSetting.applyStyle(playerView.getSubtitleView());
+        styledSubtitleView = attachStyledSubtitleView(playerView);
+        SubtitleSetting.applyStyle(styledSubtitleView);
+    }
+
+    /** 用自绘字幕视图替换 PlayerView 内置 SubtitleView，支持彩色、多行与自由定位。 */
+    private StyledSubtitleView attachStyledSubtitleView(PlayerView playerView) {
+        if (styledSubtitleView != null) return styledSubtitleView;
+        SubtitleView builtIn = playerView.getSubtitleView();
+        if (builtIn != null) builtIn.setVisibility(View.GONE);
+        StyledSubtitleView view = new StyledSubtitleView(playerView.getContext());
+        ViewGroup.LayoutParams source = builtIn == null ? null : builtIn.getLayoutParams();
+        ViewGroup.LayoutParams params = source == null
+                ? new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                : new ViewGroup.LayoutParams(source.width, source.height);
+        android.view.ViewParent parent = builtIn == null ? null : builtIn.getParent();
+        if (parent instanceof ViewGroup group && parent != playerView) {
+            int index = group.indexOfChild(builtIn);
+            group.addView(view, Math.min(group.getChildCount(), index + 1), params);
+        } else {
+            playerView.addView(view, params);
+        }
+        return view;
     }
 
     private void releasePlaybackService() {
@@ -961,6 +1005,17 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
             getSeekView().cancelScrubbing();
             playbackCompletion.reset();
             PlaybackActivity.this.onPreloadTransition(tag, oldPositionMs, oldDurationMs);
+        }
+
+        @Override
+        public StyledSubtitleView getSubtitleView() {
+            return styledSubtitleView;
+        }
+
+        @Override
+        public void onCues(List<Cue> cues) {
+            lastCues = cues == null ? List.of() : new ArrayList<>(cues);
+            if (styledSubtitleView != null) styledSubtitleView.setCues(cues);
         }
 
         @Override

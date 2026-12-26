@@ -14,4 +14,8 @@ public abstract class BaseEpisodeHolder extends RecyclerView.ViewHolder {
     }
 
     public abstract void initView(Episode item);
+
+    /** ViewHolder 被回收时释放延迟回调等资源。 */
+    public void recycle() {
+    }
 }

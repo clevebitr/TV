@@ -41,7 +41,8 @@ final class TitleMatcher {
         }
     }
 
-    private static int cnNumber(String text) {
+    /** 中英文数字通吃：纯数字直接取，中文数字按「十/百」位累加；解析不出返回 0。 */
+    static int cnNumber(String text) {
         String value = text == null ? "" : text.trim();
         if (value.isEmpty()) return 0;
         if (value.matches("[0-9]+")) return parseNumber(value);
@@ -87,7 +88,10 @@ final class TitleMatcher {
         text = text.replaceAll("(?i)第\\s*[0-9一二三四五六七八九十百零两]+\\s*[季集部期话]", " ");
         text = text.replaceAll("(?i)(season|series)\\s*\\d+", " ");
         text = text.replaceAll("(?i)\\b(?:s\\d{1,2}(?:e\\d{1,3})?|ep?\\d{1,3})\\b", " ");
-        text = text.replaceAll("(?i)(hd|bd|1080p|720p|480p|2160p|4k|8k|国语|粤语|日语|英语|中字|中文字幕|双语字幕|繁体|简体|全集|完结|更新至\\d+集?|高清|超清|蓝光|未删减|完整版|tc|ts)", " ");
+        // 中文字幕排在「中字」之前，避免只剥掉短的词后残留单字
+        text = text.replaceAll("(?:中文字幕|中字|双语字幕|繁体|简体|国语|粤语|日语|英语|全集|完结|更新至\\d+集?|高清|超清|蓝光|未删减|完整版)", " ");
+        // 拉丁缩写必须落在词边界上，否则会把 The Witcher、Watchmen 这类单词从中间切开
+        text = text.replaceAll("(?i)\\b(?:1080p|720p|480p|2160p|hd|bd|4k|8k|tc|ts)\\b", " ");
         text = text.replaceAll("\\s+", " ").trim();
         return text.isEmpty() ? toSimplified(raw).trim() : text;
     }

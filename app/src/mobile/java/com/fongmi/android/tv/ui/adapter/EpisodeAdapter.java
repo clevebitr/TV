@@ -93,6 +93,12 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
         holder.initView(mItems.get(position));
     }
 
+    @Override
+    public void onViewRecycled(@NonNull BaseEpisodeHolder holder) {
+        holder.recycle();
+        super.onViewRecycled(holder);
+    }
+
     @NonNull
     @Override
     public BaseEpisodeHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {

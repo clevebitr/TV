@@ -24,6 +24,7 @@ public final class MediaMetadata {
     private final List<String> productionCompanies;
     private final List<CastMember> cast;
     private final List<MediaComment> comments;
+    private final List<EpisodeInfo> episodes;
     private final int season;
     @Nullable
     private final Double rating;
@@ -50,6 +51,7 @@ public final class MediaMetadata {
         this.productionCompanies = immutableCopy(builder.productionCompanies);
         this.cast = immutableCopy(builder.cast);
         this.comments = immutableCopy(builder.comments);
+        this.episodes = immutableCopy(builder.episodes);
         this.season = Math.max(0, builder.season);
         this.rating = builder.rating;
         this.ratingCount = Math.max(0, builder.ratingCount);
@@ -64,6 +66,35 @@ public final class MediaMetadata {
 
     public static Builder builder() {
         return new Builder();
+    }
+
+    /** 复制全部字段构造新的 Builder，供聚合补缺在既有结果上增量修改。 */
+    public Builder toBuilder() {
+        return new Builder()
+                .title(title)
+                .originalTitle(originalTitle)
+                .overview(overview)
+                .posterUrl(posterUrl)
+                .backdropUrl(backdropUrl)
+                .year(year)
+                .area(area)
+                .genres(genres)
+                .directors(directors)
+                .writers(writers)
+                .productionCompanies(productionCompanies)
+                .cast(cast)
+                .comments(comments)
+                .episodes(episodes)
+                .season(season)
+                .rating(rating)
+                .ratingCount(ratingCount)
+                .ratingSource(ratingSource)
+                .contentRating(contentRating)
+                .runtimeMinutes(runtimeMinutes)
+                .provider(provider)
+                .externalId(externalId)
+                .attribution(attribution)
+                .fetchedAt(fetchedAt);
     }
 
     private static String nonNull(String value) {
@@ -138,6 +169,11 @@ public final class MediaMetadata {
         return comments;
     }
 
+    /** 分集资料列表，仅明确季号的剧集在季接口返回后填充。 */
+    public List<EpisodeInfo> getEpisodes() {
+        return episodes;
+    }
+
     /** 命中的季号，0 表示整部剧或电影。 */
     public int getSeason() {
         return season;
@@ -195,6 +231,7 @@ public final class MediaMetadata {
         private List<String> productionCompanies;
         private List<CastMember> cast;
         private List<MediaComment> comments;
+        private List<EpisodeInfo> episodes;
         private int season;
         private Double rating;
         private int ratingCount;
@@ -268,6 +305,11 @@ public final class MediaMetadata {
 
         public Builder comments(List<MediaComment> value) {
             this.comments = value;
+            return this;
+        }
+
+        public Builder episodes(List<EpisodeInfo> value) {
+            this.episodes = value;
             return this;
         }
 

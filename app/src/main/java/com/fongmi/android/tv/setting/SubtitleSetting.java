@@ -6,9 +6,9 @@ import android.view.accessibility.CaptioningManager;
 
 import androidx.annotation.Nullable;
 import androidx.media3.ui.CaptionStyleCompat;
-import androidx.media3.ui.SubtitleView;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.player.subtitle.StyledSubtitleView;
 import com.github.catvod.utils.Prefers;
 
 public class SubtitleSetting {
@@ -23,7 +23,9 @@ public class SubtitleSetting {
     public static final float MAX_SCALE = 4.0f;
     public static final float MIN_BITMAP_BRIGHTNESS = 0.5f;
     public static final float MAX_BITMAP_BRIGHTNESS = 2.0f;
-    public static final float MIN_POSITION = -100.0f;
+    public static final long MIN_OFFSET_MS = -300_000L;
+    public static final long MAX_OFFSET_MS = 300_000L;
+    public static final float MIN_POSITION = 0.0f;
     public static final float MAX_POSITION = 100.0f;
     public static final float MIN_OPACITY = 0.0f;
     public static final float MAX_OPACITY = 1.0f;
@@ -53,8 +55,9 @@ public class SubtitleSetting {
     private static final float DEFAULT_SCALE = 1.0f;
     public static final double DEFAULT_TEXT_SIZE_FRACTION = 0.046;
     private static final float DEFAULT_BITMAP_BRIGHTNESS = 1.0f;
-    private static final float DEFAULT_POSITION = 0.0f;
-    private static final float DEFAULT_BOTTOM_PADDING = 0.04f;
+    /** 字幕距底部的高度百分比，4% 对应默认贴底留白。 */
+    private static final float DEFAULT_POSITION = 4.0f;
+    private static final long DEFAULT_OFFSET_MS = 0L;
     private static final float DEFAULT_TEXT_OPACITY = 1.0f;
     private static final float DEFAULT_EDGE_OPACITY = 1.0f;
     private static final float DEFAULT_BACKGROUND_OPACITY = 1.0f;
@@ -108,6 +111,15 @@ public class SubtitleSetting {
 
     private static float clampBitmapBrightness(float value) {
         return Float.isFinite(value) ? Math.clamp(value, MIN_BITMAP_BRIGHTNESS, MAX_BITMAP_BRIGHTNESS) : DEFAULT_BITMAP_BRIGHTNESS;
+    }
+
+    /** 外挂字幕时间偏移，正值表示字幕延后显示。 */
+    public static int getOffsetMs() {
+        return (int) Math.clamp(Prefers.getLong("subtitle_offset_ms", DEFAULT_OFFSET_MS), MIN_OFFSET_MS, MAX_OFFSET_MS);
+    }
+
+    public static void putOffsetMs(int value) {
+        Prefers.put("subtitle_offset_ms", (long) Math.clamp(value, (int) MIN_OFFSET_MS, (int) MAX_OFFSET_MS));
     }
 
     public static float getPosition() {
@@ -265,12 +277,12 @@ public class SubtitleSetting {
         return new CaptionStyleCompat(foregroundColor, backgroundColor, Color.TRANSPARENT, edgeType, edgeColor, null);
     }
 
-    public static void applyStyle(@Nullable SubtitleView subtitleView) {
+    /** 自绘字幕视图：保留内嵌颜色与定位，仅叠加用户样式。 */
+    public static void applyStyle(@Nullable StyledSubtitleView subtitleView) {
         if (subtitleView == null) return;
         subtitleView.setStyle(getStyle());
-        subtitleView.setApplyEmbeddedStyles(!isStyleForced());
-        subtitleView.setApplyEmbeddedFontSizes(true);
-        subtitleView.setBottomPaddingFraction(Math.clamp(DEFAULT_BOTTOM_PADDING + getBottomPosition(false), 0f, 1f));
+        subtitleView.setRespectEmbeddedTextSize(!isStyleForced());
+        subtitleView.setBottomPaddingFraction(Math.clamp(getBottomPosition(false), 0f, 0.95f));
         subtitleView.setFractionalTextSize(getAppliedScale() * (float) DEFAULT_TEXT_SIZE_FRACTION);
     }
 
@@ -278,6 +290,7 @@ public class SubtitleSetting {
         Prefers.put("subtitle_scale", DEFAULT_SCALE);
         Prefers.put("subtitle_bitmap_brightness", DEFAULT_BITMAP_BRIGHTNESS);
         Prefers.put("subtitle_position", DEFAULT_POSITION);
+        Prefers.put("subtitle_offset_ms", DEFAULT_OFFSET_MS);
         Prefers.put("subtitle_secondary_position", DEFAULT_SECONDARY_POSITION);
     }
 

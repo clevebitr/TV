@@ -84,7 +84,8 @@ public final class SubtitleServiceSetting {
         SUBTIS(R.string.subtitle_service_subtis, "subtis", false),
         SUBDL(R.string.subtitle_service_subdl, "subdl", true),
         OPENSUBTITLES(R.string.subtitle_service_opensubtitles, "opensubtitles", true),
-        SUBSOURCE(R.string.subtitle_service_subsource, "subsource", true);
+        SUBSOURCE(R.string.subtitle_service_subsource, "subsource", true),
+        SUBTITLECAT(R.string.subtitle_service_subtitlecat, "subtitlecat", false);
 
         public final int label;
         public final boolean needsToken;
@@ -98,7 +99,7 @@ public final class SubtitleServiceSetting {
 
         public boolean supportsEpisodes() {
             return switch (this) {
-                case XUNLEI, SUBTITLEDB, GESTDOWN, SUBDL, OPENSUBTITLES, SUBSOURCE -> true;
+                case XUNLEI, SUBTITLEDB, GESTDOWN, SUBDL, OPENSUBTITLES, SUBSOURCE, SUBTITLECAT -> true;
                 case SHOOTER, ASSRT, SUBTIS -> false;
             };
         }

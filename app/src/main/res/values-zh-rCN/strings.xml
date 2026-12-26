@@ -735,6 +735,8 @@
     <string name="player_dv7_fallback">DV7回退</string>
     <string name="player_gesture_switch">上下滑换集</string>
     <string name="player_seek_tap_switch">双击边缘快进/快退</string>
+    <string name="player_auto_next">播完自动下一集</string>
+    <string name="player_remember_quality">记住清晰度</string>
     <string name="player_speed">长按倍速</string>
     <string name="player_decode_setting">解码设置</string>
     <string name="error_decode_fallback">硬解失败，已切换软解</string>
@@ -871,7 +873,12 @@
     <string name="metadata_select_search">搜索影视资料</string>
     <string name="metadata_select_movie">电影</string>
     <string name="metadata_select_tv">剧集</string>
+    <string name="metadata_select_failed_sources">部分来源请求失败：%1$s</string>
     <string name="metadata_status_refreshing">正在刷新影视资料…</string>
+    <string name="metadata_no_rating">暂无评分</string>
+    <string name="metadata_no_cast">暂无演员信息</string>
+    <string name="metadata_no_overview">暂无简介</string>
+    <string name="metadata_none">暂无</string>
     <string name="metadata_cache_clear">清除影视资料缓存</string>
     <string name="metadata_cache_cleared">影视资料缓存已清除</string>
     <string name="metadata_loaded">影视资料已更新：%1$s</string>

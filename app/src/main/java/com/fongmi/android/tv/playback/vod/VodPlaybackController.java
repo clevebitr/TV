@@ -11,6 +11,7 @@ import androidx.media3.common.util.Clock;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.SiteApi;
 import com.fongmi.android.tv.api.config.VodConfig;
+import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.History;
@@ -378,7 +379,16 @@ public class VodPlaybackController {
     }
 
     public void selectQuality(Result result) {
+        rememberQuality(result);
         selectQuality(result, null);
+    }
+
+    private void rememberQuality(Result result) {
+        if (result == null || !PlayerSetting.isRememberQuality()) return;
+        var url = result.getUrl();
+        if (result.getYouTubeDirectQuality() != null || !url.isMulti()) return;
+        String name = url.n(url.getPosition());
+        if (!name.isEmpty()) PlayerSetting.putQualityName(name);
     }
 
     private void selectQuality(Result result, @Nullable VodPlayRequest.YouTubeQuality youTubeQuality) {
@@ -486,6 +496,7 @@ public class VodPlaybackController {
     }
 
     public void playbackEnded() {
+        if (!PlayerSetting.isAutoNext()) return;
         nextEpisode(true);
     }
 
@@ -703,7 +714,8 @@ public class VodPlaybackController {
         if (!state.hasEpisode()) return false;
         boolean reversed = history != null && history.isRevPlay();
         if (getRepeatingPlayer() == null && !state.getRelativeEpisode(reversed ? -1 : 1).isSelected()) {
-            nextEpisode(false);
+            if (PlayerSetting.isAutoNext()) nextEpisode(false);
+            else if (duration > 0) host.seekPlayback(duration);
             return true;
         }
         if (duration <= 0) return false;

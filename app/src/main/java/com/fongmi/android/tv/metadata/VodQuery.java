@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
+import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.Vod;
 
 import java.util.Locale;
@@ -46,7 +47,7 @@ final class VodQuery {
         int season = TitleMatcher.parseSeason(title);
         if (season == 0) season = TitleMatcher.parseSeason(remarks);
         boolean anime = isAnime(typeName, title);
-        String mediaType = resolveMediaType(typeName, remarks, title);
+        String mediaType = resolveMediaType(typeName, remarks, title, hasMultipleEpisodes(vod));
         return new VodQuery(title, typeName, area, year, mediaType, anime, season, "");
     }
 
@@ -59,7 +60,7 @@ final class VodQuery {
         int year = TitleMatcher.parseYear(text);
         int season = TitleMatcher.parseSeason(text);
         boolean anime = isAnime(typeName, text);
-        String mediaType = resolveMediaType(typeName, remarks, text);
+        String mediaType = resolveMediaType(typeName, remarks, text, hasMultipleEpisodes(vod));
         return new VodQuery(text, typeName, "", year, mediaType, anime, season, "");
     }
 
@@ -84,13 +85,27 @@ final class VodQuery {
         return text.contains("动画") || text.contains("动漫") || text.contains("番剧") || text.contains("卡通") || text.contains("anime") || text.contains("animation");
     }
 
-    private static String resolveMediaType(String typeName, String remarks, String title) {
+    /** 站点分类没写剧集时，用分集列表条数兜底：多条分集说明是剧集而非电影。 */
+    private static boolean hasMultipleEpisodes(Vod vod) {
+        if (vod == null) return false;
+        try {
+            for (Flag flag : vod.getFlags()) {
+                if (flag == null || flag.getEpisodes() == null) continue;
+                if (flag.getEpisodes().size() > 1) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static String resolveMediaType(String typeName, String remarks, String title, boolean multipleEpisodes) {
         String type = typeName == null ? "" : typeName.toLowerCase(Locale.ROOT);
         String titleLower = title == null ? "" : title.toLowerCase(Locale.ROOT);
         if (type.contains("电影") || type.contains("剧场版") || type.contains("短片") || titleLower.contains("剧场版")) return "movie";
         if (type.contains("剧") || type.contains("综艺") || type.contains("动漫") || type.contains("动画") || type.contains("番") || type.contains("show") || type.contains("series") || type.contains("tv")) return "tv";
         String remark = remarks == null ? "" : remarks;
         if (remark.contains("更新至") || (remark.contains("全") && remark.contains("集")) || remark.matches(".*第\\s*\\d+\\s*集.*")) return "tv";
+        if (multipleEpisodes) return "tv";
         return "movie";
     }
 }
