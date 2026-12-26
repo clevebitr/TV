@@ -35,7 +35,7 @@
         tools:visibility="visible" />
 
     <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/scale"
+        android:id="@+id/widgetScale"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center"
@@ -50,7 +50,7 @@
         tools:visibility="visible" />
 
     <androidx.appcompat.widget.LinearLayoutCompat
-        android:id="@+id/seek"
+        android:id="@+id/widgetSeek"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center"

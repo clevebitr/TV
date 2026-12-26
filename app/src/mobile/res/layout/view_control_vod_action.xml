@@ -32,7 +32,7 @@
             android:text="@string/play_speed" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/scale"
+            android:id="@+id/actionScale"
             style="@style/Control"
             android:text="@string/play_scale" />
 
@@ -104,13 +104,13 @@
             android:text="@string/play_track_audio" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/video"
+            android:id="@+id/actionVideo"
             style="@style/Control"
             android:tag="2"
             android:text="@string/play_track_video" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/danmaku"
+            android:id="@+id/actionDanmaku"
             style="@style/Control"
             android:text="@string/danmaku"
             android:visibility="gone"
@@ -139,7 +139,7 @@
                 tools:visibility="visible" />
 
             <com.google.android.material.textview.MaterialTextView
-                android:id="@+id/player"
+                android:id="@+id/actionPlayer"
                 style="@style/Control"
                 android:text="@string/play_exo"
                 android:visibility="gone" />

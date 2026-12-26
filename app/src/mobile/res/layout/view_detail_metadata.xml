@@ -101,6 +101,16 @@
             app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
             tools:listitem="@layout/adapter_detail_genre"
             tools:visibility="visible" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/genresEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/metadata_no_genres"
+            android:visibility="gone"
+            style="@style/DetailPlaceholder"
+            tools:visibility="visible" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
     <androidx.appcompat.widget.LinearLayoutCompat
@@ -175,7 +185,7 @@
             android:textSize="16sp" />
 
         <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/cast"
+            android:id="@+id/castList"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -191,8 +201,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/metadata_no_cast"
-            android:textColor="@color/white_60"
-            android:textSize="13sp"
+            style="@style/DetailPlaceholder"
             android:visibility="gone"
             tools:visibility="visible" />
     </androidx.appcompat.widget.LinearLayoutCompat>
@@ -223,6 +232,16 @@
             android:orientation="vertical"
             app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
             tools:listitem="@layout/adapter_detail_comment" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/commentsEmpty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/metadata_no_comments"
+            android:visibility="gone"
+            style="@style/DetailPlaceholder"
+            tools:visibility="visible" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/commentsToggle"

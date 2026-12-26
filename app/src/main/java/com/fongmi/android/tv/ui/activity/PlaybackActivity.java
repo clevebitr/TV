@@ -1196,8 +1196,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         releaseWebView();
         clearObservers();
         detachPlayerView();
-        super.onDestroy();
         releasePlaybackService();
+        super.onDestroy();
     }
 
     private void releaseWebView() {

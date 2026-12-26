@@ -94,8 +94,8 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected void onAdaptiveLayoutChanged(@NonNull WindowWidthSizeClass widthSizeClass) {
     }
 
-    private void updateAdaptiveLayout() {
-        WindowWidthSizeClass widthClass = AdaptiveWindow.widthClass(this);
+    private void updateAdaptiveLayout(@NonNull Configuration config) {
+        WindowWidthSizeClass widthClass = AdaptiveWindow.widthClass(config);
         if (adaptiveWidthClass.equals(widthClass)) return;
         adaptiveWidthClass = widthClass;
         onAdaptiveLayoutChanged(widthClass);
@@ -104,13 +104,19 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        updateAdaptiveLayout();
+        updateAdaptiveLayout(newConfig);
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode, @NonNull Configuration newConfig) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
+        updateAdaptiveLayout(newConfig);
     }
 
     @Override
     public void onMultiWindowModeChanged(boolean isInMultiWindowMode) {
         super.onMultiWindowModeChanged(isInMultiWindowMode);
-        updateAdaptiveLayout();
+        updateAdaptiveLayout(getResources().getConfiguration());
     }
 
     protected void setPadding(ViewGroup layout) {

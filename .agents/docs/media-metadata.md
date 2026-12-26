@@ -55,8 +55,9 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
     同 key 操作正在进行时先丢弃旧操作再重建，不复用旧结果。
   - `public void prefetch(Vod vod, Callback callback)`：预取，以最低优先级 `PREFETCH` 发起。
   - `public void candidates(Vod vod, CandidatesCallback callback)` / `candidates(Vod vod, String keyword, CandidatesCallback callback)`：
-    并行搜索全部启用数据源；**每个源返回后立即回调一次累计结果**（去重、中文源优先），
-    全部源返回后再回调一次 `onComplete()`，供 UI 增量渲染；增量回调带自增版本号，过时的异步回调被丢弃；
+    并行搜索全部启用数据源；**每个源返回后立即回调一次累计结果**，全部源返回后再回调一次 `onComplete()`
+    供 UI 增量渲染；增量结果按到达顺序只追加首次出现的条目，已显示的 item 不再重排或被后返回来源替换，
+    避免多源先后返回时列表跳动覆盖；增量回调带自增版本号，过时的异步回调被丢弃；
     去重键同时纳入标题与英文原名的归一化结果，中英文同一条目不重复；
     传入关键词时按 `VodQuery.fromKeyword` 构造查询（沿用类型与动画标记，年份与季号取关键词中的值，不限制地区）；
     `CandidatesCallback.onFailedSources` 随增量回调提供请求失败的来源名，面板据此提示「部分来源请求失败」，
@@ -233,12 +234,15 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
 ### 详情页 UI 约束
 
 - 空占位与站点演员清洗（占位仅在 `MediaMetadataSetting.isEnrichEnabled()` 开启时启用，关闭补全保持旧的隐藏行为）：
+  统一占位样式为 `DetailPlaceholder`（`white_50`、13sp、行距 2dp），所有分区保留区域并在无数据时显示灰字占位：
   评分缺失时评分卡不隐藏，`ratingValue` 显示「—」、`ratingSource` 显示「暂无评分」；
+  类型缺失时显示 `genresEmpty`「暂无类型」；导演/编剧/制片公司为空时用 `detail_*` 格式串显示灰色「暂无」；
   演员区优先展示资料源演员（沿用 `useCast` 条件），其次回退站点 `Vod.getActor()`：
   回退值按 `/` 切分并丢弃匹配 `^\d{4}$` 的纯年份 token（如 TVmaze 站点的「2026」），清洗后为空视为无演员；
   两者都没有且补全开启时显示演员区标题与 `castEmpty` 空占位「暂无演员信息」（演员列表 RecyclerView 隐藏）；
-  三份 `view_detail_metadata.xml`（`layout/`、`layout-w600dp/`、`layout-w600dp-land/`）均在 `castSection` 内新增 `castEmpty`。
-  导演/编剧/制片公司为空时用现有 `detail_*` 格式串显示「暂无」；简介两路来源都为空时显示「暂无简介」且简介区保持可见。
+  短评为空时保留短评区并显示 `commentsEmpty`「暂无短评」；简介两路来源都为空时显示「暂无简介」且简介区保持可见。
+  三份 `view_detail_metadata.xml`（`layout/`、`layout-w600dp/`、`layout-w600dp-land/`）均包含
+  `genresEmpty`、`castEmpty`、`commentsEmpty` 与统一占位样式。
 - 目标：移动端视频详情页（竖屏单栏与 `layout-w600dp-land` 双栏 infoPanel）升级，风格克制高级：
   沿用白字深底、Material 3 控件、现有圆角/描边资源与 16dp 边距；不做夸张动效、不使用外部新库。
 - 展示内容：标题与年份/地区/类型元信息、评分（分数 + 来源）、导演、编剧、制片公司、演员

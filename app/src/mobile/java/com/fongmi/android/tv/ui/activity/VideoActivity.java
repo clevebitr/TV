@@ -30,12 +30,14 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
+import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
@@ -174,6 +176,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private String syncSwitchName;
     private boolean imeVisible;
     private boolean layoutRecreationRequested;
+    private boolean pendingLayoutRecreate;
+    private boolean detailSettled;
+    private boolean restoreDetailRequested;
     private CastAdapter mCastAdapter;
     private CommentAdapter mCommentAdapter;
     private boolean mCommentsExpanded;
@@ -394,7 +399,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void setScale(int scale) {
         mVod.setScale(scale);
         mBinding.player.setResizeMode(PlayerSetting.getScaleMode(scale));
-        mBinding.control.action.scale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
+        mBinding.control.action.actionScale.setText(ResUtil.getStringArray(R.array.select_scale)[scale]);
     }
 
     @Override
@@ -426,10 +431,18 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private boolean updateAdaptiveLayout(@NonNull Configuration config) {
         if (layoutRecreationRequested) return true;
-        if (isWebPlaybackActive()) return false;
-        boolean dualPane = config.orientation == Configuration.ORIENTATION_LANDSCAPE && isWindowAtLeastMedium();
-        if (dualPane == isLand()) return false;
+        if (isFinishing() || isDestroyed() || isWebPlaybackActive()) return false;
+        // 与 layout-w600dp-land 资源限定符保持一致，避免窗口拖动过程中判定与已加载布局错位
+        boolean dualPane = config.orientation == Configuration.ORIENTATION_LANDSCAPE && config.screenWidthDp >= 600;
+        if (dualPane == isLand()) {
+            pendingLayoutRecreate = false;
+            return false;
+        }
         if (isFullscreen() || isInPictureInPictureMode()) return false;
+        if (!getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
+            pendingLayoutRecreate = true;
+            return false;
+        }
         layoutRecreationRequested = true;
         recreate();
         return true;
@@ -615,7 +628,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         super.initView(savedInstanceState);
         ViewCompat.setOnApplyWindowInsetsListener(mBinding.getRoot(), (v, insets) -> setStatusBar(insets));
         mInput = TouchInput.create(this, mBinding.player, this);
-        mScaleFeedback = new PinchScaleFeedback(mBinding.widget.scale);
+        mScaleFeedback = new PinchScaleFeedback(mBinding.widget.widgetScale);
         mSeekFeedback = new TapSeekFeedback(mBinding.video, mInput::cancelSeekTaps);
         mFrameParams = mBinding.video.getLayoutParams();
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
@@ -698,8 +711,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.right.rotate.setOnClickListener(view -> onRotate());
         mBinding.control.action.text.setOnClickListener(this::onTrack);
         mBinding.control.action.audio.setOnClickListener(this::onTrack);
-        mBinding.control.action.video.setOnClickListener(this::onTrack);
-        mBinding.control.action.scale.setOnClickListener(view -> onScale());
+        mBinding.control.action.actionVideo.setOnClickListener(this::onTrack);
+        mBinding.control.action.actionScale.setOnClickListener(view -> onScale());
         mBinding.control.action.speed.setOnClickListener(view -> onSpeed());
         mBinding.control.action.reset.setOnClickListener(view -> onReset());
         mBinding.control.action.replay.setOnClickListener(view -> onReplay());
@@ -717,7 +730,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.action.moreAction.setOnClickListener(view -> onMoreAction());
         mBinding.control.moreButton.setOnClickListener(view -> onMoreAction());
         mBinding.control.action.chatSend.setOnClickListener(view -> submitChat());
-        mBinding.control.action.danmaku.setOnClickListener(view -> onDanmaku());
+        mBinding.control.action.actionDanmaku.setOnClickListener(view -> onDanmaku());
         mBinding.control.danmaku.setOnClickListener(view -> onDanmakuShow());
         mBinding.control.action.chatInput.setOnEditorActionListener((view, action, event) -> {
             if (action != EditorInfo.IME_ACTION_SEND && action != EditorInfo.IME_ACTION_DONE) return false;
@@ -885,15 +898,15 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.metadata.genres.setItemAnimator(null);
         mBinding.metadata.genres.addItemDecoration(new SpaceItemDecoration(8));
         mBinding.metadata.genres.setAdapter(mGenreAdapter = new GenreAdapter());
-        mBinding.metadata.cast.setHasFixedSize(true);
-        mBinding.metadata.cast.setItemAnimator(null);
-        RecyclerView.LayoutManager castManager = mBinding.metadata.cast.getLayoutManager();
+        mBinding.metadata.castList.setHasFixedSize(true);
+        mBinding.metadata.castList.setItemAnimator(null);
+        RecyclerView.LayoutManager castManager = mBinding.metadata.castList.getLayoutManager();
         if (castManager instanceof GridLayoutManager) {
-            mBinding.metadata.cast.addItemDecoration(new SpaceItemDecoration(((GridLayoutManager) castManager).getSpanCount(), 8));
+            mBinding.metadata.castList.addItemDecoration(new SpaceItemDecoration(((GridLayoutManager) castManager).getSpanCount(), 8));
         } else {
-            mBinding.metadata.cast.addItemDecoration(new SpaceItemDecoration(8));
+            mBinding.metadata.castList.addItemDecoration(new SpaceItemDecoration(8));
         }
-        mBinding.metadata.cast.setAdapter(mCastAdapter = new CastAdapter());
+        mBinding.metadata.castList.setAdapter(mCastAdapter = new CastAdapter());
         mBinding.metadata.comments.setHasFixedSize(true);
         mBinding.metadata.comments.setItemAnimator(null);
         mBinding.metadata.comments.setAdapter(mCommentAdapter = new CommentAdapter());
@@ -928,7 +941,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void setPlaybackMode() {
         if (isWebPlaybackActive()) return;
-        PlaybackAction.setPlaybackMode(player(), mBinding.control.action.player);
+        PlaybackAction.setPlaybackMode(player(), mBinding.control.action.actionPlayer);
     }
 
     private void setViewModel() {
@@ -1186,6 +1199,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void renderDetail(Vod item, History history) {
+        detailSettled = true;
+        restoreDetailRequested = false;
         mHistory = history;
         mBinding.swipeLayout.setRefreshing(false);
         mBinding.progressLayout.showContent();
@@ -1419,6 +1434,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void showEmpty() {
+        detailSettled = true;
+        restoreDetailRequested = false;
         showError(getString(R.string.error_detail));
         mBinding.swipeLayout.setEnabled(true);
         mBinding.progressLayout.showEmpty();
@@ -1574,16 +1591,16 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (item == null) return;
         boolean override = MediaMetadataSetting.isOverride();
         boolean enrich = MediaMetadataSetting.isEnrichEnabled();
-        String none = enrich ? getString(R.string.metadata_none) : "";
+        int placeholderColor = placeholderColor();
         String title = pick(item.getName(), metadata == null ? "" : metadata.getTitle(), override);
         mBinding.name.setText(title);
         String siteName = getSite() == null ? "" : getSite().getName();
         setText(mBinding.site, R.string.detail_site, siteName);
         setText(mBinding.remark, 0, item.getRemarks());
         setOther(mBinding.other, item, metadata, override);
-        setText(mBinding.metadata.director, R.string.detail_director, withNone(pick(item.getDirector(), join(metadata == null ? null : metadata.getDirectors()), override), none));
-        setText(mBinding.metadata.writers, R.string.detail_writers, withNone(join(metadata == null ? null : metadata.getWriters()), none));
-        setText(mBinding.metadata.companies, R.string.detail_companies, withNone(join(metadata == null ? null : metadata.getProductionCompanies()), none));
+        setDetailField(mBinding.metadata.director, R.string.detail_director, pick(item.getDirector(), join(metadata == null ? null : metadata.getDirectors()), override), enrich, placeholderColor);
+        setDetailField(mBinding.metadata.writers, R.string.detail_writers, join(metadata == null ? null : metadata.getWriters()), enrich, placeholderColor);
+        setDetailField(mBinding.metadata.companies, R.string.detail_companies, join(metadata == null ? null : metadata.getProductionCompanies()), enrich, placeholderColor);
         // 站点演员字段可能是纯年份垃圾值，回退前先清洗
         String siteActor = sanitizeActor(item.getActor());
         boolean useCast = metadata != null && !metadata.getCast().isEmpty() && (override || TextUtils.isEmpty(siteActor));
@@ -1592,19 +1609,19 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
                 mBinding.metadata.actor.setText("");
                 mBinding.metadata.actor.setVisibility(View.GONE);
                 List<CastMember> castItems = metadata.getCast();
-                RecyclerView.LayoutManager castManager = mBinding.metadata.cast.getLayoutManager();
+                RecyclerView.LayoutManager castManager = mBinding.metadata.castList.getLayoutManager();
                 if (castManager instanceof GridLayoutManager) {
                     int max = ((GridLayoutManager) castManager).getSpanCount() * 2;
                     if (castItems.size() > max) castItems = castItems.subList(0, max);
                 }
                 mCastAdapter.addAll(castItems);
-                mBinding.metadata.cast.setVisibility(View.VISIBLE);
+                mBinding.metadata.castList.setVisibility(View.VISIBLE);
                 mBinding.metadata.castEmpty.setVisibility(View.GONE);
                 mBinding.metadata.castSection.setVisibility(View.VISIBLE);
             } else if (!siteActor.isEmpty()) {
                 mBinding.metadata.castSection.setVisibility(View.GONE);
                 mBinding.metadata.castEmpty.setVisibility(View.GONE);
-                mBinding.metadata.cast.setVisibility(View.VISIBLE);
+                mBinding.metadata.castList.setVisibility(View.VISIBLE);
                 mCastAdapter.addAll(null);
                 setText(mBinding.metadata.actor, R.string.detail_actor, siteActor);
             } else if (enrich) {
@@ -1612,13 +1629,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
                 mBinding.metadata.actor.setText("");
                 mBinding.metadata.actor.setVisibility(View.GONE);
                 mCastAdapter.addAll(null);
-                mBinding.metadata.cast.setVisibility(View.GONE);
+                mBinding.metadata.castList.setVisibility(View.GONE);
                 mBinding.metadata.castEmpty.setVisibility(View.VISIBLE);
                 mBinding.metadata.castSection.setVisibility(View.VISIBLE);
             } else {
                 mBinding.metadata.castSection.setVisibility(View.GONE);
                 mBinding.metadata.castEmpty.setVisibility(View.GONE);
-                mBinding.metadata.cast.setVisibility(View.VISIBLE);
+                mBinding.metadata.castList.setVisibility(View.VISIBLE);
                 mCastAdapter.addAll(null);
                 setText(mBinding.metadata.actor, R.string.detail_actor, "");
             }
@@ -1626,7 +1643,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         List<String> genres = metadata == null ? null : metadata.getGenres();
         if (mGenreAdapter != null) {
             mGenreAdapter.addAll(genres);
-            mBinding.metadata.genres.setVisibility(mGenreAdapter.isEmpty() ? View.GONE : View.VISIBLE);
+            boolean hasGenres = !mGenreAdapter.isEmpty();
+            mBinding.metadata.genres.setVisibility(hasGenres ? View.VISIBLE : View.GONE);
+            mBinding.metadata.genresEmpty.setVisibility(!hasGenres && enrich ? View.VISIBLE : View.GONE);
         }
         renderRating(metadata);
         renderComments(metadata);
@@ -1643,6 +1662,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void renderRating(@Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
         Double rating = metadata == null ? null : metadata.getRating();
+        int placeholderColor = placeholderColor();
         if (rating == null) {
             if (!MediaMetadataSetting.isEnrichEnabled()) {
                 mBinding.metadata.ratingCard.setVisibility(View.GONE);
@@ -1650,29 +1670,39 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
                 return;
             }
             mBinding.metadata.ratingValue.setText("—");
+            mBinding.metadata.ratingValue.setTextColor(placeholderColor);
             mBinding.metadata.ratingSource.setText(R.string.metadata_no_rating);
+            mBinding.metadata.ratingSource.setTextColor(placeholderColor);
             mBinding.metadata.ratingSource.setVisibility(View.VISIBLE);
             mBinding.metadata.ratingCard.setVisibility(View.VISIBLE);
             updateMetadataHead();
             return;
         }
         mBinding.metadata.ratingValue.setText(String.format(Locale.US, "%.1f", rating));
+        mBinding.metadata.ratingValue.setTextColor(Color.WHITE);
         String source = metadata.getRatingSource();
         if (TextUtils.isEmpty(source)) source = metadata.getProvider();
         mBinding.metadata.ratingSource.setText(source);
+        mBinding.metadata.ratingSource.setTextColor(ContextCompat.getColor(this, R.color.white_90));
         mBinding.metadata.ratingSource.setVisibility(TextUtils.isEmpty(source) ? View.GONE : View.VISIBLE);
         mBinding.metadata.ratingCard.setVisibility(View.VISIBLE);
         updateMetadataHead();
     }
 
-    /** 短评默认只显示前几条，其余由展开按钮切换。 */
+    /** 短评默认只显示前几条，其余由展开按钮切换；补全开启时无短评展示占位。 */
     private void renderComments(@Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
         if (mCommentAdapter == null) return;
         List<MediaComment> comments = metadata == null ? null : metadata.getComments();
         mCommentAdapter.addAll(comments);
-        boolean visible = !mCommentAdapter.isEmpty();
-        mBinding.metadata.commentsSection.setVisibility(visible ? View.VISIBLE : View.GONE);
-        if (!visible) return;
+        boolean hasComments = !mCommentAdapter.isEmpty();
+        boolean showSection = hasComments || MediaMetadataSetting.isEnrichEnabled();
+        mBinding.metadata.commentsSection.setVisibility(showSection ? View.VISIBLE : View.GONE);
+        mBinding.metadata.comments.setVisibility(hasComments ? View.VISIBLE : View.GONE);
+        mBinding.metadata.commentsEmpty.setVisibility(showSection && !hasComments ? View.VISIBLE : View.GONE);
+        if (!hasComments) {
+            mBinding.metadata.commentsToggle.setVisibility(View.GONE);
+            return;
+        }
         boolean collapsible = mCommentAdapter.total() > COMMENT_PREVIEW;
         if (!collapsible) mCommentsExpanded = false;
         mCommentAdapter.setLimit(mCommentsExpanded ? 0 : COMMENT_PREVIEW);
@@ -1680,10 +1710,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.metadata.commentsToggle.setText(mCommentsExpanded ? R.string.detail_comments_collapse : R.string.detail_comments_expand);
     }
 
-    /** 评分卡与类型标签共处一行，整行随两者可见性切换。 */
+    /** 评分卡与类型标签共处一行，整行随两者（含占位）可见性切换。 */
     private void updateMetadataHead() {
         boolean rating = mBinding.metadata.ratingCard.getVisibility() == View.VISIBLE;
-        boolean genres = mBinding.metadata.genres.getVisibility() == View.VISIBLE;
+        boolean genres = mBinding.metadata.genres.getVisibility() == View.VISIBLE
+                || mBinding.metadata.genresEmpty.getVisibility() == View.VISIBLE;
         mBinding.metadata.headRow.setVisibility(rating || genres ? View.VISIBLE : View.GONE);
     }
 
@@ -1712,8 +1743,21 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         String fallback = TextUtils.isEmpty(playbackDescription) ? item.getContent() : playbackDescription;
         String overview = metadata == null ? "" : metadata.getOverview();
         String text = pick(fallback, overview, MediaMetadataSetting.isOverride());
-        if (text.isEmpty() && MediaMetadataSetting.isEnrichEnabled()) text = getString(R.string.metadata_no_overview);
+        boolean placeholder = text.isEmpty() && MediaMetadataSetting.isEnrichEnabled();
+        if (placeholder) text = getString(R.string.metadata_no_overview);
         setText(mBinding.content, 0, text);
+        mBinding.content.setTextColor(placeholder ? placeholderColor() : Color.WHITE);
+    }
+
+    private int placeholderColor() {
+        return ContextCompat.getColor(this, R.color.white_50);
+    }
+
+    /** 详情字段为空且开启补全时统一显示灰色「暂无」占位，有值时恢复白字。 */
+    private void setDetailField(TextView view, int resId, String value, boolean enrich, int placeholderColor) {
+        boolean empty = value == null || value.trim().isEmpty();
+        setText(view, resId, empty ? (enrich ? getString(R.string.metadata_none) : "") : value);
+        if (view.getVisibility() == View.VISIBLE) view.setTextColor(empty && enrich ? placeholderColor : Color.WHITE);
     }
 
     /** 站点演员字段偶有纯四位年份垃圾值（如「2026」），按 / 切分后丢弃纯年份 token。 */
@@ -1727,11 +1771,6 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             builder.append(value);
         }
         return builder.toString();
-    }
-
-    private static String withNone(String value, String none) {
-        if (value != null && !value.trim().isEmpty()) return value;
-        return none == null ? "" : none;
     }
 
     private static String pick(String vodValue, String metadataValue, boolean override) {
@@ -2103,13 +2142,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void enterFullscreen() {
         if (isFullscreen()) return;
+        boolean portrait = service() != null && player().isPortrait();
         setFullscreen(true);
-        if (isLand() && !player().isPortrait()) setTransition();
+        if (isLand() && !portrait) setTransition();
         setVideoView(true);
         updateTabletChrome();
-        setRequestedOrientation(PlaybackOrientation.getEnterFullscreenOrientation(player().isPortrait()));
+        setRequestedOrientation(PlaybackOrientation.getEnterFullscreenOrientation(portrait));
         mBinding.control.heading.setVisibility(View.VISIBLE);
-        setRotate(player().isPortrait());
+        setRotate(portrait);
         App.post(mR3, 2000);
         hideControl();
     }
@@ -2119,7 +2159,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         setFullscreen(false);
         mInput.cancelSeekTaps();
         mSeekFeedback.clear();
-        if (isLand() && !player().isPortrait()) setTransition();
+        if (isLand() && service() != null && !player().isPortrait()) setTransition();
         setRequestedOrientation(PlaybackOrientation.getExitFullscreenOrientation(isPort()));
         mBinding.episode.postDelayed(() -> mBinding.episode.scrollToPosition(mEpisodeAdapter.getPosition()), 100);
         mBinding.control.heading.setVisibility(View.INVISIBLE);
@@ -2194,7 +2234,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void updateDanmakuControl() {
         boolean load = DanmakuSetting.isLoad() && !isWebPlaybackActive();
-        mBinding.control.action.danmaku.setVisibility(load ? View.VISIBLE : View.GONE);
+        mBinding.control.action.actionDanmaku.setVisibility(load ? View.VISIBLE : View.GONE);
         boolean mini = !isLock() && player() != null && !player().isReleased() && player().haveDanmaku();
         mBinding.control.danmaku.setVisibility(mini ? View.VISIBLE : View.GONE);
         checkDanmakuImg();
@@ -2339,13 +2379,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         boolean changed = actionCrowded != crowded;
         actionCrowded = crowded;
         if (crowded) {
-            View[] hidden = {mBinding.control.action.player, mBinding.control.action.decoder, mBinding.control.action.repeat, mBinding.control.action.scale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed, mBinding.control.action.danmaku, mBinding.control.action.edition, mBinding.control.action.chapter};
+            View[] hidden = {mBinding.control.action.actionPlayer, mBinding.control.action.decoder, mBinding.control.action.repeat, mBinding.control.action.actionScale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed, mBinding.control.action.actionDanmaku, mBinding.control.action.edition, mBinding.control.action.chapter};
             for (View view : hidden) view.setVisibility(View.GONE);
             mBinding.control.action.moreAction.setVisibility(View.VISIBLE);
             return;
         }
         if (!changed) return;
-        View[] shown = {mBinding.control.action.player, mBinding.control.action.decoder, mBinding.control.action.repeat, mBinding.control.action.scale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed, mBinding.control.action.danmaku};
+        View[] shown = {mBinding.control.action.actionPlayer, mBinding.control.action.decoder, mBinding.control.action.repeat, mBinding.control.action.actionScale, mBinding.control.action.opening, mBinding.control.action.ending, mBinding.control.action.speed, mBinding.control.action.actionDanmaku};
         for (View view : shown) view.setVisibility(View.VISIBLE);
         mBinding.control.action.moreAction.setVisibility(View.GONE);
         setMediaOptionVisible();
@@ -2739,9 +2779,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     protected void onWebPlaybackChanged(boolean active) {
-        PlaybackAction.setWebPlaybackMode(active, mBinding.control.action.reset, mBinding.control.action.replay, mBinding.control.action.repeat, mBinding.control.action.speed, mBinding.control.action.scale, mBinding.control.action.text, mBinding.control.action.audio, mBinding.control.action.video, mBinding.control.action.opening, mBinding.control.action.ending);
+        PlaybackAction.setWebPlaybackMode(active, mBinding.control.action.reset, mBinding.control.action.replay, mBinding.control.action.repeat, mBinding.control.action.speed, mBinding.control.action.actionScale, mBinding.control.action.text, mBinding.control.action.audio, mBinding.control.action.actionVideo, mBinding.control.action.opening, mBinding.control.action.ending);
         if (danmakuPlayer != null) danmakuPlayer.onWebPlaybackChanged(active);
-        mBinding.control.action.danmaku.setVisibility(!active && DanmakuSetting.isLoad() ? View.VISIBLE : View.GONE);
+        mBinding.control.action.actionDanmaku.setVisibility(!active && DanmakuSetting.isLoad() ? View.VISIBLE : View.GONE);
         if (!active) {
             setPlaybackMode();
             setTrackVisible();
@@ -2763,7 +2803,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void setTrackVisible() {
         if (isWebPlaybackActive()) return;
         boolean hasVideoQualities = mVod != null && mVod.getYouTubeVideoQualities() != null;
-        PlaybackAction.setTracks(getPlaybackPlayer(), mBinding.control.action.text, mBinding.control.action.audio, mBinding.control.action.video, hasVideoQualities);
+        PlaybackAction.setTracks(getPlaybackPlayer(), mBinding.control.action.text, mBinding.control.action.audio, mBinding.control.action.actionVideo, hasVideoQualities);
         applyActionCrowded(actionCrowded);
     }
 
@@ -2886,7 +2926,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     public void onSeeking(long time) {
         mBinding.widget.statusIcon.setImageResource(time > 0 ? R.drawable.ic_widget_forward : R.drawable.ic_widget_rewind);
         setSeekPreviewTime(mBinding.widget.time, time);
-        mBinding.widget.seek.setVisibility(View.VISIBLE);
+        mBinding.widget.widgetSeek.setVisibility(View.VISIBLE);
         hideProgress();
     }
 
@@ -2931,7 +2971,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     @Override
     public void onTouchEnd() {
-        mBinding.widget.seek.setVisibility(View.GONE);
+        mBinding.widget.widgetSeek.setVisibility(View.GONE);
         mBinding.widget.bright.setVisibility(View.GONE);
         mBinding.widget.volume.setVisibility(View.GONE);
         PlaybackAction.hideSpeedHint(mBinding.widget.message);
@@ -2999,6 +3039,42 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (isFullscreen() && hasFocus && !Util.isFullscreen(this)) Util.hideSystemUI(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingLayoutRecreate) {
+            pendingLayoutRecreate = false;
+            updateAdaptiveLayout(getResources().getConfiguration());
+        }
+        restoreAfterRecreate();
+    }
+
+    /** 兜底刷新详情与播放界面：重建/小窗尺寸切换后旧回调可能丢失，不能停在加载态。 */
+    private void restoreAfterRecreate() {
+        if (!detailSettled && mViewModel != null && mVod != null) {
+            VodDetailResult cached = mViewModel.getDetail().getValue();
+            if (cached != null && cached.matches(getKey(), getId())) {
+                onDetailObserved(cached);
+            } else if (!mViewModel.isLoadingDetail() && !restoreDetailRequested) {
+                restoreDetailRequested = true;
+                mVod.requestDetail();
+            }
+        } else if (detailSettled && mCurrentVod != null && mBinding.progressLayout.isProgress()) {
+            mBinding.progressLayout.showContent();
+        }
+        if (service() == null || !isNativePlaybackCurrent()) return;
+        Player current = player().getPlayer();
+        if (current == null) return;
+        int state = current.getPlaybackState();
+        if (state == Player.STATE_READY) {
+            onStateChanged(state);
+            onTracksChanged();
+            onDecodeChanged();
+            onMediaOptionsChanged();
+            if (current.getVideoSize().width > 0) changeHeight(current.getVideoSize());
+        }
     }
 
     @Override

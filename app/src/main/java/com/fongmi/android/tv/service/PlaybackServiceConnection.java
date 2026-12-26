@@ -26,8 +26,12 @@ public final class PlaybackServiceConnection extends AndroidViewModel implements
 
     public void attach(ServiceConnection listener) {
         this.listener = listener;
-        if (connection == null) bind();
-        else listener.onServiceConnected(connection.name(), connection.binder());
+        if (connection != null && usable(connection)) {
+            listener.onServiceConnected(connection.name(), connection.binder());
+            return;
+        }
+        connection = null;
+        rebind();
     }
 
     public void detach(ServiceConnection listener) {
@@ -36,12 +40,35 @@ public final class PlaybackServiceConnection extends AndroidViewModel implements
 
     public void playFromSearch(String query) {
         searchQuery = query;
-        if (connection == null) bind();
-        else completeMediaSearch();
+        if (connection != null && usable(connection)) completeMediaSearch();
+        else {
+            connection = null;
+            rebind();
+        }
     }
 
     public void cancelMediaSearch() {
         searchQuery = null;
+    }
+
+    private boolean usable(ConnectedService connection) {
+        try {
+            return connection.binder() instanceof PlaybackService.LocalBinder local && local.getService() != null && PlaybackService.isRunning();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void rebind() {
+        Application application = getApplication();
+        if (bound) {
+            try {
+                application.unbindService(this);
+            } catch (Throwable ignored) {
+            }
+            bound = false;
+        }
+        bind();
     }
 
     private void bind() {
@@ -50,10 +77,7 @@ public final class PlaybackServiceConnection extends AndroidViewModel implements
         application.startService(new Intent(application, PlaybackService.class));
         Intent intent = new Intent(application, PlaybackService.class).setAction(PlaybackService.LOCAL_BIND_ACTION);
         bound = application.bindService(intent, this, Context.BIND_AUTO_CREATE);
-        if (!bound) {
-            application.unbindService(this);
-            completeMediaSearch();
-        }
+        if (!bound) completeMediaSearch();
     }
 
     private void completeMediaSearch() {
@@ -74,8 +98,23 @@ public final class PlaybackServiceConnection extends AndroidViewModel implements
     @Override
     public void onServiceDisconnected(ComponentName name) {
         connection = null;
+        bound = false;
+        try {
+            getApplication().unbindService(this);
+        } catch (Throwable ignored) {
+        }
         if (listener != null) listener.onServiceDisconnected(name);
         completeMediaSearch();
+    }
+
+    @Override
+    public void onBindingDied(ComponentName name) {
+        onServiceDisconnected(name);
+    }
+
+    @Override
+    public void onNullBinding(ComponentName name) {
+        onServiceDisconnected(name);
     }
 
     @Override

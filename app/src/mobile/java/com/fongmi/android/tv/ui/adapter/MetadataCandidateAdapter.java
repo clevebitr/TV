@@ -30,9 +30,23 @@ public class MetadataCandidateAdapter extends RecyclerView.Adapter<MetadataCandi
     }
 
     public void addAll(List<MediaCandidate> items) {
+        List<MediaCandidate> next = items == null ? java.util.Collections.emptyList() : items;
+        int oldSize = mItems.size();
+        if (next.size() >= oldSize && samePrefix(next)) {
+            if (next.size() == oldSize) return;
+            for (int i = oldSize; i < next.size(); i++) mItems.add(next.get(i));
+            notifyItemRangeInserted(oldSize, next.size() - oldSize);
+            return;
+        }
         mItems.clear();
-        if (items != null) mItems.addAll(items);
+        mItems.addAll(next);
         notifyDataSetChanged();
+    }
+
+    /** 增量结果只会在尾部追加，前缀条目未变化时不整表重绑，避免闪烁。 */
+    private boolean samePrefix(List<MediaCandidate> next) {
+        for (int i = 0; i < mItems.size(); i++) if (mItems.get(i) != next.get(i)) return false;
+        return true;
     }
 
     public boolean isEmpty() {

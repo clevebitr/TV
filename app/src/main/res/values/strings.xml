@@ -917,6 +917,8 @@
     <string name="metadata_no_rating">No rating</string>
     <string name="metadata_no_cast">No cast information</string>
     <string name="metadata_no_overview">No summary</string>
+    <string name="metadata_no_genres">No genres</string>
+    <string name="metadata_no_comments">No reviews</string>
     <string name="metadata_none">N/A</string>
     <string name="metadata_cache_clear">Clear metadata cache</string>
     <string name="metadata_cache_cleared">Metadata cache cleared</string>

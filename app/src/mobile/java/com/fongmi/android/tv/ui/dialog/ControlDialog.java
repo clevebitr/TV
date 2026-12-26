@@ -84,9 +84,9 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         binding.speed.addOnChangeListener(this::setSpeed);
         binding.text.setOnClickListener(v -> dismiss(parent.control.action.text));
         binding.audio.setOnClickListener(v -> dismiss(parent.control.action.audio));
-        binding.video.setOnClickListener(v -> dismiss(parent.control.action.video));
-        binding.player.setOnClickListener(v -> dismiss(parent.control.action.player));
-        binding.danmaku.setOnClickListener(v -> dismiss(parent.control.action.danmaku));
+        binding.video.setOnClickListener(v -> dismiss(parent.control.action.actionVideo));
+        binding.player.setOnClickListener(v -> dismiss(parent.control.action.actionPlayer));
+        binding.danmaku.setOnClickListener(v -> dismiss(parent.control.action.actionDanmaku));
         binding.edition.setOnClickListener(v -> dismiss(parent.control.action.edition));
         binding.chapter.setOnClickListener(v -> dismiss(parent.control.action.chapter));
         binding.reset.setOnClickListener(v -> dismiss(parent.control.action.reset));
@@ -94,7 +94,7 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         binding.repeat.setOnClickListener(v -> active(binding.repeat, parent.control.action.repeat));
         binding.ending.setOnClickListener(v -> click(binding.ending, parent.control.action.ending));
         binding.opening.setOnClickListener(v -> click(binding.opening, parent.control.action.opening));
-        binding.player.setOnLongClickListener(v -> longClick(binding.player, parent.control.action.player));
+        binding.player.setOnLongClickListener(v -> longClick(binding.player, parent.control.action.actionPlayer));
         binding.ending.setOnLongClickListener(v -> longClick(binding.ending, parent.control.action.ending));
         binding.opening.setOnLongClickListener(v -> longClick(binding.opening, parent.control.action.opening));
     }
@@ -145,8 +145,8 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     public void setPlayer() {
         SliderUtil.setValue(binding.speed, player.getUserSpeed());
         binding.speed.setEnabled(!SyncPlayManager.get().isSpeedLocked());
-        binding.player.setVisibility(parent.control.action.player.getVisibility());
-        binding.danmaku.setVisibility(parent.control.action.danmaku.getVisibility());
+        binding.player.setVisibility(parent.control.action.actionPlayer.getVisibility());
+        binding.danmaku.setVisibility(parent.control.action.actionDanmaku.getVisibility());
         binding.reset.setVisibility(parent.control.action.reset.getVisibility());
         binding.replay.setVisibility(parent.control.action.replay.getVisibility());
     }

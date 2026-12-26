@@ -8,7 +8,6 @@ import com.fongmi.android.tv.setting.MediaMetadataSetting;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -102,12 +101,13 @@ public final class MediaMetadataService {
             return;
         }
         Object stateLock = new Object();
-        List<MetadataCandidate> results = new ArrayList<>();
+        List<MediaCandidate> accepted = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         List<String> failedSources = new ArrayList<>();
         AtomicInteger pending = new AtomicInteger(providers.size());
         // 自增版本号：增量回调的异步投递可能滞后，旧结果不得覆盖更新的结果
         AtomicInteger version = new AtomicInteger();
-        for (MetadataProvider provider : providers) requestCandidates(provider, query, results, failedSources, stateLock, pending, version, callback);
+        for (MetadataProvider provider : providers) requestCandidates(provider, query, accepted, seen, failedSources, stateLock, pending, version, callback);
     }
 
     /** 手动选定候选条目：写入锁定与映射后拉取详情，之后自动匹配与刷新都不会覆盖。 */
@@ -301,56 +301,29 @@ public final class MediaMetadataService {
         }
     }
 
-    private void requestCandidates(MetadataProvider provider, VodQuery query, List<MetadataCandidate> results, List<String> failedSources, Object stateLock, AtomicInteger pending, AtomicInteger version, CandidatesCallback callback) {
+    private void requestCandidates(MetadataProvider provider, VodQuery query, List<MediaCandidate> accepted, Set<String> seen, List<String> failedSources, Object stateLock, AtomicInteger pending, AtomicInteger version, CandidatesCallback callback) {
         try {
             provider.searchCandidates(query, RequestScheduler.Priority.MANUAL, (candidates, failed) -> {
                 synchronized (stateLock) {
                     if (failed) recordFailedSourceLocked(failedSources, provider);
-                    if (candidates != null && !candidates.isEmpty()) results.addAll(candidates);
+                    appendCandidatesLocked(accepted, seen, provider, candidates);
                 }
-                onProviderCandidates(results, failedSources, stateLock, pending, version, callback);
+                onProviderCandidates(accepted, failedSources, stateLock, pending, version, callback);
             });
         } catch (Throwable ignored) {
             synchronized (stateLock) {
                 recordFailedSourceLocked(failedSources, provider);
             }
-            onProviderCandidates(results, failedSources, stateLock, pending, version, callback);
+            onProviderCandidates(accepted, failedSources, stateLock, pending, version, callback);
         }
     }
 
-    private void recordFailedSourceLocked(List<String> failedSources, MetadataProvider provider) {
-        if (provider == null) return;
-        String name = provider.sourceName();
-        if (name == null || name.trim().isEmpty()) name = provider.id();
-        if (!failedSources.contains(name)) failedSources.add(name);
-    }
-
-    /** 每个源返回后立即增量回调，全部源返回后再补一次 onComplete；版本号丢弃过时的 App.post。 */
-    private void onProviderCandidates(List<MetadataCandidate> results, List<String> failedSources, Object stateLock, AtomicInteger pending, AtomicInteger version, CandidatesCallback callback) {
-        List<MediaCandidate> merged;
-        List<String> failed;
-        int stamp;
-        // 快照与版本号在同一把锁内生成，保证拿到最大版本号的回调包含最完整的结果与失败清单
-        synchronized (stateLock) {
-            merged = mergeCandidates(results);
-            failed = new ArrayList<>(failedSources);
-            stamp = version.incrementAndGet();
-        }
-        App.post(() -> {
-            if (version.get() != stamp) return;
-            callback.onResult(merged);
-            callback.onFailedSources(failed);
-        });
-        if (pending.decrementAndGet() == 0) App.post(callback::onComplete);
-    }
-
-    /** 同一作品按标题、英文原名、年份与类型去重，中文源排在前面，其次看匹配分。 */
-    private List<MediaCandidate> mergeCandidates(List<MetadataCandidate> results) {
-        List<MetadataCandidate> sorted = new ArrayList<>(results);
-        sorted.sort(Comparator.comparingInt((MetadataCandidate candidate) -> sourceRank(candidate.provider)).thenComparingDouble(candidate -> -candidate.score));
-        Set<String> seen = new HashSet<>();
-        List<MediaCandidate> unique = new ArrayList<>();
-        for (MetadataCandidate candidate : sorted) {
+    /** 增量结果只追加首次出现的候选：已显示的 item 不再重排或被后返回来源替换。 */
+    private void appendCandidatesLocked(List<MediaCandidate> accepted, Set<String> seen, MetadataProvider provider, List<MetadataCandidate> candidates) {
+        if (candidates == null || candidates.isEmpty()) return;
+        String sourceName = sourceNameOf(provider.id());
+        for (MetadataCandidate candidate : candidates) {
+            if (accepted.size() >= CANDIDATE_LIMIT) break;
             if (candidate == null) continue;
             List<String> keys = dedupeKeys(candidate);
             if (keys.isEmpty()) continue;
@@ -363,10 +336,34 @@ public final class MediaMetadataService {
             }
             if (duplicate) continue;
             seen.addAll(keys);
-            unique.add(new MediaCandidate(candidate, sourceNameOf(candidate.provider)));
-            if (unique.size() >= CANDIDATE_LIMIT) break;
+            accepted.add(new MediaCandidate(candidate, sourceName));
         }
-        return unique;
+    }
+
+    private void recordFailedSourceLocked(List<String> failedSources, MetadataProvider provider) {
+        if (provider == null) return;
+        String name = provider.sourceName();
+        if (name == null || name.trim().isEmpty()) name = provider.id();
+        if (!failedSources.contains(name)) failedSources.add(name);
+    }
+
+    /** 每个源返回后立即增量回调，全部源返回后再补一次 onComplete；版本号丢弃过时的 App.post。 */
+    private void onProviderCandidates(List<MediaCandidate> accepted, List<String> failedSources, Object stateLock, AtomicInteger pending, AtomicInteger version, CandidatesCallback callback) {
+        List<MediaCandidate> merged;
+        List<String> failed;
+        int stamp;
+        // 快照与版本号在同一把锁内生成，保证拿到最大版本号的回调包含最完整的结果与失败清单
+        synchronized (stateLock) {
+            merged = new ArrayList<>(accepted);
+            failed = new ArrayList<>(failedSources);
+            stamp = version.incrementAndGet();
+        }
+        App.post(() -> {
+            if (version.get() != stamp) return;
+            callback.onResult(merged);
+            callback.onFailedSources(failed);
+        });
+        if (pending.decrementAndGet() == 0) App.post(callback::onComplete);
     }
 
     /** 去重键同时录入标题与英文原名的归一化结果，使中英文同一条目不重复。 */
@@ -377,15 +374,6 @@ public final class MediaMetadataService {
         String original = TitleMatcher.normalize(candidate.originalTitle);
         if (!original.isEmpty() && !original.equals(title)) keys.add(original + "|" + candidate.year + "|" + candidate.mediaType);
         return keys;
-    }
-
-    private int sourceRank(String provider) {
-        if (DoubanProvider.ID.equals(provider)) return 0;
-        if (TmdbProvider.ID.equals(provider)) return 1;
-        if (BangumiProvider.ID.equals(provider)) return 2;
-        if (AniListProvider.ID.equals(provider)) return 3;
-        if (TvMazeProvider.ID.equals(provider)) return 4;
-        return 5;
     }
 
     private String sourceNameOf(String provider) {

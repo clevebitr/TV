@@ -15,6 +15,8 @@ import com.fongmi.android.tv.playback.vod.VodPlaybackHost;
 import com.fongmi.android.tv.playback.vod.VodPlaybackState;
 import com.fongmi.android.tv.utils.Notify;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 public class VideoViewModel extends SiteViewModel implements VodDataSource {
 
     private final MutableLiveData<VodDetailResult> detail;
@@ -22,6 +24,7 @@ public class VideoViewModel extends SiteViewModel implements VodDataSource {
     private final MutableLiveData<PlaybackResult<VodPlayRequest>> playback;
     private final ViewModelTaskRunner<TaskType> requestTasks;
     private final VodPlaybackState playbackState;
+    private final AtomicBoolean detailLoading = new AtomicBoolean();
 
     public VideoViewModel() {
         detail = new MutableLiveData<>();
@@ -54,12 +57,23 @@ public class VideoViewModel extends SiteViewModel implements VodDataSource {
 
     @Override
     public void detailContent(String key, String id, boolean builtin) {
+        detailLoading.set(true);
         requestTasks.execute(
                 TaskType.DETAIL,
                 Constant.TIMEOUT_VOD,
                 () -> new VodDetailResult(key, id, SiteApi.detailContent(key, id, builtin)),
-                detail::postValue,
-                error -> detail.postValue(new VodDetailResult(key, id, handleError(error))));
+                value -> {
+                    detailLoading.set(false);
+                    detail.postValue(value);
+                },
+                error -> {
+                    detailLoading.set(false);
+                    detail.postValue(new VodDetailResult(key, id, handleError(error)));
+                });
+    }
+
+    public boolean isLoadingDetail() {
+        return detailLoading.get();
     }
 
     @Override
@@ -117,6 +131,7 @@ public class VideoViewModel extends SiteViewModel implements VodDataSource {
 
     @Override
     protected void onCleared() {
+        detailLoading.set(false);
         requestTasks.cancelAll();
         playbackState.reset();
         super.onCleared();

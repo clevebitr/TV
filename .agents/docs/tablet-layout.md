@@ -109,6 +109,9 @@ Compact 显示底部导航，Medium/Expanded 显示 `NavigationRailView`。两�
 ### 横竖屏切换
 
 `HomeActivity` 与 `VideoActivity` 都在 manifest 中接管了 `orientation` 配置变更，不会自动重建；
-`BaseActivity` 在 `onConfigurationChanged`、`onMultiWindowModeChanged` 中重新计算窗口宽度分档并触发
-`onAdaptiveLayoutChanged`。`VideoActivity` 在双栏/单栏形态需要切换时主动 `recreate`，
-全屏或画中画期间不重建；`HomeActivity` 不重建，只切换导航栏形态。
+`BaseActivity` 在 `onConfigurationChanged`、`onMultiWindowModeChanged` 中按系统下发的配置重新计算窗口宽度分档并触发
+`onAdaptiveLayoutChanged`。`VideoActivity` 以 `config.screenWidthDp >= 600` 与横屏状态判断双栏，与
+`layout-w600dp-land` 资源限定符保持一致，仅在双栏/单栏形态需要切换且已处于 `RESUMED` 时主动 `recreate`
+（否则记下待重建标志，在 `onResume` 后执行），全屏或画中画期间不重建；
+`PlaybackServiceConnection` 在复用缓存连接前校验服务仍在运行，失效时解绑重连，避免拖动小窗/分屏尺寸重建时
+持有已停止的播放服务。`HomeActivity` 不重建，只切换导航栏形态。

@@ -878,6 +878,8 @@
     <string name="metadata_no_rating">暂无评分</string>
     <string name="metadata_no_cast">暂无演员信息</string>
     <string name="metadata_no_overview">暂无简介</string>
+    <string name="metadata_no_genres">暂无类型</string>
+    <string name="metadata_no_comments">暂无短评</string>
     <string name="metadata_none">暂无</string>
     <string name="metadata_cache_clear">清除影视资料缓存</string>
     <string name="metadata_cache_cleared">影视资料缓存已清除</string>

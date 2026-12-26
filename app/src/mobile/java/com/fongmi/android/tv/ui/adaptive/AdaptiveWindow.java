@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.adaptive;
 
 import android.app.Activity;
+import android.content.res.Configuration;
 
 import androidx.annotation.NonNull;
 import androidx.window.core.layout.WindowSizeClass;
@@ -22,8 +23,18 @@ public final class AdaptiveWindow {
     public static WindowWidthSizeClass widthClass(@NonNull Activity activity) {
         WindowMetrics metrics = currentMetrics(activity);
         if (metrics == null) return WindowWidthSizeClass.COMPACT;
+        return compute(metrics.getWidthDp(), metrics.getHeightDp());
+    }
+
+    /** 使用系统下发的 Configuration 宽度计算分档，多窗口拖动时与资源限定符同步更新。 */
+    @NonNull
+    public static WindowWidthSizeClass widthClass(@NonNull Configuration config) {
+        return compute(config.screenWidthDp, config.screenHeightDp);
+    }
+
+    private static WindowWidthSizeClass compute(float widthDp, float heightDp) {
         try {
-            return WindowSizeClass.compute(metrics.getWidthDp(), metrics.getHeightDp()).getWindowWidthSizeClass();
+            return WindowSizeClass.compute(widthDp, heightDp).getWindowWidthSizeClass();
         } catch (RuntimeException ignored) {
             return WindowWidthSizeClass.COMPACT;
         }
