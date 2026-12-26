@@ -5,7 +5,7 @@ import org.json.JSONObject;
 
 public class Github {
 
-    private static final String REPO = "FongMi/Release";
+    private static final String REPO = "clevebitr/TV";
 
     public static String getReleases() {
         return "https://api.github.com/repos/" + REPO + "/releases?per_page=100";
@@ -34,7 +34,11 @@ public class Github {
     }
 
     private static int[] version(String tag) {
-        String[] parts = (tag.startsWith("v") ? tag.substring(1) : tag).split("\\.", -1);
+        // 版本号可能带自定义后缀（如 5.9.10-syncplay），仅取主版本号三段比较
+        String text = tag.startsWith("v") ? tag.substring(1) : tag;
+        int suffix = text.indexOf('-');
+        if (suffix >= 0) text = text.substring(0, suffix);
+        String[] parts = text.split("\\.", -1);
         if (parts.length != 3) return null;
         int[] version = new int[3];
         try {

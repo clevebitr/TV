@@ -44,6 +44,7 @@ public class Updater {
     private String desc;
     private File ready;
     private boolean checking;
+    private boolean manual;
     private boolean downloading;
     private boolean paused;
     private boolean modulesChecked;
@@ -69,6 +70,7 @@ public class Updater {
         if (force) {
             Notify.show(R.string.update_check);
             Setting.putUpdate(true);
+            manual = true;
         }
         if (!Setting.getUpdate()) return;
         if (downloading || paused || ready != null) {
@@ -137,14 +139,26 @@ public class Updater {
             String filename = BuildConfig.FLAVOR + "-" + abi + ".apk";
             JSONObject release = Github.getUpdate(new JSONArray(OkHttp.string(Github.getReleases())), BuildConfig.VERSION_NAME, filename);
             if (release == null) {
-                App.post(() -> checking = false);
+                App.post(this::onNoRelease);
                 return;
             }
             prepareRelease(release, filename);
         } catch (Exception e) {
             e.printStackTrace();
-            App.post(() -> checking = false);
+            App.post(this::onCheckFailed);
         }
+    }
+
+    private void onNoRelease() {
+        checking = false;
+        if (manual) Notify.show(R.string.update_latest);
+        manual = false;
+    }
+
+    private void onCheckFailed() {
+        checking = false;
+        if (manual) Notify.show(R.string.update_failed);
+        manual = false;
     }
 
     private void prepareRelease(JSONObject release, String filename) throws IOException {
@@ -159,6 +173,7 @@ public class Updater {
 
     private void onReleaseChecked(UpdatePackage update, String desc, File cached) {
         checking = false;
+        manual = false;
         this.update = update;
         this.desc = desc;
         ready = cached;
