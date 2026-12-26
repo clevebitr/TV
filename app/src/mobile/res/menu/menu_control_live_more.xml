@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/invert"
+        android:title="@string/play_invert" />
+
+    <item
+        android:id="@+id/across"
+        android:title="@string/play_across" />
+
+    <item
+        android:id="@+id/change"
+        android:title="@string/play_change" />
+
+    <item
+        android:id="@+id/speed"
+        android:title="@string/play_speed" />
+
+    <item
+        android:id="@+id/text"
+        android:title="@string/play_track_text" />
+
+</menu>

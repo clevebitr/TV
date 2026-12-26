@@ -115,12 +115,32 @@
                 android:id="@+id/chapter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/shape_accent"
                 android:text="@string/play_chapter"
                 android:textColor="@color/selector_control"
                 android:textSize="14sp"
                 android:visibility="gone"
                 tools:visibility="visible" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/reset"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/shape_accent"
+                android:text="@string/play_reset"
+                android:textColor="@color/selector_control"
+                android:textSize="14sp" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/replay"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/shape_accent"
+                android:text="@string/play_replay"
+                android:textColor="@color/selector_control"
+                android:textSize="14sp" />
 
         </androidx.appcompat.widget.LinearLayoutCompat>
     </HorizontalScrollView>

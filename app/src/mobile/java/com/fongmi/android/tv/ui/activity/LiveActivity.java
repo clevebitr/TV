@@ -7,16 +7,22 @@ import android.content.res.Configuration;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.view.Menu;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.widget.PopupMenu;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
+import com.fongmi.android.tv.ui.custom.ControlOverlayAnimator;
 import com.fongmi.android.tv.ui.custom.PlayerSeekView;
 import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.RecyclerView;
@@ -166,6 +172,7 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
     @Override
     protected void initView(Bundle savedInstanceState) {
         super.initView(savedInstanceState);
+        ViewCompat.setOnApplyWindowInsetsListener(mBinding.getRoot(), (v, insets) -> setStatusBar(insets));
         mInput = TouchInput.create(this, mBinding.player, this);
         mScaleFeedback = new PinchScaleFeedback(mBinding.widget.scale);
         applyInsetPadding();
@@ -175,9 +182,11 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
         mR3 = this::hideInfo;
         mPiP = new PiP();
         setRecyclerView();
+        ControlOverlayAnimator.placeCenter(mBinding.control.getRoot(), mBinding.control.center, mBinding.control.centerSlot, true);
         setVideoView();
         setViewModel();
         checkLive();
+        ViewCompat.requestApplyInsets(mBinding.getRoot());
     }
 
     @Override
@@ -203,6 +212,7 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
         mBinding.control.action.across.setOnClickListener(view -> onAcross());
         mBinding.control.action.change.setOnClickListener(view -> onChange());
         mBinding.control.action.speed.setOnLongClickListener(view -> onSpeedLong());
+        mBinding.control.moreButton.setOnClickListener(view -> onMore());
         mBinding.control.action.getRoot().setOnTouchListener(this::onActionTouch);
         mBinding.video.setOnTouchListener((view, event) -> mInput.onTouchEvent(event));
     }
@@ -516,13 +526,13 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
         mBinding.control.bottom.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.back.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.top.setVisibility(isLock() ? View.GONE : View.VISIBLE);
-        mBinding.control.getRoot().setVisibility(View.VISIBLE);
+        ControlOverlayAnimator.show(mBinding.control.getRoot(), mBinding.control.top, mBinding.control.bottom, null, mBinding.control.right.getRoot(), mBinding.control.center, 1f);
         setR1Callback();
         hideInfo();
     }
 
     private void hideControl() {
-        mBinding.control.getRoot().setVisibility(View.GONE);
+        ControlOverlayAnimator.hide(mBinding.control.getRoot(), mBinding.control.top, mBinding.control.bottom, null, mBinding.control.right.getRoot(), mBinding.control.center);
         App.removeCallbacks(mR1);
     }
 
@@ -1066,11 +1076,65 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
     private void applyInsetPadding() {
         if (isRotate()) {
             noPadding(mBinding.recycler);
-            noPadding(mBinding.control.getRoot());
         } else {
             setPadding(mBinding.recycler, true);
-            setPadding(mBinding.control.getRoot());
         }
+    }
+
+    private WindowInsetsCompat setStatusBar(WindowInsetsCompat insets) {
+        Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+        Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+        int left = Math.max(bars.left, cutout.left);
+        int right = Math.max(bars.right, cutout.right);
+        int top = Math.max(bars.top, cutout.top);
+        int bottom = Math.max(bars.bottom, cutout.bottom);
+        applyControlInsets(left, right, top, bottom);
+        return insets;
+    }
+
+    private void applyControlInsets(int left, int right, int top, int bottom) {
+        View topBar = mBinding.control.top;
+        int topPadLeft = ResUtil.dp2px(4) + left;
+        int topPadRight = ResUtil.dp2px(4) + right;
+        if (topBar.getPaddingLeft() != topPadLeft || topBar.getPaddingTop() != top || topBar.getPaddingRight() != topPadRight) {
+            topBar.setPadding(topPadLeft, top, topPadRight, 0);
+        }
+        View bottomBar = mBinding.control.bottom;
+        int bottomPadBottom = ResUtil.dp2px(8) + bottom;
+        if (bottomBar.getPaddingLeft() != left || bottomBar.getPaddingRight() != right || bottomBar.getPaddingBottom() != bottomPadBottom) {
+            bottomBar.setPadding(left, 0, right, bottomPadBottom);
+        }
+        applySideMargin(mBinding.control.right.getRoot(), right);
+    }
+
+    private void applySideMargin(View view, int inset) {
+        if (view == null) return;
+        ViewGroup.LayoutParams raw = view.getLayoutParams();
+        if (!(raw instanceof ViewGroup.MarginLayoutParams params)) return;
+        int margin = ResUtil.dp2px(4) + inset;
+        if (params.getMarginEnd() == margin) return;
+        params.setMarginEnd(margin);
+        view.setLayoutParams(params);
+    }
+
+    private void onMore() {
+        PopupMenu popup = new PopupMenu(this, mBinding.control.moreButton);
+        popup.inflate(R.menu.menu_control_live_more);
+        Menu menu = popup.getMenu();
+        menu.findItem(R.id.speed).setVisible(mBinding.control.action.speed.getVisibility() == View.VISIBLE);
+        menu.findItem(R.id.text).setVisible(mBinding.control.action.text.getVisibility() == View.VISIBLE);
+        popup.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.invert) mBinding.control.action.invert.performClick();
+            else if (id == R.id.across) mBinding.control.action.across.performClick();
+            else if (id == R.id.change) mBinding.control.action.change.performClick();
+            else if (id == R.id.speed) mBinding.control.action.speed.performClick();
+            else if (id == R.id.text) mBinding.control.action.text.performClick();
+            else return false;
+            setR1Callback();
+            return true;
+        });
+        popup.show();
     }
 
     private void scrollToPosition(RecyclerView view, int position) {
@@ -1194,6 +1258,7 @@ public class LiveActivity extends PlaybackActivity implements TouchInput.Listene
         super.onConfigurationChanged(newConfig);
         Util.hideSystemUI(this);
         applyInsetPadding();
+        ViewCompat.requestApplyInsets(mBinding.getRoot());
         updateListWidths();
     }
 

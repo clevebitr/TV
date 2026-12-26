@@ -89,6 +89,8 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         binding.danmaku.setOnClickListener(v -> dismiss(parent.control.action.danmaku));
         binding.edition.setOnClickListener(v -> dismiss(parent.control.action.edition));
         binding.chapter.setOnClickListener(v -> dismiss(parent.control.action.chapter));
+        binding.reset.setOnClickListener(v -> dismiss(parent.control.action.reset));
+        binding.replay.setOnClickListener(v -> dismiss(parent.control.action.replay));
         binding.repeat.setOnClickListener(v -> active(binding.repeat, parent.control.action.repeat));
         binding.ending.setOnClickListener(v -> click(binding.ending, parent.control.action.ending));
         binding.opening.setOnClickListener(v -> click(binding.opening, parent.control.action.opening));
@@ -145,6 +147,8 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         binding.speed.setEnabled(!SyncPlayManager.get().isSpeedLocked());
         binding.player.setVisibility(parent.control.action.player.getVisibility());
         binding.danmaku.setVisibility(parent.control.action.danmaku.getVisibility());
+        binding.reset.setVisibility(parent.control.action.reset.getVisibility());
+        binding.replay.setVisibility(parent.control.action.replay.getVisibility());
     }
 
     public void setParseVisible(boolean visible) {

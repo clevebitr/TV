@@ -29,26 +29,6 @@
             tools:text="來源 1" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/player"
-            android:visibility="gone"
-            style="@style/Control"
-            android:text="@string/player_engine" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/decoder"
-            android:visibility="gone"
-            style="@style/Control"
-            android:text="@string/decoder_action" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/speed"
-            style="@style/Control"
-            android:fontFeatureSettings="tnum"
-            android:text="@string/play_speed"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/scale"
             style="@style/Control"
             android:text="@string/play_scale" />
@@ -57,14 +37,6 @@
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:layout_weight="1" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/text"
-            style="@style/Control"
-            android:tag="3"
-            android:text="@string/play_track_text"
-            android:visibility="gone"
-            tools:visibility="visible" />
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/audio"
@@ -78,21 +50,58 @@
             android:tag="2"
             android:text="@string/play_track_video" />
 
+        <!-- 低频动作保留为状态载体，入口统一收进右下角「更多」菜单。 -->
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/moreActions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone">
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/invert"
-            style="@style/Control"
-            android:text="@string/play_invert" />
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/player"
+                style="@style/Control"
+                android:text="@string/player_engine"
+                android:visibility="gone" />
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/across"
-            style="@style/Control"
-            android:text="@string/play_across" />
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/decoder"
+                style="@style/Control"
+                android:text="@string/decoder_action"
+                android:visibility="gone" />
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/change"
-            style="@style/Control"
-            android:text="@string/play_change" />
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/speed"
+                style="@style/Control"
+                android:fontFeatureSettings="tnum"
+                android:text="@string/play_speed"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/text"
+                style="@style/Control"
+                android:tag="3"
+                android:text="@string/play_track_text"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/invert"
+                style="@style/Control"
+                android:text="@string/play_invert" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/across"
+                style="@style/Control"
+                android:text="@string/play_across" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/change"
+                style="@style/Control"
+                android:text="@string/play_change" />
+
+        </androidx.appcompat.widget.LinearLayoutCompat>
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 </HorizontalScrollView>

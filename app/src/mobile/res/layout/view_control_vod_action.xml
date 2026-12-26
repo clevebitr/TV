@@ -26,48 +26,6 @@
             android:text="@string/sync_play_open" />
 
         <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/parse"
-            style="@style/Control"
-            android:text="@string/parse"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <!-- Entry of the control sheet while the action row is compacted for the comment bar. -->
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/moreAction"
-            style="@style/Control"
-            android:text="@string/play_more"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/player"
-            android:visibility="gone"
-            style="@style/Control"
-            android:text="@string/play_exo" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/decoder"
-            android:visibility="gone"
-            style="@style/Control"
-            android:text="@string/decoder_action" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/reset"
-            style="@style/Control"
-            android:text="@string/play_reset" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/replay"
-            style="@style/Control"
-            android:text="@string/play_replay" />
-
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/repeat"
-            style="@style/Control"
-            android:text="@string/play_repeat" />
-
-        <com.google.android.material.textview.MaterialTextView
             android:id="@+id/speed"
             style="@style/Control"
             android:fontFeatureSettings="tnum"
@@ -158,37 +116,87 @@
             android:visibility="gone"
             tools:visibility="visible" />
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/edition"
-            style="@style/Control"
-            android:text="@string/play_edition"
-            android:visibility="gone"
-            tools:visibility="visible" />
+        <!-- 低频动作保留为状态载体，入口统一收进右下角「更多」菜单。 -->
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/moreActions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone">
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/chapter"
-            style="@style/Control"
-            android:text="@string/play_chapter"
-            android:visibility="gone"
-            tools:visibility="visible" />
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/parse"
+                style="@style/Control"
+                android:text="@string/parse"
+                android:visibility="gone"
+                tools:visibility="visible" />
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/disc_menu"
-            style="@style/Control"
-            android:text="@string/play_disc_menu"
-            android:visibility="gone"
-            tools:visibility="visible" />
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/moreAction"
+                style="@style/Control"
+                android:text="@string/play_more"
+                android:visibility="gone"
+                tools:visibility="visible" />
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/opening"
-            style="@style/Control"
-            android:text="@string/play_op" />
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/player"
+                style="@style/Control"
+                android:text="@string/play_exo"
+                android:visibility="gone" />
 
-        <com.google.android.material.textview.MaterialTextView
-            android:id="@+id/ending"
-            style="@style/Control"
-            android:text="@string/play_ed" />
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/decoder"
+                style="@style/Control"
+                android:text="@string/decoder_action"
+                android:visibility="gone" />
 
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/reset"
+                style="@style/Control"
+                android:text="@string/play_reset" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/replay"
+                style="@style/Control"
+                android:text="@string/play_replay" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/repeat"
+                style="@style/Control"
+                android:text="@string/play_repeat" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/edition"
+                style="@style/Control"
+                android:text="@string/play_edition"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/chapter"
+                style="@style/Control"
+                android:text="@string/play_chapter"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/disc_menu"
+                style="@style/Control"
+                android:text="@string/play_disc_menu"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/opening"
+                style="@style/Control"
+                android:text="@string/play_op" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/ending"
+                style="@style/Control"
+                android:text="@string/play_ed" />
+
+        </androidx.appcompat.widget.LinearLayoutCompat>
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 </HorizontalScrollView>

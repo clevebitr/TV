@@ -41,6 +41,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
+import com.fongmi.android.tv.ui.custom.ControlOverlayAnimator;
 import com.fongmi.android.tv.ui.custom.PlayerSeekView;
 import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -233,6 +234,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private QualityAdapter mQualityAdapter;
     private QuickAdapter mQuickAdapter;
     private ViewGroup.LayoutParams mFrameParams;
+    private Insets lastBars;
+    private Insets lastCutout;
     private ValueAnimator mAnimator;
     private TouchInput mInput;
     private PinchScaleFeedback mScaleFeedback;
@@ -434,9 +437,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             video.width = left;
             mBinding.video.setLayoutParams(video);
         }
-        if (panel.width != width - left || panel.height != fullHeight) {
+        if (panel.width != width - left || panel.height != height) {
             panel.width = width - left;
-            panel.height = fullHeight;
+            panel.height = height;
             mBinding.swipeLayout.setLayoutParams(panel);
         }
         updatePanelHandle(left, height);
@@ -535,9 +538,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         View info = findViewById(R.id.infoPanel);
         if (info == null) return;
         RelativeLayout.LayoutParams infoParams = (RelativeLayout.LayoutParams) info.getLayoutParams();
-        if (infoParams.width != left || infoParams.height != fullHeight - videoHeight) {
+        if (infoParams.width != left || infoParams.height != height - videoHeight) {
             infoParams.width = left;
-            infoParams.height = fullHeight - videoHeight;
+            infoParams.height = height - videoHeight;
             info.setLayoutParams(infoParams);
         }
     }
@@ -604,6 +607,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mScaleFeedback = new PinchScaleFeedback(mBinding.widget.scale);
         mSeekFeedback = new TapSeekFeedback(mBinding.video, mInput::cancelSeekTaps);
         mFrameParams = mBinding.video.getLayoutParams();
+        if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
+            int statusHeight = getSystemStatusBarHeight();
+            ViewGroup.LayoutParams statusParams = mBinding.statusBar.getLayoutParams();
+            if (statusHeight > 0 && statusParams.height != statusHeight) {
+                statusParams.height = statusHeight;
+                mBinding.statusBar.setLayoutParams(statusParams);
+            }
+        }
         mBinding.content.setMaxLines(contentCollapsedLines());
         setupPanelHandle();
         initPortHeight();
@@ -634,6 +645,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
         renderFallbackName(getName());
         checkId();
+        ViewCompat.requestApplyInsets(mBinding.getRoot());
     }
 
     @Override
@@ -687,6 +699,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.action.getRoot().setOnTouchListener(this::onActionTouch);
         mBinding.control.action.together.setOnClickListener(view -> onTogether());
         mBinding.control.action.moreAction.setOnClickListener(view -> onMoreAction());
+        mBinding.control.moreButton.setOnClickListener(view -> onMoreAction());
         mBinding.control.action.chatSend.setOnClickListener(view -> submitChat());
         mBinding.control.action.danmaku.setOnClickListener(view -> onDanmaku());
         mBinding.control.danmaku.setOnClickListener(view -> onDanmakuShow());
@@ -706,36 +719,105 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private WindowInsetsCompat setStatusBar(WindowInsetsCompat insets) {
         Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
         Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
-        int top = Math.max(bars.top, cutout.top);
-        int bottom = bars.bottom;
-        ViewGroup.LayoutParams lp = mBinding.statusBar.getLayoutParams();
-        if (lp.height != top) {
-            lp.height = top;
-            mBinding.statusBar.setLayoutParams(lp);
-        }
-        applyPanelInsets(top, bottom, cutout.right);
-        applyControlInsets(top, bottom);
-        if (syncHud != null) syncHud.setSafeInsets(top, cutout.right);
+        lastBars = bars;
+        lastCutout = cutout;
+        applyStatusInsets(bars, cutout);
         checkIme(insets.isVisible(WindowInsetsCompat.Type.ime()));
         return insets;
     }
 
-    /** 控制叠层顶部与底部避开状态栏/刘海与导航栏。 */
-    private void applyControlInsets(int top, int bottom) {
-        View topBar = mBinding.control.top;
-        if (topBar.getPaddingTop() != top) topBar.setPadding(topBar.getPaddingLeft(), top, topBar.getPaddingRight(), topBar.getPaddingBottom());
-        int paddingBottom = ResUtil.dp2px(8) + bottom;
-        View bottomBar = mBinding.control.bottom;
-        if (bottomBar.getPaddingBottom() != paddingBottom) {
-            bottomBar.setPadding(bottomBar.getPaddingLeft(), bottomBar.getPaddingTop(), bottomBar.getPaddingRight(), paddingBottom);
+    /** statusBar 占位高度决定非全屏视频顶部位置；全屏时清零，避免把全屏视频顶下去。 */
+    private void applyStatusInsets(Insets bars, Insets cutout) {
+        int barsTop = Math.max(bars.top, cutout.top);
+        int spacerTop = 0;
+        if (!isFullscreen()) {
+            spacerTop = barsTop > 0 ? barsTop : (getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT ? getSystemStatusBarHeight() : 0);
         }
+        int bottom = Math.max(bars.bottom, cutout.bottom);
+        int right = Math.max(bars.right, cutout.right);
+        ViewGroup.LayoutParams lp = mBinding.statusBar.getLayoutParams();
+        if (lp.height != spacerTop) {
+            lp.height = spacerTop;
+            mBinding.statusBar.setLayoutParams(lp);
+        }
+        applyPanelInsets(bottom, right);
+        applyControlInsets(bars, cutout);
+        if (syncHud != null) syncHud.setSafeInsets(isFullscreen() ? barsTop : 0, right);
     }
 
-    /** 沉浸式状态栏下为可滚动内容预留系统栏叠层的高度。 */
-    private void applyPanelInsets(int top, int bottom, int cutoutRight) {
+    private int getSystemStatusBarHeight() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : 0;
+    }
+
+    /** 控制叠层内容避开系统栏与刘海；非全屏时视频已让出状态栏，不再重复叠加。 */
+    private void applyControlInsets(Insets bars, Insets cutout) {
+        boolean fullscreen = isFullscreen();
+        int left = Math.max(bars.left, cutout.left);
+        int right = Math.max(bars.right, cutout.right);
+        int top = fullscreen ? Math.max(bars.top, cutout.top) : 0;
+        int bottom = fullscreen ? Math.max(bars.bottom, cutout.bottom) : 0;
+        View topBar = mBinding.control.top;
+        int topPadLeft = ResUtil.dp2px(4) + left;
+        int topPadRight = ResUtil.dp2px(4) + right;
+        if (topBar.getPaddingLeft() != topPadLeft || topBar.getPaddingTop() != top || topBar.getPaddingRight() != topPadRight) {
+            topBar.setPadding(topPadLeft, top, topPadRight, 0);
+        }
+        View bottomBar = mBinding.control.bottom;
+        int bottomPadBottom = ResUtil.dp2px(8) + bottom;
+        if (bottomBar.getPaddingLeft() != left || bottomBar.getPaddingRight() != right || bottomBar.getPaddingBottom() != bottomPadBottom) {
+            bottomBar.setPadding(left, 0, right, bottomPadBottom);
+        }
+        applySideMargin(mBinding.control.left, left, true);
+        applySideMargin(mBinding.control.right.getRoot(), right, false);
+    }
+
+    private void applySideMargin(View view, int inset, boolean start) {
+        if (view == null) return;
+        ViewGroup.LayoutParams raw = view.getLayoutParams();
+        if (!(raw instanceof ViewGroup.MarginLayoutParams params)) return;
+        int margin = ResUtil.dp2px(4) + inset;
+        if (start) {
+            if (params.getMarginStart() == margin) return;
+            params.setMarginStart(margin);
+        } else {
+            if (params.getMarginEnd() == margin) return;
+            params.setMarginEnd(margin);
+        }
+        view.setLayoutParams(params);
+    }
+
+    private void applyTransportMode(boolean fullscreen) {
+        mBinding.control.action.getRoot().setVisibility(fullscreen ? View.VISIBLE : View.GONE);
+        mBinding.control.bottomRow.setVisibility(fullscreen ? View.VISIBLE : View.GONE);
+        mBinding.control.moreButton.setVisibility(fullscreen ? View.VISIBLE : View.GONE);
+        ControlOverlayAnimator.placeCenter(mBinding.control.getRoot(), mBinding.control.center, mBinding.control.centerSlot, fullscreen);
+    }
+
+    /** 非全屏视频高度较低时按比例缩小中部与两侧按钮，避免挤出画面。 */
+    private float applyOverlayScale() {
+        float scale = 1f;
+        if (!isFullscreen()) {
+            int height = mBinding.video.getHeight();
+            if (height > 0) {
+                scale = Math.max(0.8f, Math.min(1f, height / (float) ResUtil.dp2px(200)));
+            }
+        }
+        mBinding.control.center.setScaleX(scale);
+        mBinding.control.center.setScaleY(scale);
+        mBinding.control.left.setScaleX(scale);
+        mBinding.control.left.setScaleY(scale);
+        View right = mBinding.control.right.getRoot();
+        right.setScaleX(scale);
+        right.setScaleY(scale);
+        return scale;
+    }
+
+    /** 可滚动内容底部让出导航栏，顶部已由 statusBar 占位让出。 */
+    private void applyPanelInsets(int bottom, int cutoutRight) {
         View panelContent = findViewById(R.id.panelContent);
         if (panelContent != null) {
-            panelContent.setPadding(panelContent.getPaddingLeft(), ResUtil.dp2px(8) + top, cutoutRight, ResUtil.dp2px(8) + bottom);
+            panelContent.setPadding(panelContent.getPaddingLeft(), ResUtil.dp2px(8), cutoutRight, ResUtil.dp2px(8) + bottom);
         }
         View infoContent = findViewById(R.id.infoContent);
         if (infoContent != null) {
@@ -799,7 +881,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void setVideoView() {
-        mBinding.video.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> mPiP.update(this, view));
+        mBinding.video.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            mPiP.update(this, view);
+            if (isVisible(mBinding.control.getRoot())) applyOverlayScale();
+        });
     }
 
     private void setVideoView(boolean expanded) {
@@ -2026,7 +2111,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.setting.setVisibility(mHistory == null || isFullscreen() ? View.GONE : View.VISIBLE);
         mBinding.control.right.rotate.setVisibility(isFullscreen() && !isLock() ? View.VISIBLE : View.GONE);
         mBinding.control.keep.setVisibility(mHistory == null || isFullscreen() ? View.GONE : View.VISIBLE);
-        mBinding.control.action.getRoot().setVisibility(isFullscreen() ? View.VISIBLE : View.GONE);
+        boolean fullscreen = isFullscreen();
+        applyTransportMode(fullscreen);
         mBinding.control.right.lock.setVisibility(isFullscreen() ? View.VISIBLE : View.GONE);
         mBinding.control.action.parse.setVisibility(isUseParse() ? View.VISIBLE : View.GONE);
         updateDanmakuControl();
@@ -2037,7 +2123,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.control.back.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         mBinding.control.top.setVisibility(isLock() ? View.GONE : View.VISIBLE);
         updateChatBar();
-        mBinding.control.getRoot().setVisibility(View.VISIBLE);
+        float centerScale = applyOverlayScale();
+        ControlOverlayAnimator.show(mBinding.control.getRoot(), mBinding.control.top, mBinding.control.bottom, mBinding.control.left, mBinding.control.right.getRoot(), mBinding.control.center, centerScale);
         if (syncHud != null) syncHud.setSuppressed(true);
         updateSyncIndicators();
         setR1Callback();
@@ -2096,7 +2183,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             mBinding.control.action.chatInput.clearFocus();
         }
         App.removeCallbacks(mR1);
-        mBinding.control.getRoot().setVisibility(View.GONE);
+        ControlOverlayAnimator.hide(mBinding.control.getRoot(), mBinding.control.top, mBinding.control.bottom, mBinding.control.left, mBinding.control.right.getRoot(), mBinding.control.center);
         if (syncHud != null) syncHud.setSuppressed(false);
     }
 
@@ -2537,6 +2624,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void setFullscreen(boolean fullscreen) {
         Util.toggleFullscreen(this, this.fullscreen = fullscreen);
         SyncPlayManager.get().setHudEnabled(fullscreen && !isInPictureInPictureMode());
+        if (!fullscreen) applyTransportMode(false);
+        if (lastBars != null) applyStatusInsets(lastBars, lastCutout);
+        ViewCompat.requestApplyInsets(mBinding.getRoot());
     }
 
     public boolean isUseParse() {
@@ -2553,8 +2643,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     public void setRotate(boolean rotate) {
         this.rotate = rotate;
-        if (fullscreen && !rotate) setPadding(mBinding.control.getRoot());
-        else noPadding(mBinding.control.getRoot());
+        ViewCompat.requestApplyInsets(mBinding.getRoot());
     }
 
     private void notifyItemChanged(RecyclerView view, RecyclerView.Adapter<?> adapter) {
@@ -2727,6 +2816,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_PORTRAIT && !isRotate() && !isLock()) exitFullscreen();
         if (isAutoRotate() && isPort() && newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) enterFullscreen();
         if (isFullscreen()) Util.hideSystemUI(this);
+        ViewCompat.requestApplyInsets(mBinding.getRoot());
         updatePortHeight();
     }
 

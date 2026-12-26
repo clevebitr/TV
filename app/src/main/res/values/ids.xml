@@ -14,5 +14,6 @@
     <item name="translationAudioTargetLanguage" type="id" />
 
     <item name="episodeDivider" type="id" />
+    <item name="controlOverlayHiding" type="id" />
 
 </resources>
