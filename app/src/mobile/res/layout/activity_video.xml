@@ -63,7 +63,6 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-
     </FrameLayout>
 
     <View
@@ -146,15 +145,6 @@
                         android:textColor="@color/white"
                         android:textSize="14sp"
                         tools:text="年份：2022 地區：台灣 類型：科幻" />
-
-                    <include
-                        android:id="@+id/metadata"
-                        layout="@layout/view_detail_metadata"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp" />
-
 <androidx.appcompat.widget.LinearLayoutCompat
                         android:id="@+id/flagSection"
                         android:layout_width="match_parent"
@@ -281,7 +271,16 @@
                         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
                     </androidx.appcompat.widget.LinearLayoutCompat>
 
-                    <androidx.appcompat.widget.LinearLayoutCompat
+                    <include
+                        android:id="@+id/metadata"
+                        layout="@layout/view_detail_metadata"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginEnd="16dp" />
+
+<androidx.appcompat.widget.LinearLayoutCompat
                         android:id="@+id/content_layout"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
