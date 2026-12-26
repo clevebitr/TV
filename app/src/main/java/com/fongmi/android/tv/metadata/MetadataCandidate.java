@@ -9,6 +9,7 @@ final class MetadataCandidate {
     String title;
     String originalTitle;
     int year;
+    int season;
     String area;
     double score;
 }

@@ -15,9 +15,13 @@ final class VodQuery {
     final int year;
     final String mediaType;
     final boolean anime;
+    final int season;
+    /** 中文标题解析出的英文原名，仅在向英文源搜索时非空。 */
+    final String alias;
+    final String aliasNormalized;
     final String key;
 
-    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime) {
+    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias) {
         this.title = title;
         this.normalizedTitle = TitleMatcher.normalize(title);
         this.searchTitle = TitleMatcher.searchTitle(title);
@@ -26,7 +30,10 @@ final class VodQuery {
         this.year = year;
         this.mediaType = mediaType;
         this.anime = anime;
-        this.key = mediaType + ":" + normalizedTitle + ":" + year + ":" + TitleMatcher.regionKey(area);
+        this.season = season;
+        this.alias = alias == null ? "" : alias.trim();
+        this.aliasNormalized = TitleMatcher.normalize(this.alias);
+        this.key = mediaType + ":" + normalizedTitle + ":" + year + ":" + TitleMatcher.regionKey(area) + ":" + season;
     }
 
     static VodQuery from(Vod vod) {
@@ -36,9 +43,36 @@ final class VodQuery {
         String remarks = vod == null ? "" : vod.getRemarks();
         int year = TitleMatcher.parseYear(vod == null ? "" : vod.getYear());
         if (year == 0) year = TitleMatcher.parseYear(title);
+        int season = TitleMatcher.parseSeason(title);
+        if (season == 0) season = TitleMatcher.parseSeason(remarks);
         boolean anime = isAnime(typeName, title);
         String mediaType = resolveMediaType(typeName, remarks, title);
-        return new VodQuery(title, typeName, area, year, mediaType, anime);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, "");
+    }
+
+    /** 用用户输入的关键词搜索：类型与动画标记沿用原条目，年份与季号取关键词中的值，不限制地区。 */
+    static VodQuery fromKeyword(Vod vod, String keyword) {
+        String text = keyword == null ? "" : keyword.trim();
+        if (text.isEmpty()) return from(vod);
+        String typeName = vod == null ? "" : vod.getTypeName();
+        String remarks = vod == null ? "" : vod.getRemarks();
+        int year = TitleMatcher.parseYear(text);
+        int season = TitleMatcher.parseSeason(text);
+        boolean anime = isAnime(typeName, text);
+        String mediaType = resolveMediaType(typeName, remarks, text);
+        return new VodQuery(text, typeName, "", year, mediaType, anime, season, "");
+    }
+
+    /** 带上英文原名别名，供英文源按原名匹配评分。 */
+    VodQuery withAlias(String value) {
+        if (value == null || value.trim().isEmpty() || value.trim().equals(alias)) return this;
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, value);
+    }
+
+    /** 换成本次命中的季号，供详情请求按季拉取。 */
+    VodQuery withSeason(int value) {
+        if (value <= 0 || value == season) return this;
+        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias);
     }
 
     boolean isValid() {

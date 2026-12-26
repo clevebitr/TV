@@ -24,6 +24,10 @@
     <string name="detail_desc">簡介</string>
     <string name="detail_rating">評分</string>
     <string name="detail_cast">演員</string>
+    <string name="detail_comments">短評</string>
+    <string name="detail_comments_expand">展開全部短評</string>
+    <string name="detail_comments_collapse">收起</string>
+    <string name="detail_comment_votes">%1$d 人有用</string>
     <string name="detail_writers">編劇：<xliff:g name="name">%s</xliff:g></string>
     <string name="detail_companies">製片公司：<xliff:g name="name">%s</xliff:g></string>
 
@@ -858,6 +862,13 @@
     <string name="metadata_status_loading">正在載入影視資料…</string>
     <string name="metadata_status_not_found_retry">未找到符合的影視資料，點擊重試</string>
     <string name="metadata_refresh">重新整理</string>
+    <string name="metadata_select_entry">選擇資料</string>
+    <string name="metadata_select_title">選擇影視資料</string>
+    <string name="metadata_select_empty">沒有找到可選的影視資料</string>
+    <string name="metadata_select_hint">搜尋片名…</string>
+    <string name="metadata_select_search">搜尋影視資料</string>
+    <string name="metadata_select_movie">電影</string>
+    <string name="metadata_select_tv">劇集</string>
     <string name="metadata_status_refreshing">正在重新整理影視資料…</string>
     <string name="metadata_cache_clear">清除影視資料暫存</string>
     <string name="metadata_cache_cleared">影視資料暫存已清除</string>

@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,6 +35,11 @@ final class WikidataProvider implements MetadataProvider {
     }
 
     @Override
+    public String sourceName() {
+        return "Wikidata";
+    }
+
+    @Override
     public String attribution() {
         return ATTRIBUTION;
     }
@@ -44,12 +50,12 @@ final class WikidataProvider implements MetadataProvider {
     }
 
     @Override
-    public void search(VodQuery query, RequestScheduler.Priority priority, SearchCallback callback) {
+    public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         String keyword = query.searchTitle.isEmpty() ? query.title : query.searchTitle;
         String lang = containsCjk(keyword) ? "zh" : "en";
         HttpUrl base = HttpUrl.parse(API_BASE);
         if (base == null) {
-            callback.onResult(null, true);
+            callback.onResult(Collections.emptyList(), true);
             return;
         }
         HttpUrl url = base.newBuilder()
@@ -68,26 +74,26 @@ final class WikidataProvider implements MetadataProvider {
                 .build();
         RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
             if (failed || body == null) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
                 List<String> ids = parseSearchIds(body);
                 if (ids.isEmpty()) {
-                    callback.onResult(null, false);
+                    callback.onResult(Collections.emptyList(), false);
                     return;
                 }
                 fetchSearchEntities(query, ids, priority, callback);
             } catch (Throwable ignored) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
             }
         });
     }
 
-    private void fetchSearchEntities(VodQuery query, List<String> ids, RequestScheduler.Priority priority, SearchCallback callback) {
+    private void fetchSearchEntities(VodQuery query, List<String> ids, RequestScheduler.Priority priority, CandidatesCallback callback) {
         HttpUrl base = HttpUrl.parse(API_BASE);
         if (base == null) {
-            callback.onResult(null, true);
+            callback.onResult(Collections.emptyList(), true);
             return;
         }
         HttpUrl url = base.newBuilder()
@@ -104,13 +110,13 @@ final class WikidataProvider implements MetadataProvider {
                 .build();
         RequestScheduler.get().enqueue(ID, "search-entities:" + query.key, priority, request, (body, failed) -> {
             if (failed || body == null) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseSearch(query, body), false);
+                callback.onResult(parseCandidates(query, body), false);
             } catch (Throwable ignored) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
             }
         });
     }
@@ -170,11 +176,11 @@ final class WikidataProvider implements MetadataProvider {
         });
     }
 
-    private MetadataCandidate parseSearch(VodQuery query, String body) {
+    private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {
         JsonObject root = JsonSupport.parseObject(body);
         JsonObject entities = JsonSupport.obj(root, "entities");
-        if (entities == null) return null;
-        MetadataCandidate best = null;
+        if (entities == null) return Collections.emptyList();
+        List<MetadataCandidate> candidates = new ArrayList<>();
         for (Map.Entry<String, JsonElement> entry : entities.entrySet()) {
             if (entry.getValue() == null || !entry.getValue().isJsonObject()) continue;
             JsonObject entity = entry.getValue().getAsJsonObject();
@@ -185,20 +191,19 @@ final class WikidataProvider implements MetadataProvider {
             String title = pickLabel(JsonSupport.obj(entity, "labels"));
             if (title.isEmpty()) continue;
             int year = TitleMatcher.parseYear(claimTime(claims, "P577"));
-            double score = TitleMatcher.score(query, title, "", year, mediaType, "");
-            if (best == null || score > best.score) {
-                best = new MetadataCandidate();
-                best.provider = ID;
-                best.externalId = entry.getKey();
-                best.mediaType = mediaType;
-                best.title = title;
-                best.originalTitle = "";
-                best.year = year;
-                best.area = "";
-                best.score = score;
-            }
+            MetadataCandidate candidate = new MetadataCandidate();
+            candidate.provider = ID;
+            candidate.externalId = entry.getKey();
+            candidate.mediaType = mediaType;
+            candidate.title = title;
+            candidate.originalTitle = "";
+            candidate.year = year;
+            candidate.area = "";
+            candidate.score = TitleMatcher.score(query, title, "", year, mediaType, "");
+            candidate.season = query.season;
+            candidates.add(candidate);
         }
-        return best != null && best.score >= TitleMatcher.MATCH_THRESHOLD ? best : null;
+        return candidates;
     }
 
     private ParsedItem parseEntity(VodQuery query, String qid, String body) {
@@ -350,6 +355,7 @@ final class WikidataProvider implements MetadataProvider {
                 .ratingSource("")
                 .contentRating("")
                 .runtimeMinutes(Math.max(0, item.runtime))
+                .season(query.season)
                 .provider(ID)
                 .externalId(item.externalId)
                 .attribution(ATTRIBUTION)

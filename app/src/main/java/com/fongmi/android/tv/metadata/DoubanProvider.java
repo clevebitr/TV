@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -20,10 +21,16 @@ final class DoubanProvider implements MetadataProvider {
     private static final String DETAIL_BASE = "https://m.douban.com/rexxar/api/v2/";
     private static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
     private static final String ATTRIBUTION = "豆瓣电影（非官方接口）";
+    private static final int COMMENT_LIMIT = 5;
 
     @Override
     public String id() {
         return ID;
+    }
+
+    @Override
+    public String sourceName() {
+        return "豆瓣";
     }
 
     @Override
@@ -37,10 +44,10 @@ final class DoubanProvider implements MetadataProvider {
     }
 
     @Override
-    public void search(VodQuery query, RequestScheduler.Priority priority, SearchCallback callback) {
+    public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         HttpUrl base = HttpUrl.parse(SUGGEST_BASE);
         if (base == null) {
-            callback.onResult(null, true);
+            callback.onResult(Collections.emptyList(), true);
             return;
         }
         HttpUrl url = base.newBuilder()
@@ -54,13 +61,13 @@ final class DoubanProvider implements MetadataProvider {
                 .build();
         RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
             if (failed || body == null) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseSearch(query, body), false);
+                callback.onResult(parseCandidates(query, body), false);
             } catch (Throwable ignored) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
             }
         });
     }
@@ -81,23 +88,75 @@ final class DoubanProvider implements MetadataProvider {
                 .header("Accept", "application/json")
                 .build();
         RequestScheduler.get().enqueue(ID, "detail:" + externalId, priority, request, (body, failed) -> {
-            if (failed || body == null) {
+            if (failed || body == null || JsonSupport.parseObject(body) == null) {
                 callback.onResult(null, true);
                 return;
             }
+            // 短评属于增强信息，单独请求失败时仍返回无短评的详情
+            fetchComments(type, externalId, priority, comments -> {
+                try {
+                    MediaMetadata.Builder builder = parseDetail(query, externalId, body);
+                    callback.onResult(builder.comments(comments).build(), false);
+                } catch (Throwable ignored) {
+                    callback.onResult(null, true);
+                }
+            });
+        });
+    }
+
+    private void fetchComments(String type, String externalId, RequestScheduler.Priority priority, CommentCallback callback) {
+        HttpUrl base = HttpUrl.parse(DETAIL_BASE + type + "/" + externalId + "/interests");
+        if (base == null) {
+            callback.onResult(Collections.emptyList());
+            return;
+        }
+        HttpUrl url = base.newBuilder()
+                .addQueryParameter("count", String.valueOf(COMMENT_LIMIT))
+                .addQueryParameter("order_by", "hot")
+                .build();
+        Request request = new Request.Builder()
+                .url(url)
+                .header("User-Agent", MOBILE_UA)
+                .header("Referer", "https://m.douban.com/" + type + "/subject/" + externalId + "/")
+                .header("Accept", "application/json")
+                .build();
+        RequestScheduler.get().enqueue(ID, "interests:" + externalId, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(Collections.emptyList());
+                return;
+            }
             try {
-                MediaMetadata metadata = parseDetail(query, externalId, body);
-                callback.onResult(metadata, metadata == null);
+                callback.onResult(parseComments(body));
             } catch (Throwable ignored) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList());
             }
         });
     }
 
-    private MetadataCandidate parseSearch(VodQuery query, String body) {
+    private List<MediaComment> parseComments(String body) {
+        JsonObject root = JsonSupport.parseObject(body);
+        JsonArray array = JsonSupport.arr(root, "interests");
+        if (array == null) return Collections.emptyList();
+        List<MediaComment> comments = new ArrayList<>();
+        for (JsonElement element : array) {
+            if (comments.size() >= COMMENT_LIMIT) break;
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            String content = JsonSupport.str(item, "comment");
+            if (content.isEmpty()) continue;
+            JsonObject user = JsonSupport.obj(item, "user");
+            String author = user == null ? "" : JsonSupport.str(user, "name");
+            double value = JsonSupport.dbl(JsonSupport.obj(item, "rating"), "value");
+            Double rating = value > 0 ? value : null;
+            comments.add(new MediaComment(author, content, rating, JsonSupport.str(item, "create_time"), JsonSupport.integer(item, "vote_count")));
+        }
+        return comments;
+    }
+
+    private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {
         JsonArray root = JsonSupport.parseArray(body);
-        if (root == null) return null;
-        MetadataCandidate best = null;
+        if (root == null) return Collections.emptyList();
+        List<MetadataCandidate> candidates = new ArrayList<>();
         for (JsonElement element : root) {
             if (element == null || !element.isJsonObject()) continue;
             JsonObject item = element.getAsJsonObject();
@@ -107,24 +166,23 @@ final class DoubanProvider implements MetadataProvider {
             if (id.isEmpty() || title.isEmpty()) continue;
             if (!type.equals("movie") && !type.equals("tv")) continue;
             int year = TitleMatcher.parseYear(JsonSupport.str(item, "year"));
-            // 搜索接口不区分电影与剧集，统一按查询类型计算避免误扣分，详情再按类型请求。
-            double score = TitleMatcher.score(query, title, "", year, query.mediaType, "");
-            if (best == null || score > best.score) {
-                best = new MetadataCandidate();
-                best.provider = ID;
-                best.externalId = id;
-                best.mediaType = query.mediaType;
-                best.title = title;
-                best.originalTitle = "";
-                best.year = year;
-                best.area = "";
-                best.score = score;
-            }
+            MetadataCandidate candidate = new MetadataCandidate();
+            candidate.provider = ID;
+            candidate.externalId = id;
+            // 详情接口按查询类型请求，候选类型保持与详情路径一致，只在评分时参考接口返回的类型。
+            candidate.mediaType = query.mediaType;
+            candidate.title = title;
+            candidate.originalTitle = "";
+            candidate.year = year;
+            candidate.area = "";
+            candidate.score = TitleMatcher.score(query, title, "", year, type, "");
+            candidate.season = query.season;
+            candidates.add(candidate);
         }
-        return best != null && best.score >= TitleMatcher.MATCH_THRESHOLD ? best : null;
+        return candidates;
     }
 
-    private MediaMetadata parseDetail(VodQuery query, String externalId, String body) {
+    private MediaMetadata.Builder parseDetail(VodQuery query, String externalId, String body) {
         JsonObject root = JsonSupport.parseObject(body);
         if (root == null) return null;
 
@@ -230,11 +288,16 @@ final class DoubanProvider implements MetadataProvider {
                 .ratingSource("豆瓣")
                 .contentRating("")
                 .runtimeMinutes(runtime)
+                .season(query.season)
                 .provider(ID)
                 .externalId(externalId)
                 .attribution(ATTRIBUTION)
-                .fetchedAt(System.currentTimeMillis())
-                .build();
+                .fetchedAt(System.currentTimeMillis());
+    }
+
+    /** 短评抓取回调，失败时返回空列表。 */
+    private interface CommentCallback {
+        void onResult(List<MediaComment> comments);
     }
 
     private static int parseMinutes(String text) {

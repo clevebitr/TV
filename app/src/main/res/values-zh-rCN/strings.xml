@@ -24,6 +24,10 @@
     <string name="detail_desc">简介</string>
     <string name="detail_rating">评分</string>
     <string name="detail_cast">演员</string>
+    <string name="detail_comments">短评</string>
+    <string name="detail_comments_expand">展开全部短评</string>
+    <string name="detail_comments_collapse">收起</string>
+    <string name="detail_comment_votes">%1$d 人有用</string>
     <string name="detail_writers">编剧：<xliff:g name="name">%s</xliff:g></string>
     <string name="detail_companies">制片公司：<xliff:g name="name">%s</xliff:g></string>
 
@@ -860,6 +864,13 @@
     <string name="metadata_status_loading">正在加载影视资料…</string>
     <string name="metadata_status_not_found_retry">未找到匹配的影视资料，点击重试</string>
     <string name="metadata_refresh">刷新</string>
+    <string name="metadata_select_entry">选择资料</string>
+    <string name="metadata_select_title">选择影视资料</string>
+    <string name="metadata_select_empty">没有找到可选的影视资料</string>
+    <string name="metadata_select_hint">搜索片名…</string>
+    <string name="metadata_select_search">搜索影视资料</string>
+    <string name="metadata_select_movie">电影</string>
+    <string name="metadata_select_tv">剧集</string>
     <string name="metadata_status_refreshing">正在刷新影视资料…</string>
     <string name="metadata_cache_clear">清除影视资料缓存</string>
     <string name="metadata_cache_cleared">影视资料缓存已清除</string>

@@ -190,6 +190,8 @@ final class MetadataTranslator {
         });
     }
 
+    // 新增元数据字段须同步翻译重建，否则译文会丢字段
+    // agents see: .agents/memories/codes/metadata-MetadataTranslator#译文重建遗漏新增字段
     private static MediaMetadata rebuild(MediaMetadata source, String title, String originalTitle, String overview, List<String> genres) {
         return MediaMetadata.builder()
                 .title(title)
@@ -204,6 +206,8 @@ final class MetadataTranslator {
                 .writers(source.getWriters())
                 .productionCompanies(source.getProductionCompanies())
                 .cast(source.getCast())
+                .comments(source.getComments())
+                .season(source.getSeason())
                 .rating(source.getRating())
                 .ratingCount(source.getRatingCount())
                 .ratingSource(source.getRatingSource())

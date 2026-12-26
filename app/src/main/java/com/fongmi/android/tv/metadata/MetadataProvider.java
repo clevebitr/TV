@@ -2,20 +2,26 @@ package com.fongmi.android.tv.metadata;
 
 import androidx.annotation.Nullable;
 
+import java.util.List;
+
 interface MetadataProvider {
 
     String id();
+
+    /** 来源显示名，供候选选择面板区分来源。 */
+    String sourceName();
 
     String attribution();
 
     boolean isAvailable();
 
-    void search(VodQuery query, RequestScheduler.Priority priority, SearchCallback callback);
+    /** 搜索候选条目，由调用方按分数挑选与过滤。 */
+    void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback);
 
     void detail(VodQuery query, String externalId, RequestScheduler.Priority priority, DetailCallback callback);
 
-    interface SearchCallback {
-        void onResult(@Nullable MetadataCandidate candidate, boolean failed);
+    interface CandidatesCallback {
+        void onResult(List<MetadataCandidate> candidates, boolean failed);
     }
 
     interface DetailCallback {

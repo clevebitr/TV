@@ -1,11 +1,14 @@
 package com.fongmi.android.tv.metadata;
 
+import androidx.annotation.Nullable;
+
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +31,11 @@ final class TmdbProvider implements MetadataProvider {
     }
 
     @Override
+    public String sourceName() {
+        return "TMDB";
+    }
+
+    @Override
     public String attribution() {
         return ATTRIBUTION;
     }
@@ -38,16 +46,16 @@ final class TmdbProvider implements MetadataProvider {
     }
 
     @Override
-    public void search(VodQuery query, RequestScheduler.Priority priority, SearchCallback callback) {
+    public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         String apiKey = MediaMetadataSetting.getTmdbKey();
         if (apiKey.isEmpty()) {
-            callback.onResult(null, true);
+            callback.onResult(Collections.emptyList(), true);
             return;
         }
         String type = "tv".equals(query.mediaType) ? "tv" : "movie";
         HttpUrl base = HttpUrl.parse(BASE + "/search/" + type);
         if (base == null) {
-            callback.onResult(null, true);
+            callback.onResult(Collections.emptyList(), true);
             return;
         }
         String keyword = query.searchTitle.isEmpty() ? query.title : query.searchTitle;
@@ -59,13 +67,13 @@ final class TmdbProvider implements MetadataProvider {
         Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
         RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
             if (failed || body == null) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseSearch(query, type, body), false);
+                callback.onResult(parseCandidates(query, type, body), false);
             } catch (Throwable ignored) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
             }
         });
     }
@@ -97,19 +105,76 @@ final class TmdbProvider implements MetadataProvider {
                 return;
             }
             try {
-                MediaMetadata metadata = parseDetail(query, type, externalId, body);
-                callback.onResult(metadata, metadata == null);
+                MediaMetadata.Builder builder = parseDetail(query, type, externalId, body);
+                if (builder == null) {
+                    callback.onResult(null, true);
+                    return;
+                }
+                if (!tv || query.season <= 0) {
+                    callback.onResult(builder.build(), false);
+                    return;
+                }
+                // 第 N 季：用 TMDB 季接口的简介、海报、首播年与季评分覆盖整部剧字段
+                fetchSeason(apiKey, externalId, query.season, priority, season -> {
+                    try {
+                        callback.onResult(applySeason(builder, season).build(), false);
+                    } catch (Throwable ignored) {
+                        callback.onResult(null, true);
+                    }
+                });
             } catch (Throwable ignored) {
                 callback.onResult(null, true);
             }
         });
     }
 
-    private MetadataCandidate parseSearch(VodQuery query, String type, String body) {
+    private void fetchSeason(String apiKey, String seriesId, int seasonNumber, RequestScheduler.Priority priority, SeasonCallback callback) {
+        HttpUrl base = HttpUrl.parse(BASE + "/tv/" + seriesId + "/season/" + seasonNumber);
+        if (base == null) {
+            callback.onResult(null);
+            return;
+        }
+        HttpUrl url = base.newBuilder()
+                .addQueryParameter("api_key", apiKey)
+                .addQueryParameter("language", "zh-CN")
+                .build();
+        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
+        RequestScheduler.get().enqueue(ID, "season:" + seriesId + ":" + seasonNumber, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(null);
+                return;
+            }
+            try {
+                callback.onResult(JsonSupport.parseObject(body));
+            } catch (Throwable ignored) {
+                callback.onResult(null);
+            }
+        });
+    }
+
+    private MediaMetadata.Builder applySeason(MediaMetadata.Builder builder, JsonObject season) {
+        if (season == null) return builder;
+        String overview = JsonSupport.str(season, "overview");
+        if (!overview.isEmpty()) builder.overview(overview);
+        String poster = JsonSupport.imageUrl(IMAGE_BASE, JsonSupport.str(season, "poster_path"));
+        if (poster != null) builder.posterUrl(poster);
+        int year = TitleMatcher.parseYear(JsonSupport.str(season, "air_date"));
+        if (year > 0) builder.year(String.valueOf(year));
+        double average = JsonSupport.dbl(season, "vote_average");
+        if (average > 0) builder.rating(average);
+        return builder;
+    }
+
+    /** 季信息拉取回调，未命中季时传 null。 */
+    private interface SeasonCallback {
+        void onResult(@Nullable JsonObject season);
+    }
+
+    private List<MetadataCandidate> parseCandidates(VodQuery query, String type, String body) {
         JsonObject root = JsonSupport.parseObject(body);
         JsonArray results = JsonSupport.arr(root, "results");
-        if (results == null) return null;
-        MetadataCandidate best = null;
+        if (results == null) return Collections.emptyList();
+        List<MetadataCandidate> candidates = new ArrayList<>();
         for (JsonElement element : results) {
             if (!element.isJsonObject()) continue;
             JsonObject item = element.getAsJsonObject();
@@ -126,23 +191,22 @@ final class TmdbProvider implements MetadataProvider {
                 String code = countries.get(0).isJsonNull() ? "" : countries.get(0).getAsString();
                 area = TitleMatcher.countryName(code);
             }
-            double score = TitleMatcher.score(query, title, original, year, type, area);
-            if (best == null || score > best.score) {
-                best = new MetadataCandidate();
-                best.provider = ID;
-                best.externalId = id;
-                best.mediaType = type;
-                best.title = title;
-                best.originalTitle = original;
-                best.year = year;
-                best.area = area;
-                best.score = score;
-            }
+            MetadataCandidate candidate = new MetadataCandidate();
+            candidate.provider = ID;
+            candidate.externalId = id;
+            candidate.mediaType = type;
+            candidate.title = title;
+            candidate.originalTitle = original;
+            candidate.year = year;
+            candidate.area = area;
+            candidate.score = TitleMatcher.score(query, title, original, year, type, area);
+            candidate.season = query.season;
+            candidates.add(candidate);
         }
-        return best != null && best.score >= TitleMatcher.MATCH_THRESHOLD ? best : null;
+        return candidates;
     }
 
-    private MediaMetadata parseDetail(VodQuery query, String type, String externalId, String body) {
+    private MediaMetadata.Builder parseDetail(VodQuery query, String type, String externalId, String body) {
         JsonObject root = JsonSupport.parseObject(body);
         if (root == null) return null;
         boolean tv = "tv".equals(type);
@@ -311,11 +375,11 @@ final class TmdbProvider implements MetadataProvider {
                 .ratingSource("TMDB")
                 .contentRating(contentRating)
                 .runtimeMinutes(Math.max(0, runtime))
+                .season(query.season)
                 .provider(ID)
                 .externalId(externalId)
                 .attribution(ATTRIBUTION)
-                .fetchedAt(System.currentTimeMillis())
-                .build();
+                .fetchedAt(System.currentTimeMillis());
     }
 
     private String parseContentRating(JsonObject root) {

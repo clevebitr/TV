@@ -6,13 +6,77 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** 标题归一化与匹配评分。 */
 final class TitleMatcher {
 
     static final double MATCH_THRESHOLD = 52.0;
 
+    private static final Pattern SEASON_CN = Pattern.compile("第\\s*([0-9]+|[一二三四五六七八九十百零两]+)\\s*季");
+    private static final Pattern SEASON_EN = Pattern.compile("(?i)season\\s*(\\d{1,2})");
+    private static final Pattern SEASON_SHORT = Pattern.compile("(?i)(?:^|[^a-z0-9])s(\\d{1,2})(?:e\\d{1,3})?(?:[^a-z0-9]|$)");
+
     private TitleMatcher() {
+    }
+
+    /** 从标题或备注里解析季号，支持「第8季 / 第八季 / Season 8 / S08」；无季号返回 0。 */
+    static int parseSeason(String text) {
+        if (text == null || text.isEmpty()) return 0;
+        Matcher matcher = SEASON_CN.matcher(text);
+        if (matcher.find()) return cnNumber(matcher.group(1));
+        matcher = SEASON_EN.matcher(text);
+        if (matcher.find()) return parseNumber(matcher.group(1));
+        matcher = SEASON_SHORT.matcher(text);
+        if (matcher.find()) return parseNumber(matcher.group(1));
+        return 0;
+    }
+
+    private static int parseNumber(String text) {
+        try {
+            return Integer.parseInt(text);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static int cnNumber(String text) {
+        String value = text == null ? "" : text.trim();
+        if (value.isEmpty()) return 0;
+        if (value.matches("[0-9]+")) return parseNumber(value);
+        int result = 0;
+        int current = 0;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            int digit = cnDigit(c);
+            if (digit >= 0) {
+                current = digit;
+            } else if (c == '\u5341') {
+                result += (current == 0 ? 1 : current) * 10;
+                current = 0;
+            } else if (c == '\u767e') {
+                result += (current == 0 ? 1 : current) * 100;
+                current = 0;
+            }
+        }
+        return result + current;
+    }
+
+    private static int cnDigit(char c) {
+        return switch (c) {
+            case '\u96f6' -> 0;
+            case '\u4e00' -> 1;
+            case '\u4e8c', '\u4e24' -> 2;
+            case '\u4e09' -> 3;
+            case '\u56db' -> 4;
+            case '\u4e94' -> 5;
+            case '\u516d' -> 6;
+            case '\u4e03' -> 7;
+            case '\u516b' -> 8;
+            case '\u4e5d' -> 9;
+            default -> -1;
+        };
     }
 
     static String clean(String raw) {
@@ -123,7 +187,20 @@ final class TitleMatcher {
         String queryNorm = query.normalizedTitle;
         double titleSim = similarity(queryNorm, normalize(candidateTitle));
         if (candidateOriginalTitle != null && !candidateOriginalTitle.isEmpty()) titleSim = Math.max(titleSim, similarity(queryNorm, normalize(candidateOriginalTitle)));
+        if (query.aliasNormalized != null && !query.aliasNormalized.isEmpty()) {
+            titleSim = Math.max(titleSim, similarity(query.aliasNormalized, normalize(candidateTitle)));
+            if (candidateOriginalTitle != null && !candidateOriginalTitle.isEmpty()) titleSim = Math.max(titleSim, similarity(query.aliasNormalized, normalize(candidateOriginalTitle)));
+        }
         double score = titleSim * 100.0;
+
+        // 分季条目：季号相同加分，不同重罚；有季号的查询优先命中带季号的条目
+        int candidateSeason = parseSeason(candidateTitle);
+        if (query.season > 0) {
+            if (candidateSeason > 0) score += candidateSeason == query.season ? 10 : -30;
+            else score -= 4;
+        } else if (candidateSeason > 0) {
+            score -= 2;
+        }
 
         if (query.year > 0 && candidateYear > 0) {
             int diff = Math.abs(query.year - candidateYear);

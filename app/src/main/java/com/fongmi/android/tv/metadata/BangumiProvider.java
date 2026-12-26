@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +31,11 @@ final class BangumiProvider implements MetadataProvider {
     }
 
     @Override
+    public String sourceName() {
+        return "Bangumi";
+    }
+
+    @Override
     public String attribution() {
         return ATTRIBUTION;
     }
@@ -40,10 +46,10 @@ final class BangumiProvider implements MetadataProvider {
     }
 
     @Override
-    public void search(VodQuery query, RequestScheduler.Priority priority, SearchCallback callback) {
+    public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         HttpUrl base = HttpUrl.parse(BASE + "/v0/search/subjects");
         if (base == null) {
-            callback.onResult(null, true);
+            callback.onResult(Collections.emptyList(), true);
             return;
         }
         HttpUrl url = base.newBuilder().addQueryParameter("limit", "10").addQueryParameter("offset", "0").build();
@@ -65,13 +71,13 @@ final class BangumiProvider implements MetadataProvider {
                 .build();
         RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (responseBody, failed) -> {
             if (failed || responseBody == null) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseSearch(query, responseBody), false);
+                callback.onResult(parseCandidates(query, responseBody), false);
             } catch (Throwable ignored) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
             }
         });
     }
@@ -103,11 +109,11 @@ final class BangumiProvider implements MetadataProvider {
         });
     }
 
-    private MetadataCandidate parseSearch(VodQuery query, String body) {
+    private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {
         JsonObject root = JsonSupport.parseObject(body);
         JsonArray data = JsonSupport.arr(root, "data");
-        if (data == null) return null;
-        MetadataCandidate best = null;
+        if (data == null) return Collections.emptyList();
+        List<MetadataCandidate> candidates = new ArrayList<>();
         for (JsonElement element : data) {
             if (element == null || !element.isJsonObject()) continue;
             JsonObject item = element.getAsJsonObject();
@@ -120,20 +126,19 @@ final class BangumiProvider implements MetadataProvider {
             int year = TitleMatcher.parseYear(date);
             String platform = JsonSupport.str(item, "platform");
             String mediaType = platform.contains("剧场") || platform.contains("电影") ? "movie" : "tv";
-            double score = TitleMatcher.score(query, title, name, year, mediaType, "");
-            if (best == null || score > best.score) {
-                best = new MetadataCandidate();
-                best.provider = ID;
-                best.externalId = id;
-                best.mediaType = mediaType;
-                best.title = title;
-                best.originalTitle = name;
-                best.year = year;
-                best.area = "";
-                best.score = score;
-            }
+            MetadataCandidate candidate = new MetadataCandidate();
+            candidate.provider = ID;
+            candidate.externalId = id;
+            candidate.mediaType = mediaType;
+            candidate.title = title;
+            candidate.originalTitle = name;
+            candidate.year = year;
+            candidate.area = "";
+            candidate.score = TitleMatcher.score(query, title, name, year, mediaType, "");
+            candidate.season = query.season;
+            candidates.add(candidate);
         }
-        return best != null && best.score >= TitleMatcher.MATCH_THRESHOLD ? best : null;
+        return candidates;
     }
 
     private MediaMetadata parseDetail(VodQuery query, String externalId, String body) {
@@ -236,6 +241,7 @@ final class BangumiProvider implements MetadataProvider {
                 .ratingSource("Bangumi")
                 .contentRating("")
                 .runtimeMinutes(Math.max(0, runtime))
+                .season(query.season)
                 .provider(ID)
                 .externalId(id)
                 .attribution(ATTRIBUTION)

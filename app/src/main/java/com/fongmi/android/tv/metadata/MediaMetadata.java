@@ -23,6 +23,8 @@ public final class MediaMetadata {
     private final List<String> writers;
     private final List<String> productionCompanies;
     private final List<CastMember> cast;
+    private final List<MediaComment> comments;
+    private final int season;
     @Nullable
     private final Double rating;
     private final int ratingCount;
@@ -47,6 +49,8 @@ public final class MediaMetadata {
         this.writers = immutableCopy(builder.writers);
         this.productionCompanies = immutableCopy(builder.productionCompanies);
         this.cast = immutableCopy(builder.cast);
+        this.comments = immutableCopy(builder.comments);
+        this.season = Math.max(0, builder.season);
         this.rating = builder.rating;
         this.ratingCount = Math.max(0, builder.ratingCount);
         this.ratingSource = nonNull(builder.ratingSource);
@@ -130,6 +134,15 @@ public final class MediaMetadata {
         return cast;
     }
 
+    public List<MediaComment> getComments() {
+        return comments;
+    }
+
+    /** 命中的季号，0 表示整部剧或电影。 */
+    public int getSeason() {
+        return season;
+    }
+
     @Nullable
     public Double getRating() {
         return rating;
@@ -181,6 +194,8 @@ public final class MediaMetadata {
         private List<String> writers;
         private List<String> productionCompanies;
         private List<CastMember> cast;
+        private List<MediaComment> comments;
+        private int season;
         private Double rating;
         private int ratingCount;
         private String ratingSource;
@@ -248,6 +263,16 @@ public final class MediaMetadata {
 
         public Builder cast(List<CastMember> value) {
             this.cast = value;
+            return this;
+        }
+
+        public Builder comments(List<MediaComment> value) {
+            this.comments = value;
+            return this;
+        }
+
+        public Builder season(int value) {
+            this.season = value;
             return this;
         }
 

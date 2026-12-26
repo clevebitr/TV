@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -76,6 +77,11 @@ final class AniListProvider implements MetadataProvider {
     }
 
     @Override
+    public String sourceName() {
+        return "AniList";
+    }
+
+    @Override
     public String attribution() {
         return ATTRIBUTION;
     }
@@ -86,23 +92,23 @@ final class AniListProvider implements MetadataProvider {
     }
 
     @Override
-    public void search(VodQuery query, RequestScheduler.Priority priority, SearchCallback callback) {
+    public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         JsonObject variables = new JsonObject();
         variables.addProperty("search", query.searchTitle.isEmpty() ? query.title : query.searchTitle);
         Request request = graphRequest(SEARCH_QUERY, variables);
         if (request == null) {
-            callback.onResult(null, true);
+            callback.onResult(Collections.emptyList(), true);
             return;
         }
         RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
             if (failed || body == null) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseSearch(query, body), false);
+                callback.onResult(parseCandidates(query, body), false);
             } catch (Throwable ignored) {
-                callback.onResult(null, true);
+                callback.onResult(Collections.emptyList(), true);
             }
         });
     }
@@ -147,13 +153,13 @@ final class AniListProvider implements MetadataProvider {
                 .build();
     }
 
-    private MetadataCandidate parseSearch(VodQuery query, String body) {
+    private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {
         JsonObject root = JsonSupport.parseObject(body);
         JsonObject data = JsonSupport.obj(root, "data");
         JsonObject page = JsonSupport.obj(data, "Page");
         JsonArray media = JsonSupport.arr(page, "media");
-        if (media == null) return null;
-        MetadataCandidate best = null;
+        if (media == null) return Collections.emptyList();
+        List<MetadataCandidate> candidates = new ArrayList<>();
         for (JsonElement element : media) {
             if (element == null || !element.isJsonObject()) continue;
             JsonObject item = element.getAsJsonObject();
@@ -166,20 +172,19 @@ final class AniListProvider implements MetadataProvider {
             int year = year(item);
             String mediaType = mediaType(item);
             String area = TitleMatcher.countryName(JsonSupport.str(item, "countryOfOrigin"));
-            double score = bestScore(query, titles, year, mediaType, area);
-            if (best == null || score > best.score) {
-                best = new MetadataCandidate();
-                best.provider = ID;
-                best.externalId = id;
-                best.mediaType = mediaType;
-                best.title = title;
-                best.originalTitle = original;
-                best.year = year;
-                best.area = area;
-                best.score = score;
-            }
+            MetadataCandidate candidate = new MetadataCandidate();
+            candidate.provider = ID;
+            candidate.externalId = id;
+            candidate.mediaType = mediaType;
+            candidate.title = title;
+            candidate.originalTitle = original;
+            candidate.year = year;
+            candidate.area = area;
+            candidate.score = bestScore(query, titles, year, mediaType, area);
+            candidate.season = query.season;
+            candidates.add(candidate);
         }
-        return best != null && best.score >= TitleMatcher.MATCH_THRESHOLD ? best : null;
+        return candidates;
     }
 
     private MediaMetadata parseDetail(VodQuery query, String externalId, String body) {
@@ -278,6 +283,7 @@ final class AniListProvider implements MetadataProvider {
                 .ratingSource("AniList")
                 .contentRating("")
                 .runtimeMinutes(Math.max(0, JsonSupport.integer(media, "duration")))
+                .season(query.season)
                 .provider(ID)
                 .externalId(externalId)
                 .attribution(ATTRIBUTION)

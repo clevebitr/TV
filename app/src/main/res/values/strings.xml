@@ -24,6 +24,10 @@
     <string name="detail_desc">Summary</string>
     <string name="detail_rating">Rating</string>
     <string name="detail_cast">Cast</string>
+    <string name="detail_comments">Short reviews</string>
+    <string name="detail_comments_expand">Show all reviews</string>
+    <string name="detail_comments_collapse">Collapse</string>
+    <string name="detail_comment_votes">%1$d found helpful</string>
     <string name="detail_writers">Writers: <xliff:g name="name">%s</xliff:g></string>
     <string name="detail_companies">Studio: <xliff:g name="name">%s</xliff:g></string>
 
@@ -899,6 +903,13 @@
     <string name="metadata_status_loading">Loading media info…</string>
     <string name="metadata_status_not_found_retry">No matching media info found. Tap to retry</string>
     <string name="metadata_refresh">Refresh</string>
+    <string name="metadata_select_entry">Choose metadata</string>
+    <string name="metadata_select_title">Choose metadata</string>
+    <string name="metadata_select_empty">No metadata candidates found</string>
+    <string name="metadata_select_hint">Search title…</string>
+    <string name="metadata_select_search">Search metadata</string>
+    <string name="metadata_select_movie">Movie</string>
+    <string name="metadata_select_tv">Series</string>
     <string name="metadata_status_refreshing">Refreshing media info…</string>
     <string name="metadata_cache_clear">Clear metadata cache</string>
     <string name="metadata_cache_cleared">Metadata cache cleared</string>

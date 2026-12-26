@@ -73,6 +73,8 @@ import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.metadata.CastMember;
+import com.fongmi.android.tv.metadata.MediaCandidate;
+import com.fongmi.android.tv.metadata.MediaComment;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.fongmi.android.tv.sync.SyncPlayHud;
@@ -103,6 +105,7 @@ import com.fongmi.android.tv.setting.DanmakuConfig;
 import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.ui.adapter.CastAdapter;
+import com.fongmi.android.tv.ui.adapter.CommentAdapter;
 import com.fongmi.android.tv.ui.adapter.EpisodeAdapter;
 import com.fongmi.android.tv.ui.adapter.FlagAdapter;
 import com.fongmi.android.tv.ui.adapter.GenreAdapter;
@@ -121,6 +124,7 @@ import com.fongmi.android.tv.ui.dialog.DanmakuDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeGridDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeListDialog;
 import com.fongmi.android.tv.ui.dialog.InfoDialog;
+import com.fongmi.android.tv.ui.dialog.MetadataSelectDialog;
 import com.fongmi.android.tv.ui.dialog.ParseDialog;
 import com.fongmi.android.tv.ui.dialog.ReceiveDialog;
 import com.fongmi.android.tv.ui.dialog.SpeedSettingDialog;
@@ -145,13 +149,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
-public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, SyncPlayManager.Listener {
+public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, MetadataSelectDialog.Listener, SyncPlayManager.Listener {
 
     private ActivityVideoBinding mBinding;
     private VideoViewModel mViewModel;
     private VodPlaybackController mVod;
 
     private static final long SOURCE_SWITCH_GUARD = 15000;
+    private static final int COMMENT_PREVIEW = 2;
 
     private String pendingEpisode;
     private String pendingSite;
@@ -167,6 +172,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private boolean imeVisible;
     private boolean layoutRecreationRequested;
     private CastAdapter mCastAdapter;
+    private CommentAdapter mCommentAdapter;
+    private boolean mCommentsExpanded;
+    private boolean mMetadataSelectShown;
     private GenreAdapter mGenreAdapter;
     private int metadataRequestToken;
     private View mPanelHandle;
@@ -656,6 +664,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.metadata.actor.setOnClickListener(view -> onActor());
         mBinding.metadata.statusRow.setOnClickListener(view -> onMetadataStatusClick());
         mBinding.metadata.refresh.setOnClickListener(view -> refreshMetadata());
+        mBinding.metadata.commentsToggle.setOnClickListener(view -> {
+            mCommentsExpanded = !mCommentsExpanded;
+            renderComments(mCurrentMetadata);
+        });
+        mBinding.metadata.select.setOnClickListener(view -> showMetadataSelect());
         mBinding.metadata.getRoot().setOnLongClickListener(view -> {
             refreshMetadata();
             return true;
@@ -878,6 +891,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             mBinding.metadata.cast.addItemDecoration(new SpaceItemDecoration(8));
         }
         mBinding.metadata.cast.setAdapter(mCastAdapter = new CastAdapter());
+        mBinding.metadata.comments.setHasFixedSize(true);
+        mBinding.metadata.comments.setItemAnimator(null);
+        mBinding.metadata.comments.setAdapter(mCommentAdapter = new CommentAdapter());
     }
 
     private void setVideoView() {
@@ -1177,6 +1193,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         playbackDescription = "";
         mCurrentVod = item;
         mCurrentMetadata = null;
+        mCommentsExpanded = false;
+        mMetadataSelectShown = false;
         renderDetailContent(item, null);
         startMetadataLoad(item);
         updateKeep();
@@ -1189,6 +1207,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         boolean same = isSameVod(mCurrentVod, item);
         if (!same) {
             mCurrentMetadata = null;
+            mCommentsExpanded = false;
+            mMetadataSelectShown = false;
             playbackDescription = "";
         }
         mCurrentVod = item;
@@ -1426,9 +1446,33 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             showMetadataStatus(0, false, false);
         } else if (MediaMetadataSetting.isEnrichEnabled()) {
             showMetadataStatus(R.string.metadata_status_not_found_retry, false, true);
+            // 自动匹配不到时弹一次候选面板，避免用户只能反复刷新猜结果
+            if (!mMetadataSelectShown) {
+                mMetadataSelectShown = true;
+                showMetadataSelect();
+            }
         } else {
             showMetadataStatus(0, false, false);
         }
+    }
+
+    /** 手动选择资料：锁定所选候选并重新拉取详情。 */
+    @Override
+    public void onMetadataSelected(MediaCandidate candidate) {
+        if (mCurrentVod == null) return;
+        final int token = ++metadataRequestToken;
+        final Vod target = mCurrentVod;
+        showMetadataStatus(R.string.metadata_status_loading, true, false);
+        MediaMetadataService.get().select(target, candidate, metadata -> {
+            if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
+            if (mCurrentVod != target) return;
+            applyMetadataResult(target, metadata);
+        });
+    }
+
+    private void showMetadataSelect() {
+        if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
+        MetadataSelectDialog.create().vod(mCurrentVod).show(this);
     }
 
     private void onMetadataStatusClick() {
@@ -1441,6 +1485,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (mBinding.metadata.statusProgress.getVisibility() == View.VISIBLE) return;
         final int token = ++metadataRequestToken;
         final Vod target = mCurrentVod;
+        mMetadataSelectShown = false;
         showMetadataStatus(R.string.metadata_status_refreshing, true, false);
         MediaMetadataService.get().refresh(target, metadata -> {
             if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
@@ -1511,6 +1556,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             mBinding.metadata.genres.setVisibility(mGenreAdapter.isEmpty() ? View.GONE : View.VISIBLE);
         }
         renderRating(metadata);
+        renderComments(metadata);
         updateMetadataFields();
         String attribution = metadata == null ? "" : metadata.getAttribution();
         mBinding.metadata.attribution.setText(attribution);
@@ -1536,6 +1582,21 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.metadata.ratingSource.setVisibility(TextUtils.isEmpty(source) ? View.GONE : View.VISIBLE);
         mBinding.metadata.ratingCard.setVisibility(View.VISIBLE);
         updateMetadataHead();
+    }
+
+    /** 短评默认只显示前几条，其余由展开按钮切换。 */
+    private void renderComments(@Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        if (mCommentAdapter == null) return;
+        List<MediaComment> comments = metadata == null ? null : metadata.getComments();
+        mCommentAdapter.addAll(comments);
+        boolean visible = !mCommentAdapter.isEmpty();
+        mBinding.metadata.commentsSection.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        boolean collapsible = mCommentAdapter.total() > COMMENT_PREVIEW;
+        if (!collapsible) mCommentsExpanded = false;
+        mCommentAdapter.setLimit(mCommentsExpanded ? 0 : COMMENT_PREVIEW);
+        mBinding.metadata.commentsToggle.setVisibility(collapsible ? View.VISIBLE : View.GONE);
+        mBinding.metadata.commentsToggle.setText(mCommentsExpanded ? R.string.detail_comments_collapse : R.string.detail_comments_expand);
     }
 
     /** 评分卡与类型标签共处一行，整行随两者可见性切换。 */

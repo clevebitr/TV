@@ -18,6 +18,7 @@ final class MetadataCache {
     static final String KIND_MAPPING = "mapping";
     static final String KIND_SEARCH = "search";
     static final String KIND_MISS = "miss";
+    static final String KIND_LOCK = "lock";
 
     static final long SEARCH_TTL_MS = 24L * 60L * 60L * 1000L;
     static final long MISS_TTL_MS = 60L * 60L * 1000L;
@@ -29,8 +30,8 @@ final class MetadataCache {
     private MetadataCache() {
     }
 
-    static String detailKey(String provider, String externalId) {
-        return "detail:" + provider + ":" + externalId;
+    static String detailKey(String provider, String externalId, int season) {
+        return "detail:" + provider + ":" + externalId + (season > 0 ? ":s" + season : "");
     }
 
     static String mappingKey(String provider, String queryKey) {
@@ -43,6 +44,40 @@ final class MetadataCache {
 
     static String missKey(String provider, String queryKey) {
         return "miss:" + provider + ":" + queryKey;
+    }
+
+    static String lockKey(String queryKey) {
+        return "lock:" + queryKey;
+    }
+
+    /** 手动选定的条目，不过期，直到用户改选或清空缓存。 */
+    static void putLock(String queryKey, MetadataCandidate candidate) {
+        if (candidate == null) return;
+        long now = System.currentTimeMillis();
+        put(lockKey(queryKey), candidate.provider, candidate.externalId, KIND_LOCK, encodeCandidate(candidate), now, Long.MAX_VALUE);
+    }
+
+    static MetadataCandidate getLock(String queryKey) {
+        return parseCandidate(get(lockKey(queryKey)));
+    }
+
+    /** 清掉某个条目的搜索、映射与未命中结果，供重新匹配使用；详情与手动锁定不受影响。 */
+    static void clearQuery(String queryKey, List<String> providers) {
+        if (queryKey == null || queryKey.isEmpty() || providers == null) return;
+        for (String provider : providers) {
+            delete(mappingKey(provider, queryKey));
+            delete(searchKey(provider, queryKey));
+            delete(missKey(provider, queryKey));
+        }
+    }
+
+    static void delete(String key) {
+        if (key == null || key.isEmpty()) return;
+        l1().remove(key);
+        try {
+            AppDatabase.get().getMediaMetadataDao().delete(key);
+        } catch (Throwable ignored) {
+        }
     }
 
     static CacheEntry get(String key) {
@@ -118,7 +153,7 @@ final class MetadataCache {
         long now = System.currentTimeMillis();
         long ttl = Math.max(0, Math.min(ttlMillis, MAX_DETAIL_TTL_MS));
         String payload = encodeDetail(metadata);
-        put(detailKey(metadata.getProvider(), metadata.getExternalId()), metadata.getProvider(), metadata.getExternalId(), KIND_DETAIL, payload, metadata.getFetchedAt() > 0 ? metadata.getFetchedAt() : now, now + ttl);
+        put(detailKey(metadata.getProvider(), metadata.getExternalId(), metadata.getSeason()), metadata.getProvider(), metadata.getExternalId(), KIND_DETAIL, payload, metadata.getFetchedAt() > 0 ? metadata.getFetchedAt() : now, now + ttl);
     }
 
     static MediaMetadata parseDetail(CacheEntry entry) {
@@ -131,6 +166,13 @@ final class MetadataCache {
                 for (CastDto item : dto.cast) {
                     if (item == null) continue;
                     cast.add(new CastMember(item.name, item.role, item.avatarUrl));
+                }
+            }
+            List<MediaComment> comments = new ArrayList<>();
+            if (dto.comments != null) {
+                for (CommentDto item : dto.comments) {
+                    if (item == null) continue;
+                    comments.add(new MediaComment(item.author, item.content, item.rating, item.time, item.votes));
                 }
             }
             return MediaMetadata.builder()
@@ -146,6 +188,8 @@ final class MetadataCache {
                     .writers(dto.writers)
                     .productionCompanies(dto.productionCompanies)
                     .cast(cast)
+                    .comments(comments)
+                    .season(dto.season)
                     .rating(dto.rating)
                     .ratingCount(dto.ratingCount)
                     .ratingSource(dto.ratingSource)
@@ -212,6 +256,7 @@ final class MetadataCache {
         dto.title = candidate.title;
         dto.originalTitle = candidate.originalTitle;
         dto.year = candidate.year;
+        dto.season = candidate.season;
         dto.area = candidate.area;
         dto.score = candidate.score;
         return App.gson().toJson(dto);
@@ -238,6 +283,17 @@ final class MetadataCache {
             item.avatarUrl = member.getAvatarUrl();
             dto.cast.add(item);
         }
+        dto.comments = new ArrayList<>();
+        for (MediaComment comment : metadata.getComments()) {
+            CommentDto item = new CommentDto();
+            item.author = comment.getAuthor();
+            item.content = comment.getContent();
+            item.rating = comment.getRating();
+            item.time = comment.getTime();
+            item.votes = comment.getVotes();
+            dto.comments.add(item);
+        }
+        dto.season = metadata.getSeason();
         dto.rating = metadata.getRating();
         dto.ratingCount = metadata.getRatingCount();
         dto.ratingSource = metadata.getRatingSource();
@@ -285,6 +341,7 @@ final class MetadataCache {
         String title;
         String originalTitle;
         int year;
+        int season;
         String area;
         double score;
     }
@@ -294,6 +351,15 @@ final class MetadataCache {
         String name;
         String role;
         String avatarUrl;
+    }
+
+    private static final class CommentDto {
+
+        String author;
+        String content;
+        Double rating;
+        String time;
+        int votes;
     }
 
     private static final class DetailDto {
@@ -310,6 +376,8 @@ final class MetadataCache {
         List<String> writers;
         List<String> productionCompanies;
         List<CastDto> cast;
+        List<CommentDto> comments;
+        int season;
         Double rating;
         int ratingCount;
         String ratingSource;
