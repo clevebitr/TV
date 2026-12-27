@@ -32,18 +32,34 @@ final class MediaMetadataAggregator {
         void onResult(Result result);
     }
 
-    /** 聚合结果：合并后的资料、失败与已尝试的来源编号，以及是否仍存在关键字段缺口。 */
+    /** 聚合过程中单个来源的结果，供编排器写入 MetadataSourceDiagnostics。 */
+    static final class ProviderOutcome {
+
+        final String providerId;
+        final MetadataSourceDiagnostics.State state;
+        final String reason;
+
+        ProviderOutcome(String providerId, MetadataSourceDiagnostics.State state, String reason) {
+            this.providerId = providerId == null ? "" : providerId;
+            this.state = state == null ? MetadataSourceDiagnostics.State.UNKNOWN : state;
+            this.reason = reason == null ? "" : reason;
+        }
+    }
+
+    /** 聚合结果：合并后的资料、失败与已尝试的来源编号、各来源结果与是否仍存在关键字段缺口。 */
     static final class Result {
 
         final MediaMetadata metadata;
         final List<String> failedProviderIds;
         final List<String> attemptedProviderIds;
+        final List<ProviderOutcome> outcomes;
         final boolean keyGap;
 
-        Result(MediaMetadata metadata, List<String> failedProviderIds, List<String> attemptedProviderIds, boolean keyGap) {
+        Result(MediaMetadata metadata, List<String> failedProviderIds, List<String> attemptedProviderIds, List<ProviderOutcome> outcomes, boolean keyGap) {
             this.metadata = metadata;
             this.failedProviderIds = failedProviderIds;
             this.attemptedProviderIds = attemptedProviderIds;
+            this.outcomes = outcomes == null ? Collections.emptyList() : outcomes;
             this.keyGap = keyGap;
         }
     }
@@ -61,64 +77,88 @@ final class MediaMetadataAggregator {
     }
 
     static boolean willSupplement(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders) {
-        if (query == null || primaryProvider == null || primary == null || !MetadataEnrichmentPolicy.needsSupplement(query, primary)) return false;
-        List<MetadataProvider> secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, orderedProviders, allProviders, MetadataEnrichmentPolicy.supplementPriorities(query, primary));
+        return willSupplement(query, primaryProvider, primary, orderedProviders, allProviders, null);
+    }
+
+    static boolean willSupplement(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, @Nullable ScrapeConfig config) {
+        if (query == null || primaryProvider == null || primary == null) return false;
+        boolean overrideExisting = config != null && config.isOverrideExisting();
+        if (!overrideExisting && !MetadataEnrichmentPolicy.needsSupplement(query, primary)) return false;
+        List<MetadataProvider> secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, orderedProviders, allProviders, MetadataEnrichmentPolicy.supplementPriorities(query, primary), config);
         return !secondaries.isEmpty();
     }
 
     static void aggregate(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, RequestScheduler.Priority priority, SearchInvoker searchInvoker, Callback callback) {
+        aggregate(query, primaryProvider, primary, orderedProviders, allProviders, priority, searchInvoker, null, callback);
+    }
+
+    static void aggregate(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, RequestScheduler.Priority priority, SearchInvoker searchInvoker, @Nullable ScrapeConfig config, Callback callback) {
         if (callback == null) return;
-        if (query == null || primaryProvider == null || primary == null || !MetadataEnrichmentPolicy.needsSupplement(query, primary)) {
-            callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), false));
+        if (query == null || primaryProvider == null || primary == null) {
+            callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), false));
             return;
         }
-        List<MetadataProvider> secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, orderedProviders, allProviders, MetadataEnrichmentPolicy.supplementPriorities(query, primary));
+        boolean overrideExisting = config != null && config.isOverrideExisting();
+        if (!overrideExisting && !MetadataEnrichmentPolicy.needsSupplement(query, primary)) {
+            callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), false));
+            return;
+        }
+        List<MetadataProvider> secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, orderedProviders, allProviders, MetadataEnrichmentPolicy.supplementPriorities(query, primary), config);
         if (secondaries.isEmpty()) {
-            callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), MetadataEnrichmentPolicy.needsKeySupplement(query, primary)));
+            callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), MetadataEnrichmentPolicy.needsKeySupplement(query, primary)));
             return;
         }
         AtomicBoolean finished = new AtomicBoolean(false);
         AtomicReference<MediaMetadata> best = new AtomicReference<>(primary);
         List<String> failed = Collections.synchronizedList(new ArrayList<>());
         List<String> attempted = Collections.synchronizedList(new ArrayList<>());
+        List<ProviderOutcome> outcomes = Collections.synchronizedList(new ArrayList<>());
         AtomicReference<ScheduledFuture<?>> watchdog = new AtomicReference<>();
         Runnable finish = () -> {
             if (!finished.compareAndSet(false, true)) return;
             ScheduledFuture<?> future = watchdog.get();
             if (future != null) future.cancel(false);
             MediaMetadata metadata = best.get();
-            callback.onResult(new Result(metadata, new ArrayList<>(failed), new ArrayList<>(attempted), MetadataEnrichmentPolicy.needsKeySupplement(query, metadata)));
+            List<ProviderOutcome> outcomeCopy;
+            synchronized (outcomes) {
+                outcomeCopy = new ArrayList<>(outcomes);
+            }
+            callback.onResult(new Result(metadata, new ArrayList<>(failed), new ArrayList<>(attempted), outcomeCopy, MetadataEnrichmentPolicy.needsKeySupplement(query, metadata)));
         };
         watchdog.set(WATCHDOG.schedule(finish, MetadataEnrichmentPolicy.AGGREGATE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
         try {
-            tryNext(query, primaryProvider, secondaries, 0, priority, searchInvoker, best, failed, attempted, finished, finish);
+            tryNext(query, primaryProvider, secondaries, 0, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
         } catch (Exception e) {
             Log.w(TAG, "启动聚合补位异常: " + primaryProvider.id(), e);
             finish.run();
         }
     }
 
-    private static void tryNext(VodQuery query, MetadataProvider primaryProvider, List<MetadataProvider> secondaries, int index, RequestScheduler.Priority priority, SearchInvoker searchInvoker, AtomicReference<MediaMetadata> best, List<String> failed, List<String> attempted, AtomicBoolean finished, Runnable finish) {
+    private static void tryNext(VodQuery query, MetadataProvider primaryProvider, List<MetadataProvider> secondaries, int index, RequestScheduler.Priority priority, SearchInvoker searchInvoker, @Nullable ScrapeConfig config, AtomicReference<MediaMetadata> best, List<String> failed, List<String> attempted, List<ProviderOutcome> outcomes, AtomicBoolean finished, Runnable finish) {
         if (finished.get()) return;
         MediaMetadata current = best.get();
         if (current == null || index >= secondaries.size()) {
             finish.run();
             return;
         }
-        boolean keyGap = MetadataEnrichmentPolicy.needsKeySupplement(query, current);
-        boolean stillGap = MetadataEnrichmentPolicy.needsEpisodeStills(query, current);
-        boolean reviewGap = current.getComments().isEmpty();
-        if (!keyGap && !stillGap && !reviewGap) {
-            finish.run();
-            return;
-        }
         MetadataProvider provider = secondaries.get(index);
-        // 关键字段无缺口、只差短评或剧照时，跳过不具备对应能力的来源，避免把聚合时间耗在无谓请求上
-        if (!keyGap) {
-            boolean capable = (!reviewGap || provider.capabilities().contains(MetadataCapability.REVIEWS)) && (!stillGap || provider.capabilities().contains(MetadataCapability.EPISODE_STILLS));
-            if (!capable) {
-                tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+        // 未开启覆盖时保留缺口驱动策略（即便有保存配置，配置也只改变候补集合与顺序）；开启覆盖时遍历全部启用候补
+        boolean overrideExisting = config != null && config.isOverrideExisting();
+        if (!overrideExisting) {
+            boolean keyGap = MetadataEnrichmentPolicy.needsKeySupplement(query, current);
+            boolean stillGap = MetadataEnrichmentPolicy.needsEpisodeStills(query, current);
+            boolean reviewGap = current.getComments().isEmpty();
+            if (!keyGap && !stillGap && !reviewGap) {
+                finish.run();
                 return;
+            }
+            // 关键字段无缺口、只差短评或剧照时，跳过不具备对应能力的来源，避免把聚合时间耗在无谓请求上
+            if (!keyGap) {
+                boolean capable = (!reviewGap || provider.capabilities().contains(MetadataCapability.REVIEWS)) && (!stillGap || provider.capabilities().contains(MetadataCapability.EPISODE_STILLS));
+                if (!capable) {
+                    tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
+                    return;
+                }
             }
         }
         recordUnique(attempted, provider.id());
@@ -128,13 +168,17 @@ final class MediaMetadataAggregator {
                 if (finished.get() || !searchHandled.compareAndSet(false, true)) return;
                 try {
                     if (outcome == null) {
-                        tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+                        tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
                         return;
                     }
-                    if (outcome.failed) recordUnique(failed, provider.id());
+                    if (outcome.failed) {
+                        recordUnique(failed, provider.id());
+                        addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "聚合搜索失败");
+                    }
                     MetadataCandidate candidate = outcome.failed ? null : outcome.picked;
                     if (candidate == null) {
-                        tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+                        if (!outcome.failed) addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.NO_RESULT, "聚合无匹配候选");
+                        tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
                         return;
                     }
                     VodQuery detailQuery = query.withSeason(candidate.season > 0 ? candidate.season : query.season);
@@ -145,31 +189,49 @@ final class MediaMetadataAggregator {
                         try {
                             MediaMetadata detail = detailRef.get();
                             if (detail == null) {
-                                tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+                                tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
                                 return;
                             }
                             if (!detail.getImdbId().isEmpty()) ImdbDictionary.remember(detailQuery.title, detailQuery.year, detail.getImdbId());
                             MediaMetadata before = best.get();
-                            MediaMetadata merged = merge(before, detail, provider);
+                            boolean override = config != null && config.isOverrideExisting();
+                            MediaMetadata merged = merge(before, detail, provider, override);
                             if (merged != before) best.set(merged);
-                            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+                            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
                         } catch (Exception e) {
                             Log.w(TAG, "处理补位详情结果异常: " + provider.id(), e);
-                            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+                            addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "聚合详情处理异常");
+                            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
                         }
                     };
+                    // 能复用新鲜详情缓存时不再发网络请求，供重新聚合与配置切换使用
+                    MediaMetadata cachedDetail = freshCachedDetail(provider, detailQuery, candidate);
+                    if (cachedDetail != null) {
+                        detailRef.set(cachedDetail);
+                        addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.OK, "聚合详情缓存命中");
+                        advance.run();
+                        return;
+                    }
                     provider.detail(detailQuery, candidate.externalId, priority, new MetadataProvider.DetailCallback() {
                         @Override
                         public void onResult(@Nullable MediaMetadata detail, boolean detailFailed) {
                             if (finished.get()) return;
                             if (detailFailed || detail == null) {
-                                if (detailFailed) recordUnique(failed, provider.id());
+                                if (detailFailed) {
+                                    recordUnique(failed, provider.id());
+                                    addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "聚合详情失败");
+                                } else {
+                                    addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.NO_RESULT, "聚合详情无结果");
+                                }
                                 detailRef.set(null);
                                 advance.run();
                                 return;
                             }
                             detailRef.set(detail);
-                            if (!provider.hasAsyncEnhancement()) advance.run();
+                            if (!provider.hasAsyncEnhancement()) {
+                                addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.OK, "聚合详情成功");
+                                advance.run();
+                            }
                         }
 
                         @Override
@@ -181,17 +243,36 @@ final class MediaMetadataAggregator {
                         @Override
                         public void onEnhancementFinished() {
                             if (finished.get()) return;
+                            if (detailRef.get() != null) addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.OK, "聚合详情成功");
                             advance.run();
                         }
                     });
                 } catch (Exception e) {
                     Log.w(TAG, "补位来源详情请求异常: " + provider.id(), e);
-                    tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+                    recordUnique(failed, provider.id());
+                    addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "聚合详情调用异常");
+                    tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
                 }
             });
         } catch (Exception e) {
             Log.w(TAG, "补位来源搜索异常: " + provider.id(), e);
-            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+            recordUnique(failed, provider.id());
+            addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "聚合搜索异常");
+            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
+        }
+    }
+
+    @Nullable
+    private static MediaMetadata freshCachedDetail(MetadataProvider provider, VodQuery detailQuery, MetadataCandidate candidate) {
+        MetadataCache.CacheEntry entry = MetadataCache.get(MetadataCache.detailKey(provider.id(), candidate.externalId, detailQuery.season));
+        if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
+        return MetadataCache.parseDetail(entry);
+    }
+
+    private static void addOutcome(List<ProviderOutcome> outcomes, String providerId, MetadataSourceDiagnostics.State state, String reason) {
+        if (providerId == null || providerId.isEmpty()) return;
+        synchronized (outcomes) {
+            outcomes.add(new ProviderOutcome(providerId, state, reason));
         }
     }
 
@@ -208,17 +289,20 @@ final class MediaMetadataAggregator {
      */
     static MediaMetadata applyEnhancement(@Nullable MediaMetadata current, @Nullable MediaMetadata enhanced) {
         if (enhanced == null) return current;
-        if (current == null) return enhanced;
+        String source = enhanced.getProvider();
+        if (current == null) return tagFieldSources(enhanced, source);
         MediaMetadata.Builder builder = current.toBuilder();
         boolean changed = false;
         if (isBlank(current.getImdbId()) && !isBlank(enhanced.getImdbId())) {
             builder.imdbId(enhanced.getImdbId());
+            setSource(builder, MediaMetadata.FIELD_IMDB_ID, source);
             changed = true;
         }
         if (!enhanced.getCast().isEmpty()) {
             List<CastMember> cast = mergeCast(enhanced.getCast(), current.getCast());
             if (!castEquals(current.getCast(), cast)) {
                 builder.cast(cast);
+                setSource(builder, MediaMetadata.FIELD_CAST, source);
                 changed = true;
             }
         }
@@ -226,6 +310,7 @@ final class MediaMetadataAggregator {
             List<MediaComment> comments = mergeComments(enhanced.getComments(), current.getComments());
             if (!commentsEqual(current.getComments(), comments)) {
                 builder.comments(comments);
+                setSource(builder, MediaMetadata.FIELD_COMMENTS, source);
                 changed = true;
             }
         }
@@ -233,102 +318,213 @@ final class MediaMetadataAggregator {
             List<EpisodeInfo> episodes = mergeEpisodes(current.getEpisodes(), enhanced.getEpisodes());
             if (!episodesEqual(current.getEpisodes(), episodes)) {
                 builder.episodes(episodes);
+                setSource(builder, MediaMetadata.FIELD_EPISODES, source);
                 changed = true;
             }
         }
         return changed ? builder.build() : current;
     }
 
+    /** 仅接收异步增强字段（短评、演员与剧照），不覆盖主来源基础字段与已翻译字段。 */
+    static MediaMetadata applyEnhancementOnly(@Nullable MediaMetadata current, @Nullable MediaMetadata enhanced) {
+        return applyEnhancementOnly(current, enhanced, enhanced == null ? null : enhanced.getProvider());
+    }
+
+    static MediaMetadata applyEnhancementOnly(@Nullable MediaMetadata current, @Nullable MediaMetadata enhanced, @Nullable String providerId) {
+        if (current == null || enhanced == null) return current;
+        String source = isBlank(providerId) ? enhanced.getProvider() : providerId;
+        MediaMetadata.Builder builder = current.toBuilder();
+        boolean changed = false;
+        if (!enhanced.getCast().isEmpty()) {
+            List<CastMember> cast = mergeCast(enhanced.getCast(), current.getCast());
+            if (!castEquals(current.getCast(), cast)) {
+                builder.cast(cast);
+                setSource(builder, MediaMetadata.FIELD_CAST, source);
+                changed = true;
+            }
+        }
+        if (!enhanced.getComments().isEmpty()) {
+            List<MediaComment> comments = mergeComments(enhanced.getComments(), current.getComments());
+            if (!commentsEqual(current.getComments(), comments)) {
+                builder.comments(comments);
+                setSource(builder, MediaMetadata.FIELD_COMMENTS, source);
+                changed = true;
+            }
+        }
+        if (!enhanced.getEpisodes().isEmpty()) {
+            List<EpisodeInfo> episodes = mergeEpisodes(current.getEpisodes(), enhanced.getEpisodes());
+            if (!episodesEqual(current.getEpisodes(), episodes)) {
+                builder.episodes(episodes);
+                setSource(builder, MediaMetadata.FIELD_EPISODES, source);
+                changed = true;
+            }
+        }
+        return changed ? builder.build() : current;
+    }
+
+    /** 为主来源详情中存在值的字段写入来源 providerId，已有来源被主来源覆盖。 */
+    static MediaMetadata tagFieldSources(@Nullable MediaMetadata metadata, @Nullable String providerId) {
+        if (metadata == null || isBlank(providerId)) return metadata;
+        Map<String, String> sources = new LinkedHashMap<>();
+        boolean changed = false;
+        for (String key : MediaMetadata.TRACKED_FIELDS) {
+            if (!metadata.hasFieldValue(key)) continue;
+            sources.put(key, providerId);
+            if (!providerId.equals(metadata.getFieldSources().get(key))) changed = true;
+        }
+        if (!changed) return metadata;
+        return metadata.toBuilder().fieldSources(sources).build();
+    }
+
+    /** 为缺失来源的已有字段补写主来源（旧详情缓存没有字段来源时保持可展示）。 */
+    static MediaMetadata ensureFieldSources(@Nullable MediaMetadata metadata, @Nullable String providerId) {
+        if (metadata == null || isBlank(providerId)) return metadata;
+        Map<String, String> sources = new LinkedHashMap<>(metadata.getFieldSources());
+        boolean changed = false;
+        for (String key : MediaMetadata.TRACKED_FIELDS) {
+            if (!metadata.hasFieldValue(key)) continue;
+            String existing = sources.get(key);
+            if (existing != null && !existing.trim().isEmpty()) continue;
+            sources.put(key, providerId);
+            changed = true;
+        }
+        if (!changed) return metadata;
+        return metadata.toBuilder().fieldSources(sources).build();
+    }
+
+    private static void setSource(MediaMetadata.Builder builder, String key, @Nullable String providerId) {
+        if (providerId == null || providerId.trim().isEmpty()) return;
+        builder.fieldSource(key, providerId);
+    }
+
     /** 只补缺：主源已有值不覆盖，分集按集号合并只补缺失字段，任一字段变化时追加次源署名。 */
     static MediaMetadata merge(MediaMetadata primary, MediaMetadata secondary, @Nullable MetadataProvider provider) {
+        return merge(primary, secondary, provider, false);
+    }
+
+    /** 合并候补详情：按覆盖开关决定候补非空字段是否可覆盖当前值；空字段永不覆盖，短评累计、分集按集号补缺。 */
+    static MediaMetadata merge(MediaMetadata primary, MediaMetadata secondary, @Nullable MetadataProvider provider, boolean overrideExisting) {
         if (primary == null) return secondary;
         if (secondary == null) return primary;
+        String source = provider != null ? provider.id() : secondary.getProvider();
         MediaMetadata.Builder builder = primary.toBuilder();
         boolean changed = false;
 
-        if (primary.getRating() == null && secondary.getRating() != null) {
-            builder.rating(secondary.getRating());
-            builder.ratingCount(secondary.getRatingCount());
-            builder.ratingSource(secondary.getRatingSource());
-            changed = true;
-        } else if (primary.getRatingCount() <= 0 && secondary.getRatingCount() > 0) {
-            builder.ratingCount(secondary.getRatingCount());
-            changed = true;
+        if (overrideExisting) {
+            if (secondary.getRating() != null && !sameDouble(primary.getRating(), secondary.getRating())) {
+                builder.rating(secondary.getRating());
+                setSource(builder, MediaMetadata.FIELD_RATING, source);
+                changed = true;
+            }
+            if (secondary.getRatingCount() > 0 && secondary.getRatingCount() != primary.getRatingCount()) {
+                builder.ratingCount(secondary.getRatingCount());
+                setSource(builder, MediaMetadata.FIELD_RATING_COUNT, source);
+                changed = true;
+            }
+            if (!isBlank(secondary.getRatingSource()) && !sameText(primary.getRatingSource(), secondary.getRatingSource())) {
+                builder.ratingSource(secondary.getRatingSource());
+                setSource(builder, MediaMetadata.FIELD_RATING_SOURCE, source);
+                changed = true;
+            }
+        } else {
+            if (primary.getRating() == null && secondary.getRating() != null) {
+                builder.rating(secondary.getRating());
+                builder.ratingCount(secondary.getRatingCount());
+                builder.ratingSource(secondary.getRatingSource());
+                setSource(builder, MediaMetadata.FIELD_RATING, source);
+                if (secondary.getRatingCount() > 0) setSource(builder, MediaMetadata.FIELD_RATING_COUNT, source);
+                if (!isBlank(secondary.getRatingSource())) setSource(builder, MediaMetadata.FIELD_RATING_SOURCE, source);
+                changed = true;
+            } else if (primary.getRatingCount() <= 0 && secondary.getRatingCount() > 0) {
+                builder.ratingCount(secondary.getRatingCount());
+                setSource(builder, MediaMetadata.FIELD_RATING_COUNT, source);
+                changed = true;
+            }
         }
 
-        List<CastMember> cast = mergeCast(primary.getCast(), secondary.getCast());
-        if (cast.size() > primary.getCast().size()) {
-            builder.cast(cast);
-            changed = true;
+        if (overrideExisting) {
+            List<CastMember> cast = mergeCast(secondary.getCast(), Collections.emptyList());
+            if (!cast.isEmpty() && !castEquals(cast, primary.getCast())) {
+                builder.cast(cast);
+                setSource(builder, MediaMetadata.FIELD_CAST, source);
+                changed = true;
+            }
+            changed |= overrideStrings(builder, primary.getDirectors(), secondary.getDirectors(), MediaMetadata.FIELD_DIRECTORS, source, 0);
+            changed |= overrideStrings(builder, primary.getWriters(), secondary.getWriters(), MediaMetadata.FIELD_WRITERS, source, 1);
+            changed |= overrideStrings(builder, primary.getProductionCompanies(), secondary.getProductionCompanies(), MediaMetadata.FIELD_PRODUCTION_COMPANIES, source, 2);
+            changed |= overrideStrings(builder, primary.getGenres(), secondary.getGenres(), MediaMetadata.FIELD_GENRES, source, 3);
+        } else {
+            List<CastMember> cast = mergeCast(primary.getCast(), secondary.getCast());
+            if (cast.size() > primary.getCast().size()) {
+                builder.cast(cast);
+                setSource(builder, MediaMetadata.FIELD_CAST, source);
+                changed = true;
+            }
+            List<String> directors = mergeStrings(primary.getDirectors(), secondary.getDirectors());
+            if (directors.size() > primary.getDirectors().size()) {
+                builder.directors(directors);
+                setSource(builder, MediaMetadata.FIELD_DIRECTORS, source);
+                changed = true;
+            }
+            List<String> writers = mergeStrings(primary.getWriters(), secondary.getWriters());
+            if (writers.size() > primary.getWriters().size()) {
+                builder.writers(writers);
+                setSource(builder, MediaMetadata.FIELD_WRITERS, source);
+                changed = true;
+            }
+            List<String> companies = mergeStrings(primary.getProductionCompanies(), secondary.getProductionCompanies());
+            if (companies.size() > primary.getProductionCompanies().size()) {
+                builder.productionCompanies(companies);
+                setSource(builder, MediaMetadata.FIELD_PRODUCTION_COMPANIES, source);
+                changed = true;
+            }
+            List<String> genres = mergeStrings(primary.getGenres(), secondary.getGenres());
+            if (genres.size() > primary.getGenres().size()) {
+                builder.genres(genres);
+                setSource(builder, MediaMetadata.FIELD_GENRES, source);
+                changed = true;
+            }
         }
 
-        List<String> directors = mergeStrings(primary.getDirectors(), secondary.getDirectors());
-        if (directors.size() > primary.getDirectors().size()) {
-            builder.directors(directors);
-            changed = true;
-        }
-        List<String> writers = mergeStrings(primary.getWriters(), secondary.getWriters());
-        if (writers.size() > primary.getWriters().size()) {
-            builder.writers(writers);
-            changed = true;
-        }
-        List<String> companies = mergeStrings(primary.getProductionCompanies(), secondary.getProductionCompanies());
-        if (companies.size() > primary.getProductionCompanies().size()) {
-            builder.productionCompanies(companies);
-            changed = true;
-        }
-        List<String> genres = mergeStrings(primary.getGenres(), secondary.getGenres());
-        if (genres.size() > primary.getGenres().size()) {
-            builder.genres(genres);
-            changed = true;
-        }
-
-        if (isBlank(primary.getOverview()) && !isBlank(secondary.getOverview())) {
+        if (overrideExisting) {
+            if (!isBlank(secondary.getOverview()) && !sameText(primary.getOverview(), secondary.getOverview())) {
+                builder.overview(secondary.getOverview());
+                setSource(builder, MediaMetadata.FIELD_OVERVIEW, source);
+                changed = true;
+            }
+        } else if (isBlank(primary.getOverview()) && !isBlank(secondary.getOverview())) {
             builder.overview(secondary.getOverview());
+            setSource(builder, MediaMetadata.FIELD_OVERVIEW, source);
             changed = true;
         }
-        if (isBlank(primary.getPosterUrl()) && !isBlank(secondary.getPosterUrl())) {
-            builder.posterUrl(secondary.getPosterUrl());
-            changed = true;
-        }
-        if (isBlank(primary.getBackdropUrl()) && !isBlank(secondary.getBackdropUrl())) {
-            builder.backdropUrl(secondary.getBackdropUrl());
-            changed = true;
-        }
-        if (isBlank(primary.getYear()) && !isBlank(secondary.getYear())) {
-            builder.year(secondary.getYear());
-            changed = true;
-        }
-        if (isBlank(primary.getArea()) && !isBlank(secondary.getArea())) {
-            builder.area(secondary.getArea());
-            changed = true;
-        }
-        if (isBlank(primary.getContentRating()) && !isBlank(secondary.getContentRating())) {
-            builder.contentRating(secondary.getContentRating());
-            changed = true;
-        }
-        if (isBlank(primary.getOriginalTitle()) && !isBlank(secondary.getOriginalTitle())) {
-            builder.originalTitle(secondary.getOriginalTitle());
-            changed = true;
-        }
+        changed |= mergeScalarText(builder, primary.getPosterUrl(), secondary.getPosterUrl(), overrideExisting, MediaMetadata.FIELD_POSTER_URL, source);
+        changed |= mergeScalarText(builder, primary.getBackdropUrl(), secondary.getBackdropUrl(), overrideExisting, MediaMetadata.FIELD_BACKDROP_URL, source);
+        changed |= mergeScalarText(builder, primary.getYear(), secondary.getYear(), overrideExisting, MediaMetadata.FIELD_YEAR, source);
+        changed |= mergeScalarText(builder, primary.getArea(), secondary.getArea(), overrideExisting, MediaMetadata.FIELD_AREA, source);
+        changed |= mergeScalarText(builder, primary.getContentRating(), secondary.getContentRating(), overrideExisting, MediaMetadata.FIELD_CONTENT_RATING, source);
+        changed |= mergeScalarText(builder, primary.getOriginalTitle(), secondary.getOriginalTitle(), overrideExisting, MediaMetadata.FIELD_ORIGINAL_TITLE, source);
         if (isBlank(primary.getImdbId()) && !isBlank(secondary.getImdbId())) {
             builder.imdbId(secondary.getImdbId());
+            setSource(builder, MediaMetadata.FIELD_IMDB_ID, source);
             changed = true;
         }
-        if (primary.getRuntimeMinutes() <= 0 && secondary.getRuntimeMinutes() > 0) {
+        if (secondary.getRuntimeMinutes() > 0 && (overrideExisting || primary.getRuntimeMinutes() <= 0) && secondary.getRuntimeMinutes() != primary.getRuntimeMinutes()) {
             builder.runtimeMinutes(secondary.getRuntimeMinutes());
+            setSource(builder, MediaMetadata.FIELD_RUNTIME_MINUTES, source);
             changed = true;
         }
         if (!secondary.getEpisodes().isEmpty()) {
             List<EpisodeInfo> episodes = mergeEpisodes(primary.getEpisodes(), secondary.getEpisodes());
             if (!episodesEqual(episodes, primary.getEpisodes())) {
                 builder.episodes(episodes);
+                setSource(builder, MediaMetadata.FIELD_EPISODES, source);
                 changed = true;
             }
         }
         List<MediaComment> comments = mergeComments(primary.getComments(), secondary.getComments());
         if (comments.size() > primary.getComments().size()) {
             builder.comments(comments);
+            setSource(builder, MediaMetadata.FIELD_COMMENTS, source);
             changed = true;
         }
 
@@ -337,6 +533,70 @@ final class MediaMetadataAggregator {
         if (isBlank(addition) && provider != null) addition = provider.attribution();
         builder.attribution(appendAttribution(primary.getAttribution(), addition));
         return builder.build();
+    }
+
+    private static boolean mergeScalarText(MediaMetadata.Builder builder, @Nullable String primary, @Nullable String secondary, boolean overrideExisting, String key, String source) {
+        if (isBlank(secondary)) return false;
+        if (!overrideExisting && !isBlank(primary)) return false;
+        if (sameText(primary, secondary)) return false;
+        switch (key) {
+            case MediaMetadata.FIELD_POSTER_URL:
+                builder.posterUrl(secondary);
+                break;
+            case MediaMetadata.FIELD_BACKDROP_URL:
+                builder.backdropUrl(secondary);
+                break;
+            case MediaMetadata.FIELD_YEAR:
+                builder.year(secondary);
+                break;
+            case MediaMetadata.FIELD_AREA:
+                builder.area(secondary);
+                break;
+            case MediaMetadata.FIELD_CONTENT_RATING:
+                builder.contentRating(secondary);
+                break;
+            case MediaMetadata.FIELD_ORIGINAL_TITLE:
+                builder.originalTitle(secondary);
+                break;
+            default:
+                return false;
+        }
+        setSource(builder, key, source);
+        return true;
+    }
+
+    private static boolean overrideStrings(MediaMetadata.Builder builder, List<String> primary, List<String> secondary, String key, String source, int target) {
+        if (secondary == null || secondary.isEmpty()) return false;
+        if (primary != null && primary.equals(secondary)) return false;
+        switch (target) {
+            case 0:
+                builder.directors(secondary);
+                break;
+            case 1:
+                builder.writers(secondary);
+                break;
+            case 2:
+                builder.productionCompanies(secondary);
+                break;
+            case 3:
+                builder.genres(secondary);
+                break;
+            default:
+                return false;
+        }
+        setSource(builder, key, source);
+        return true;
+    }
+
+    private static boolean sameText(@Nullable String first, @Nullable String second) {
+        String a = first == null ? "" : first.trim();
+        String b = second == null ? "" : second.trim();
+        return a.equals(b);
+    }
+
+    private static boolean sameDouble(@Nullable Double first, @Nullable Double second) {
+        if (first == null || second == null) return first == second;
+        return Double.compare(first, second) == 0;
     }
 
     /**

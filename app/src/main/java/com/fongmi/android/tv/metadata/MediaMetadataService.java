@@ -42,6 +42,11 @@ public final class MediaMetadataService {
         }
     }
 
+    public interface ScrapeStateCallback {
+        /** 异步读取完成后在主线程回调当前条目刮削快照；查询无效时为 null。 */
+        void onResult(@Nullable ScrapeState state);
+    }
+
     private static final MediaMetadataService INSTANCE = new MediaMetadataService();
 
     private final MetadataEnrichmentOrchestrator orchestrator = new MetadataEnrichmentOrchestrator();
@@ -89,6 +94,36 @@ public final class MediaMetadataService {
     /** 手动选定候选条目：写入锁定与映射后拉取详情，之后自动匹配与刷新都不会覆盖。 */
     public void select(Vod vod, MediaCandidate candidate, Callback callback) {
         orchestrator.select(vod, candidate, callback);
+    }
+
+    /** 同步刮削面板状态：条目配置、来源角色与最近诊断、当前资料与字段缺口。 */
+    public void scrapeState(Vod vod, ScrapeStateCallback callback) {
+        orchestrator.scrapeState(vod, callback);
+    }
+
+    /** 将指定来源自动匹配最佳候选并锁定为主来源，拉取详情后按条目配置重新聚合；失败保留旧资料。 */
+    public void setPrimarySource(Vod vod, String providerId, Callback callback) {
+        orchestrator.setPrimarySource(vod, providerId, callback);
+    }
+
+    /** 按步骤重试指定来源：主来源写回并更新锁定，候补来源按覆盖规则并入并写回主来源缓存。 */
+    public void retryProvider(Vod vod, String providerId, ScrapeStep step, Callback callback) {
+        orchestrator.retryProvider(vod, providerId, step, callback);
+    }
+
+    /** 保留当前主来源与详情，按最新条目配置重新聚合候补来源字段。 */
+    public void reaggregate(Vod vod, Callback callback) {
+        orchestrator.reaggregate(vod, callback);
+    }
+
+    /** 保存条目级候补顺序与覆盖开关并回传当前缓存资料；不主动发网络请求。 */
+    public void saveScrapeConfig(Vod vod, ScrapeConfig config, Callback callback) {
+        orchestrator.saveScrapeConfig(vod, config, callback);
+    }
+
+    /** 清除条目锁定/配置/映射/搜索未命中与相关详情缓存，再按 AUTO 重新自动刮削。 */
+    public void resetEntry(Vod vod, Callback callback) {
+        orchestrator.resetEntry(vod, callback);
     }
 
     /** 预取：最低优先级。 */

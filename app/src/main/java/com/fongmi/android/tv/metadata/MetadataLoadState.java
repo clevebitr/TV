@@ -98,6 +98,11 @@ final class LoadOperation {
     final MetadataEnrichmentOrchestrator.Mode mode;
     final RequestScheduler.Priority priority;
     final String retryProviderId;
+    /** 来源绑定入口传入的原始条目，供旧 retryFrom 回落重新加载复用。 */
+    com.fongmi.android.tv.bean.Vod vod;
+    ScrapeStep retryStep;
+    boolean legacyRetryFrom;
+    volatile ScrapeConfig itemConfig;
     /** 本次加载共享的别名解析：成功、空结果与失败结果都只在本次操作内复用。 */
     final AliasResolver aliasResolver;
     final List<Listener> listeners = new ArrayList<>();

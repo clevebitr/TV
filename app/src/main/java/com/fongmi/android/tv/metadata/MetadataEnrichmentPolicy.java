@@ -68,8 +68,13 @@ final class MetadataEnrichmentPolicy {
         return result;
     }
 
-    /** 候补源顺序：先满足短评、剧照等缺口能力，再补充其余可用源，最多尝试 {@link #MAX_SECONDARY} 个。 */
+    /** 候补源顺序：条目已有保存配置时严格按配置启用顺序尝试全部启用来源，否则按能力优先最多 3 个。 */
     static List<MetadataProvider> secondaryOrder(MetadataProvider primaryProvider, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, List<MetadataCapability> priorities) {
+        return secondaryOrder(primaryProvider, orderedProviders, allProviders, priorities, null);
+    }
+
+    static List<MetadataProvider> secondaryOrder(MetadataProvider primaryProvider, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, List<MetadataCapability> priorities, @Nullable ScrapeConfig config) {
+        if (config != null) return configuredOrder(primaryProvider, allProviders, config, null);
         List<MetadataProvider> result = new ArrayList<>();
         for (MetadataCapability capability : priorities) {
             addSecondary(result, orderedProviders, primaryProvider, capability);
@@ -80,12 +85,30 @@ final class MetadataEnrichmentPolicy {
         return limit(result, MAX_SECONDARY);
     }
 
-    /** 剧照回退来源顺序：只取声明 EPISODE_STILLS 且可用的来源，排除当前主源，最多尝试 3 个。 */
+    /** 剧照回退来源顺序：有条目配置时严格按配置启用顺序，否则按默认策略最多 3 个。 */
     static List<MetadataProvider> stillsOrder(@Nullable MetadataProvider primaryProvider, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders) {
+        return stillsOrder(primaryProvider, orderedProviders, allProviders, null);
+    }
+
+    static List<MetadataProvider> stillsOrder(@Nullable MetadataProvider primaryProvider, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, @Nullable ScrapeConfig config) {
+        if (config != null) return configuredOrder(primaryProvider, allProviders, config, MetadataCapability.EPISODE_STILLS);
         List<MetadataProvider> result = new ArrayList<>();
         addStillsSource(result, orderedProviders, primaryProvider);
         addStillsSource(result, allProviders, primaryProvider);
         return limit(result, MAX_STILLS_SOURCES);
+    }
+
+    /** 条目配置模式：按配置顺序包含全部启用候补，跳过主源、停用与不可用来源，不按能力重排也不设上限。 */
+    private static List<MetadataProvider> configuredOrder(@Nullable MetadataProvider primaryProvider, List<MetadataProvider> allProviders, ScrapeConfig config, @Nullable MetadataCapability required) {
+        List<MetadataProvider> result = new ArrayList<>();
+        for (String id : config.getSecondaryOrder()) {
+            MetadataProvider provider = find(allProviders, id);
+            if (provider == null || !provider.isAvailable()) continue;
+            if (primaryProvider != null && provider.id().equals(primaryProvider.id())) continue;
+            if (required != null && !provider.capabilities().contains(required)) continue;
+            if (!containsId(result, provider.id())) result.add(provider);
+        }
+        return result;
     }
 
     /** 聚合/回退时需要优先补齐的能力，按缺口重要度排序。 */

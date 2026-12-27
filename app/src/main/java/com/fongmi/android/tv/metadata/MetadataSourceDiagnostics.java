@@ -41,6 +41,18 @@ final class MetadataSourceDiagnostics {
         boolean isFailure() {
             return state == State.SEARCH_FAILED || state == State.DETAIL_FAILED || state == State.DISABLED || state == State.MISSING_KEY;
         }
+
+        State getState() {
+            return state;
+        }
+
+        String getReason() {
+            return reason;
+        }
+
+        long getUpdatedAt() {
+            return updatedAt;
+        }
     }
 
     private static final int QUERY_LIMIT = 64;
@@ -82,6 +94,18 @@ final class MetadataSourceDiagnostics {
             Map<String, Status> sources = byQuery.get(queryKey);
             return sources == null ? Collections.emptyMap() : new LinkedHashMap<>(sources);
         }
+    }
+
+    /** 按 queryKey 读取指定来源最近诊断原因，无记录或原因为空时返回空串。 */
+    String reasonOf(String queryKey, String providerId) {
+        Status status = getStatus(queryKey, providerId);
+        return status == null ? "" : status.reason;
+    }
+
+    /** 按 queryKey 读取指定来源最近诊断时间，无记录时返回 0。 */
+    long updatedAtOf(String queryKey, String providerId) {
+        Status status = getStatus(queryKey, providerId);
+        return status == null ? 0L : status.updatedAt;
     }
 
     /** 当前条目失败来源集合，保持失败记录的先后顺序。 */

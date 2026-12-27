@@ -25,18 +25,26 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 - UI 只通过 `com.fongmi.android.tv.metadata` 公开类与数据层交互，不得直接调用 HTTP、Room 或 Provider；
   数据层负责 Provider、归一化匹配、缓存、限流调度与设置偏好。
 - `MediaMetadata` 为不可变展示模型，列表字段不为 null，无评分时 `getRating()` 为 null，`getImdbId()` 未解析为空串；
+  `getFieldSources()` 为字段 key → 来源 providerId 的不可变映射，字段为空或无来源时不保留条目；
   `CastMember` 提供姓名、外文原名、角色与头像，`MediaComment` 提供作者、正文、1~5 星评分、日期与有用数。
 - `MediaCandidate` 为候选面板条目；`MetadataCapability` 枚举声明 `REVIEWS`、`EPISODES`、`EPISODE_STILLS`、
   `IMDB_ID`、`ASYNC_ENHANCEMENT`；`MetadataProviderInfo` 提供来源状态（可用/已关闭/未配置 Key）与上次失败标记。
+- 刮削面板模型：`ScrapeStep`（`ALL`/`SEARCH`/`DETAIL`/`ENHANCEMENT`）、`ScrapeConfig`（候补顺序与覆盖开关）、
+  `ScrapeSourceInfo`（来源状态/角色/候补序号/启用/能力/失败标记/最近状态/贡献字段）、
+  `ScrapeState`（主来源、覆盖开关、来源列表、当前资料、字段缺口与字段来源）。
 - `MediaMetadataService`：
   - `load(vod, callback[, tag])` 按标题、年份、类型匹配并优先回调节点，网络刷新后再回调；相同查询 single-flight。
   - `refresh` 重拉当前主源详情并重新聚合，不换源；锁定条目只重拉锁定来源，不清 `itemmap`。
   - `prefetch` 以最低优先级预取；`peekCached` 只读本地缓存供海报墙首屏展示。
   - `candidates(vod[, keyword], callback)` 并行搜索全部启用来源，按来源增量回调累计结果并去重，最后回调 `onComplete`；
     关键词重搜按 `VodQuery.fromKeyword` 构造查询。
-  - `select` 写入手动锁定与映射（同时写条目级 `itemlock`/`itemmap`）后拉详情；`retryFrom` 只刷新指定来源并清该条目 `itemmap`，
-    失败可回落、成功写主源偏好不做永久锁定。
-  - `Callback` 支持 `onResult`、`onSupplementing`、`onSupplementFinished`、`onFailed`、`onComplete`。
+  - `select` 写入手动锁定与映射（同时写条目级 `itemlock`/`itemmap`）后拉详情；`retryFrom` 委托 `retryProvider(ALL)`，
+    保留清 `itemmap`、失败回落与成功写主源偏好的旧兼容行为。
+  - `scrapeState` 异步读取条目快照并在主线程回调；`setPrimarySource` 自动匹配来源最佳候选并锁定为主来源后拉详情聚合，
+    失败保留旧资料；`retryProvider` 按步骤重试指定来源；`reaggregate` 按最新配置重新聚合候补；
+    `saveScrapeConfig` 只保存配置并回传缓存资料不发网络；`resetEntry` 清条目锁定/配置/映射/搜索未命中与关联详情缓存后以 AUTO 重刮。
+  - `Callback` 支持 `onResult`、`onSupplementing`、`onSupplementFinished`、`onFailed`、`onComplete`；
+    `ScrapeStateCallback` 接收 `ScrapeState`，所有回调切换主线程，缓存与网络在后台执行。
 - 数据层不向 `Vod` 写回网络结果；UI 按 `metadata_override` 合并百科字段与站点字段。
 - 所有改动需通过 `:app:compileMobileDebugJavaWithJavac` 与 `:app:compileLeanbackDebugJavaWithJavac`。
 
@@ -47,8 +55,9 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 - `*Provider`：实现 `MetadataProvider`，把 API 数据映射为候选与详情模型、计算评分、声明能力并实现分季、剧照与异步增强等业务兜底。
 - `TitleDictionary`/`WikidataTitle`/`ImdbDictionary`：译名与 IMDb 解析链，网络与基础解析复用各 `*Api`，自身只保留筛选、回退与缓存策略。
 - `MetadataSearchEngine` 负责双语搜索与轮次口径；`MetadataCandidateEvaluator` 负责准入与选优；`MetadataSourceDiagnostics` 记录来源状态；
-  `MetadataEnrichmentOrchestrator` 管理任务生命周期、优先级、看门狗与回调；`MetadataDetailSession` 统一 `provider.detail` 调用与异常转发；
-  `MediaMetadataAggregator` 只补空合并；`MetadataTranslator` 负责汉化；`MetadataCache` 统一缓存键与条目绑定；`MetadataUtil`/`JsonSupport` 提供共享小工具与 JSON 薄封装。
+  `MetadataEnrichmentOrchestrator` 管理任务生命周期、优先级、看门狗、取消与刮削操作；`MetadataDetailSession` 统一 `provider.detail` 调用与异常转发；
+  `MediaMetadataAggregator` 负责只补空或按覆盖开关合并并维护字段来源；`MetadataTranslator` 负责汉化并复用 `MediaMetadata.toBuilder` 复制字段；
+  `MetadataCache` 统一缓存键、条目配置与条目绑定；`MetadataUtil`/`JsonSupport` 提供共享小工具与 JSON 薄封装。
 - 刮削主流程顺序：查询构造（`VodQuery`/`MediaIdentity`）→ 主来源搜索与候选解析（`MetadataSearchEngine`）→ 详情与异步增强
   （`MetadataDetailSession`）→ 聚合补位（`MediaMetadataAggregator`）→ 汉化（`MetadataTranslator`）→ 剧照回退。
 
@@ -106,20 +115,32 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 ### 编排与聚合
 
 - 请求模式：`AUTO`（自动补全/预取，命中缓存先回调节点）、`REFRESH`（重拉当前来源）、
-  `RETRY_FROM_PROVIDER`（指定源优先并按主源顺序回落）；同一 `queryKey` 共享任务，刷新与重试先丢弃旧任务。
+  `RETRY_PROVIDER`/`SET_PRIMARY`/`REAGGREGATE`（刮削面板操作）；同一 `queryKey` 共享 AUTO 任务，
+  刷新与刮削操作先丢弃旧任务并取消其搜索；旧 `retryFrom` 走 `RETRY_PROVIDER(ALL)` 兼容分支。
 - 缓存与绑定读取顺序由 `MetadataCache` 助手统一：`itemlock:<itemKey>` → `lock:<queryKey>` → `itemmap:v2:<itemKey>` 详情 →
   各来源 `map:v4` 映射详情；`resolveProvider` 命中有效 `itemmap` 来源时直接拉详情，指定源重试目标忽略绑定强制重搜。
   `itemmap` 在弱查询（`typeKnown=false`）下允许跨推导类型复用，完整查询类型冲突时忽略，且候选需通过评估器准入校验。
   `putManualBinding` 统一 `select` 的锁定/映射写入并删除 `preferred`，`putResolvedMapping` 统一详情成功后的映射与条目映射写入。
-- 主源详情成功后先回调展示，再由 `MediaMetadataAggregator` 补齐缺口：只补空不覆盖，主源字段优先；
-  关键缺口含评分、演员少于 3 人、导演/编剧/公司/类型/简介/海报/年份/地区/时长/分集为空，短评缺失也视为缺口。
-- 候补来源按缺口能力优先（缺短评优先评价源、缺剧照优先剧照源），最多尝试 3 个；聚合搜索经编排器传入的
-  `SearchInvoker` 以 `STRICT` 双语包装执行，复用所属加载任务的别名解析、搜索/未命中缓存与取消状态；
-  候选直接取委托返回的选中候选（不再二次筛选），失败来源按委托失败标记记录；异步增强来源等待 `onEnhancementFinished`；
-  操作已取消或丢弃时委托立即回调空结果且不写缓存；聚合 10 秒看门狗兜底。
-- `MetadataSourceDiagnostics` 按 `queryKey` 有界保存每个来源的最近状态（`OK`、`NO_RESULT`、`SEARCH_FAILED`、
-  `DETAIL_FAILED`、`DISABLED`、`MISSING_KEY` 等）、原因与时间；失败来源面板「上次失败」与任务失败记录共用此状态，
-  来源成功清除对应失败状态；任务内失败集合仅作当前任务临时聚合，不形成第二份持久状态。
+- 主源详情成功后先为已有非空字段写入主来源 `fieldSources` 并回调展示，再由 `MediaMetadataAggregator` 补齐缺口：
+  默认只补空不覆盖，主源字段优先；关键缺口含评分、演员少于 3 人、导演/编剧/公司/类型/简介/海报/年份/地区/时长/分集为空，短评缺失也视为缺口。
+- 覆盖关闭时保持只补空缺，短评累计合并，分集按集号合并且主源剧照不被覆盖；条目配置开启覆盖后，候补按生效顺序
+  用非空字段覆盖文本、评分、类型、编导演、公司、演员、海报、背景图、年份、地区、时长、分级、原名与评分来源/人数，
+  短评仍累计、分集仍按集号补缺保护剧照，空字段不覆盖，署名继续追加。
+- 候补顺序：无条目配置时按缺口能力优先且最多 3 个；有 `itemcfg` 配置时按启用顺序与全部启用来源形成候补集合，
+  跳过当前主来源、停用与不可用来源，不按能力重排且不受 `MAX_SECONDARY` 限制；聚合、候补重试与剧照回退共用该顺序，
+  停用来源不参与。配置只改变候补集合/顺序/上限，覆盖关闭时仍缺口驱动：无关键字段/短评/剧照缺口立即结束，只差短评或
+  剧照时跳过无对应能力的候补；仅覆盖开启时才遍历全部启用候补。聚合搜索经 `SearchInvoker` 以 `STRICT` 双语包装执行并复用
+  任务别名解析、搜索/未命中缓存与取消状态；候选直接取委托返回结果，能复用新鲜详情缓存时不再发网络；
+  异步增强来源等待 `onEnhancementFinished`；聚合 10 秒看门狗兜底。
+- 步骤重试：`ALL` 清该源映射/搜索/未命中与该映射指向的详情缓存后重跑搜索、准入与详情；`SEARCH` 只清搜索/未命中，
+  候选变化或尚无详情时再拉详情；`DETAIL` 保留映射清详情缓存强制重拉并等待增强；`ENHANCEMENT` 仅对声明
+  `ASYNC_ENHANCEMENT` 的来源可用，只接收短评、演员与剧照增强并按集号/去重合并。主来源重试写回并更新锁定/映射后
+  复用共享收尾（聚合补位、翻译、剧照回退、回调完成）；候补来源重试不改主来源锁定，按覆盖规则并入当前结果并写回
+  主来源详情缓存；失败只记录状态保留旧资料。`setPrimarySource` 与 `reaggregate` 的主来源结果同样走该共享收尾。
+- `MetadataSourceDiagnostics` 按 `queryKey` 有界保存每个来源最近状态（`UNKNOWN`、`OK`、`NO_RESULT`、`SEARCH_FAILED`、
+  `DETAIL_FAILED`、`DISABLED`、`MISSING_KEY`）、原因与时间，并向面板提供快照、失败集合、原因与时间读取；
+  搜索、详情、聚合、候选与重试路径统一记录，来源成功清除失败标记与任务临时失败集合；
+  `ScrapeState` 合并来源可用性、配置角色/顺序、最近诊断、能力与字段贡献并经 `fieldSources` 反推各来源字段。
   主链无资料、存在关键缺口且来源失败或指定源重试失败时通过 `Callback.onFailed` 通知 UI，旧资料保持不变。
 - 编排器只保留任务生命周期、模式/顺序、聚合/翻译/增强/剧照回退与回调；详情请求通过 `DetailRequest` 传入上下文，
   加载与搜索纯状态类型（`LoadOperation`、`Listener`、`AliasResolver`、`CacheHit`、`LockHit`、`SearchRequest`、
@@ -130,21 +151,23 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 - `MetadataTranslator` 对简介与未收录类型在写入缓存前用 MyMemory 翻译（`en|zh-CN`），仅处理含拉丁字母且不含汉字的文本；
   长简介按段落与 450 字符分块串行请求，失败保留原文；翻译前先回调原文，完成后回调译文；同一详情只翻一次，
   关闭 `metadata_translate_enabled` 时清空缓存并跳过。
-- 分集剧照回退：主链或主源增强结束后，对存在剧照缺口的分集按 `EPISODE_STILLS` 能力尝试最多 3 个来源，
+- 分集剧照回退：主链、主源增强或主来源成功收尾（主来源重试/设为主来源/重新聚合）后，对存在剧照缺口的分集按 `EPISODE_STILLS` 能力尝试最多 3 个来源（有配置时按配置顺序且不设上限），
   候补来源搜索走 `STRICT` 双语包装并复用所属任务的别名解析与搜索/未命中缓存，已缓存的 `map`/`search` 复用路径不变；
   按集号合并保留主源剧照，12 秒看门狗兜底；失败或空结果写 1 小时 `stills-miss:v1`，不清主流程未命中，
   失败来源只记录不触发补全失败提示。
 
 ### 缓存与限流
 
-- 详情缓存键 `detail:v10:<provider>:<externalId>[:s季号]`；详情默认 TTL 14 天（设置 1~180 天），
-  搜索 24 小时，搜索与详情空结果 1 小时，别名与 IMDb 30 天（确认无结果 6 小时），剧照未命中 1 小时。
+- 详情缓存键 `detail:v10:<provider>:<externalId>[:s季号]`，DTO 携带字段来源映射，旧缓存缺失时解析为空映射保持兼容；
+  详情默认 TTL 14 天（设置 1~180 天），搜索 24 小时，搜索与详情空结果 1 小时，别名与 IMDb 30 天（确认无结果 6 小时），剧照未命中 1 小时。
 - 搜索与未命中键按方向与实际关键词区分：`search:v5:<provider>:<queryKey>:<main|alias>:<hash>`、
   `miss:v6:...`；`hash` 为归一化关键词 SHA-256 前 8 字节，主语言未命中不影响别名结果；
   清理按来源与 `queryKey` 前缀走 Room `deleteByPrefix`，不整表载入。
 - 条目绑定：`itemlock:<itemKey>` 手动锁定永不过期；`itemmap:v2:<itemKey>` 为最近成功映射，TTL 同资料缓存；
+  条目配置 `itemcfg:<itemKey 或 queryKey>`（kind `item_config`）不过期，保存启用候补顺序与覆盖开关；
   `select` 写 `lock`、`itemlock`、`itemmap` 并删 `preferred`；`fetchDetail` 成功写 `itemmap`；
-  `retryFrom` 开始前删 `itemmap`；清空缓存一并清除，`clearLock` 只清 `lock:<queryKey>`。
+  `retryFrom` 开始前删 `itemmap`；`resetEntry` 清锁定/`itemcfg`/`preferred`/全部来源映射/搜索/未命中/剧照未命中
+  与这些映射/锁定指向的详情缓存；清空缓存一并清除，`clearLock` 只清 `lock:<queryKey>`。
 - 内存 L1（128 条）+ Room L2；候选与映射缓存包含 `imdbId`、`titleSimilarity`、`indexHit`、`manual`、
   `searchDirection`、`searchKeyword`，旧缓存缺失字段按空串/不可信处理，旧三值可信组合解析为 `manual=true`。
 - `RequestScheduler` 每来源独立令牌桶与单并发（TMDB 4 req/s、TVmaze 2 req/s、豆瓣/AniList/OMDb 0.5 req/s，

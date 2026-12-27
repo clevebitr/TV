@@ -35,6 +35,8 @@ final class MetadataCache {
     /** 条目级手动锁定与最近一次详情映射，跨 queryKey 复用，避免影视库与播放页重复匹配。 */
     static final String KIND_ITEM_LOCK = "item_lock";
     static final String KIND_ITEM_MAP = "item_map";
+    /** 条目级刮削配置（候补顺序/启停与覆盖开关），不过期，随重置条目或清空缓存删除。 */
+    static final String KIND_ITEM_CONFIG = "item_config";
 
     static final long SEARCH_TTL_MS = 24L * 60L * 60L * 1000L;
     static final long MISS_TTL_MS = 60L * 60L * 1000L;
@@ -311,6 +313,53 @@ final class MetadataCache {
         if (!key.isEmpty()) delete(key);
     }
 
+    /** 条目配置键：优先条目身份 itemKey，缺失时退回 queryKey。 */
+    static String itemConfigKey(VodQuery query) {
+        if (query == null) return "";
+        String identity = query.itemKey == null || query.itemKey.isEmpty() ? query.key : query.itemKey;
+        return identity == null || identity.isEmpty() ? "" : "itemcfg:" + identity;
+    }
+
+    /** 条目刮削配置不过期；未保存时返回 null，由调用方回落默认策略。 */
+    static void putItemConfig(VodQuery query, ScrapeConfig config) {
+        String key = itemConfigKey(query);
+        if (key.isEmpty() || config == null) return;
+        long now = System.currentTimeMillis();
+        put(key, "", "", KIND_ITEM_CONFIG, encodeScrapeConfig(config), now, Long.MAX_VALUE);
+    }
+
+    @Nullable
+    static ScrapeConfig getItemConfig(VodQuery query) {
+        String key = itemConfigKey(query);
+        if (key.isEmpty()) return null;
+        CacheEntry entry = get(key);
+        if (entry == null || entry.payloadJson == null || entry.payloadJson.isEmpty()) return null;
+        return parseScrapeConfig(entry);
+    }
+
+    static void deleteItemConfig(VodQuery query) {
+        if (query == null) return;
+        if (query.itemKey != null && !query.itemKey.isEmpty()) delete("itemcfg:" + query.itemKey);
+        if (query.key != null && !query.key.isEmpty()) delete("itemcfg:" + query.key);
+    }
+
+    static void deletePreferred(String queryKey) {
+        if (queryKey != null && !queryKey.isEmpty()) delete(preferredKey(queryKey));
+    }
+
+    /** 只清单个来源的搜索与未命中缓存，供 SEARCH 步骤重搜，不影响映射与详情缓存。 */
+    static void clearProviderSearch(String provider, String queryKey) {
+        if (provider == null || provider.isEmpty() || queryKey == null || queryKey.isEmpty()) return;
+        deletePrefixes(List.of(cacheSearchPrefix(provider, queryKey), cacheMissPrefix(provider, queryKey)));
+    }
+
+    /** 读取来源映射候选（不强制新鲜），供重试保留当前映射或比较候选变化使用。 */
+    @Nullable
+    static MetadataCandidate getMappingCandidate(VodQuery query, String provider) {
+        if (query == null || provider == null || provider.isEmpty()) return null;
+        return parseCandidate(get(mappingKey(provider, query.key)));
+    }
+
     /** 清掉某个条目的搜索、映射与未命中结果，供重新匹配使用；详情与手动锁定不受影响。 */
     static void clearQuery(String queryKey, List<String> providers) {
         if (queryKey == null || queryKey.isEmpty() || providers == null) return;
@@ -544,6 +593,7 @@ final class MetadataCache {
                     .imdbId(dto.imdbId)
                     .attribution(dto.attribution)
                     .fetchedAt(dto.fetchedAt)
+                    .fieldSources(dto.fieldSources)
                     .build();
         } catch (Exception e) {
             Log.w(TAG, "解析详情缓存失败: " + entry.cacheKey, e);
@@ -675,7 +725,27 @@ final class MetadataCache {
         dto.imdbId = metadata.getImdbId();
         dto.attribution = metadata.getAttribution();
         dto.fetchedAt = metadata.getFetchedAt();
+        dto.fieldSources = metadata.getFieldSources();
         return App.gson().toJson(dto);
+    }
+
+    private static String encodeScrapeConfig(ScrapeConfig config) {
+        ScrapeConfigDto dto = new ScrapeConfigDto();
+        dto.secondaryOrder = new ArrayList<>(config.getSecondaryOrder());
+        dto.overrideExisting = config.isOverrideExisting();
+        return App.gson().toJson(dto);
+    }
+
+    @Nullable
+    private static ScrapeConfig parseScrapeConfig(CacheEntry entry) {
+        try {
+            ScrapeConfigDto dto = App.gson().fromJson(entry.payloadJson, ScrapeConfigDto.class);
+            if (dto == null) return null;
+            return new ScrapeConfig(dto.secondaryOrder, dto.overrideExisting);
+        } catch (Exception e) {
+            Log.w(TAG, "解析条目配置缓存失败: " + entry.cacheKey, e);
+            return null;
+        }
     }
 
     static final class CacheEntry {
@@ -776,5 +846,12 @@ final class MetadataCache {
         String imdbId;
         String attribution;
         long fetchedAt;
+        Map<String, String> fieldSources;
+    }
+
+    private static final class ScrapeConfigDto {
+
+        List<String> secondaryOrder;
+        boolean overrideExisting;
     }
 }

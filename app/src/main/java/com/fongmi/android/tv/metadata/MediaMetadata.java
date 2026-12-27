@@ -3,11 +3,41 @@ package com.fongmi.android.tv.metadata;
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** 影视资料展示模型，不可变；列表字段永不返回 null。 */
 public final class MediaMetadata {
+
+    public static final String FIELD_TITLE = "title";
+    public static final String FIELD_ORIGINAL_TITLE = "originalTitle";
+    public static final String FIELD_OVERVIEW = "overview";
+    public static final String FIELD_POSTER_URL = "posterUrl";
+    public static final String FIELD_BACKDROP_URL = "backdropUrl";
+    public static final String FIELD_YEAR = "year";
+    public static final String FIELD_AREA = "area";
+    public static final String FIELD_GENRES = "genres";
+    public static final String FIELD_DIRECTORS = "directors";
+    public static final String FIELD_WRITERS = "writers";
+    public static final String FIELD_PRODUCTION_COMPANIES = "productionCompanies";
+    public static final String FIELD_CAST = "cast";
+    public static final String FIELD_COMMENTS = "comments";
+    public static final String FIELD_RATING = "rating";
+    public static final String FIELD_RATING_COUNT = "ratingCount";
+    public static final String FIELD_RATING_SOURCE = "ratingSource";
+    public static final String FIELD_CONTENT_RATING = "contentRating";
+    public static final String FIELD_RUNTIME_MINUTES = "runtimeMinutes";
+    public static final String FIELD_EPISODES = "episodes";
+    public static final String FIELD_IMDB_ID = "imdbId";
+
+    static final List<String> TRACKED_FIELDS = Collections.unmodifiableList(Arrays.asList(
+            FIELD_TITLE, FIELD_ORIGINAL_TITLE, FIELD_OVERVIEW, FIELD_POSTER_URL, FIELD_BACKDROP_URL,
+            FIELD_YEAR, FIELD_AREA, FIELD_GENRES, FIELD_DIRECTORS, FIELD_WRITERS,
+            FIELD_PRODUCTION_COMPANIES, FIELD_CAST, FIELD_COMMENTS, FIELD_RATING, FIELD_RATING_COUNT,
+            FIELD_RATING_SOURCE, FIELD_CONTENT_RATING, FIELD_RUNTIME_MINUTES, FIELD_EPISODES, FIELD_IMDB_ID));
 
     private final String title;
     private final String originalTitle;
@@ -37,6 +67,7 @@ public final class MediaMetadata {
     private final String imdbId;
     private final String attribution;
     private final long fetchedAt;
+    private final Map<String, String> fieldSources;
 
     private MediaMetadata(Builder builder) {
         this.title = nonNull(builder.title);
@@ -64,6 +95,20 @@ public final class MediaMetadata {
         this.imdbId = nonNull(builder.imdbId);
         this.attribution = nonNull(builder.attribution);
         this.fetchedAt = builder.fetchedAt > 0 ? builder.fetchedAt : System.currentTimeMillis();
+        this.fieldSources = sanitizeFieldSources(builder.fieldSources);
+    }
+
+    /** 只保留实际有值字段的来源，值缺失或来源为空时不保留。 */
+    private Map<String, String> sanitizeFieldSources(Map<String, String> source) {
+        if (source == null || source.isEmpty()) return Collections.emptyMap();
+        Map<String, String> cleaned = new LinkedHashMap<>();
+        for (String key : TRACKED_FIELDS) {
+            String providerId = source.get(key);
+            if (providerId == null) continue;
+            String trimmed = providerId.trim();
+            if (!trimmed.isEmpty() && hasFieldValue(key)) cleaned.put(key, trimmed);
+        }
+        return cleaned.isEmpty() ? Collections.emptyMap() : Collections.unmodifiableMap(cleaned);
     }
 
     public static Builder builder() {
@@ -97,7 +142,8 @@ public final class MediaMetadata {
                 .externalId(externalId)
                 .imdbId(imdbId)
                 .attribution(attribution)
-                .fetchedAt(fetchedAt);
+                .fetchedAt(fetchedAt)
+                .fieldSources(fieldSources);
     }
 
     private static String nonNull(String value) {
@@ -224,6 +270,60 @@ public final class MediaMetadata {
         return fetchedAt;
     }
 
+    /** 字段 key 到贡献来源 providerId 的不可变映射，无来源时为空映射。 */
+    public Map<String, String> getFieldSources() {
+        return fieldSources;
+    }
+
+    /** 按字段 key 判断当前值是否非空，字段缺口与来源清理共用同一口径。 */
+    boolean hasFieldValue(String key) {
+        if (key == null) return false;
+        switch (key) {
+            case FIELD_TITLE:
+                return !title.isEmpty();
+            case FIELD_ORIGINAL_TITLE:
+                return !originalTitle.isEmpty();
+            case FIELD_OVERVIEW:
+                return !overview.isEmpty();
+            case FIELD_POSTER_URL:
+                return posterUrl != null && !posterUrl.isEmpty();
+            case FIELD_BACKDROP_URL:
+                return backdropUrl != null && !backdropUrl.isEmpty();
+            case FIELD_YEAR:
+                return !year.isEmpty();
+            case FIELD_AREA:
+                return !area.isEmpty();
+            case FIELD_GENRES:
+                return !genres.isEmpty();
+            case FIELD_DIRECTORS:
+                return !directors.isEmpty();
+            case FIELD_WRITERS:
+                return !writers.isEmpty();
+            case FIELD_PRODUCTION_COMPANIES:
+                return !productionCompanies.isEmpty();
+            case FIELD_CAST:
+                return !cast.isEmpty();
+            case FIELD_COMMENTS:
+                return !comments.isEmpty();
+            case FIELD_RATING:
+                return rating != null;
+            case FIELD_RATING_COUNT:
+                return ratingCount > 0;
+            case FIELD_RATING_SOURCE:
+                return !ratingSource.isEmpty();
+            case FIELD_CONTENT_RATING:
+                return !contentRating.isEmpty();
+            case FIELD_RUNTIME_MINUTES:
+                return runtimeMinutes > 0;
+            case FIELD_EPISODES:
+                return !episodes.isEmpty();
+            case FIELD_IMDB_ID:
+                return !imdbId.isEmpty();
+            default:
+                return false;
+        }
+    }
+
     public static final class Builder {
 
         private String title;
@@ -251,6 +351,7 @@ public final class MediaMetadata {
         private String imdbId;
         private String attribution;
         private long fetchedAt;
+        private Map<String, String> fieldSources;
 
         public Builder title(String value) {
             this.title = value;
@@ -374,6 +475,19 @@ public final class MediaMetadata {
 
         public Builder fetchedAt(long value) {
             this.fetchedAt = value;
+            return this;
+        }
+
+        public Builder fieldSources(Map<String, String> value) {
+            this.fieldSources = value == null ? null : new LinkedHashMap<>(value);
+            return this;
+        }
+
+        public Builder fieldSource(String key, String providerId) {
+            if (key == null) return this;
+            if (fieldSources == null) fieldSources = new LinkedHashMap<>();
+            if (providerId == null || providerId.trim().isEmpty()) fieldSources.remove(key);
+            else fieldSources.put(key, providerId.trim());
             return this;
         }
 

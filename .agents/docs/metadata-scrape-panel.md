@@ -75,8 +75,12 @@
     再按默认来源顺序重新自动刮削。
   - 既有 `load`/`refresh`/`prefetch`/`candidates`/`select`/`retryFrom`/`providers`/`sourceName` 保留兼容；
     `retryFrom` 复用 `retryProvider(ALL)` 的底层实现，不再维护平行流程；新 UI 不再直接使用。
-- `setPrimarySource` 复用 `select` 的锁定/映射写入与详情加载路径；`reaggregate` 复用 `MediaMetadataAggregator`；
-  `resetEntry` 复用缓存清理工具；字段来源复制收敛为单一共享方法（`MetadataTranslator.rebuild`、缓存与聚合共同使用）。
+- `setPrimarySource` 复用 `select` 的锁定/映射写入（`MetadataCache.putManualBinding`）与详情加载路径；
+  `reaggregate` 复用 `MediaMetadataAggregator`；`resetEntry` 复用缓存清理工具；字段来源复制收敛为单一共享方法
+  （`MetadataTranslator.rebuild`、缓存与聚合共同使用）。
+- 搜索/详情/准入/诊断全部复用既有单一实现：`MetadataSearchEngine`（含 STRICT 模式与别名解析）、
+  `MetadataCandidateEvaluator`、`MetadataDetailSession`、`MetadataCache` 绑定/清理助手、
+  `MetadataSourceDiagnostics` 与 `*Api` 来源客户端；不得在刮削操作里另写一套搜索或详情请求流程。
 
 ### 条目配置与持久化
 
@@ -93,9 +97,10 @@
 
 ### 来源状态与诊断
 
-- 编排器按条目（有界 LRU，键为 queryKey）记录每个来源最近状态：`PENDING`、`OK`、`NO_RESULT`（搜索成功无候选）、
-  `SEARCH_FAILED`、`DETAIL_FAILED`、`DISABLED`、`MISSING_KEY`；记录失败简因（搜索失败/无可用候选/详情失败）
-  与时间；来源成功会更新为 `OK` 并清除失败标记，失败沿用现有失败来源记录。
+- 扩展现有 `MetadataSourceDiagnostics`（有界 LRU 64，按 queryKey 保存每个来源最近状态：`UNKNOWN`、`OK`、
+  `NO_RESULT`、`SEARCH_FAILED`、`DETAIL_FAILED`、`DISABLED`、`MISSING_KEY`，带简要原因与时间）：本轮只需补充
+  供刮削面板读取的每来源快照接口（含失败集合与最近原因），不新建第二套状态 map；成功/失败/无结果在各搜索/
+  详情/聚合/重试路径按现值记录；来源成功清除失败标记与临时失败集合。
 - `scrapeState` 合并 Provider 可用性、条目配置角色/顺序、最近状态与失败标记、能力、以及 `fieldSources`
   反推该来源贡献字段；状态读取异步执行（Room/内存），结果在主线程回调。
 - `MetadataProviderInfo` 保持兼容（现有字段不变），新面板使用 `ScrapeSourceInfo`/`ScrapeState`。

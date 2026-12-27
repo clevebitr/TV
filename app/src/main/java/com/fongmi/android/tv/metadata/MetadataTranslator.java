@@ -187,35 +187,14 @@ final class MetadataTranslator {
         });
     }
 
-    // 新增元数据字段须同步翻译重建，否则译文会丢字段
+    // 新增元数据字段统一由 MediaMetadata.toBuilder 复制，避免译文重建漏字段
     // agents see: .agents/memories/codes/metadata-MetadataTranslator#译文重建遗漏新增字段
     private static MediaMetadata rebuild(MediaMetadata source, String title, String originalTitle, String overview, List<String> genres) {
-        return MediaMetadata.builder()
+        return source.toBuilder()
                 .title(title)
                 .originalTitle(originalTitle)
                 .overview(overview)
-                .posterUrl(source.getPosterUrl())
-                .backdropUrl(source.getBackdropUrl())
-                .year(source.getYear())
-                .area(source.getArea())
                 .genres(genres)
-                .directors(source.getDirectors())
-                .writers(source.getWriters())
-                .productionCompanies(source.getProductionCompanies())
-                .cast(source.getCast())
-                .comments(source.getComments())
-                .episodes(source.getEpisodes())
-                .season(source.getSeason())
-                .rating(source.getRating())
-                .ratingCount(source.getRatingCount())
-                .ratingSource(source.getRatingSource())
-                .contentRating(source.getContentRating())
-                .runtimeMinutes(source.getRuntimeMinutes())
-                .provider(source.getProvider())
-                .externalId(source.getExternalId())
-                .imdbId(source.getImdbId())
-                .attribution(source.getAttribution())
-                .fetchedAt(source.getFetchedAt())
                 .build();
     }
 
@@ -241,7 +220,7 @@ final class MetadataTranslator {
         StringBuilder builder = new StringBuilder();
         for (String chunk : chunks) {
             if (chunk == null || chunk.isEmpty()) continue;
-            if (builder.length() > 0 && !containsHan(chunk) && !containsHan(builder.substring(builder.length() - 1))) builder.append(' ');
+            if (builder.length() > 0 && !TitleMatcher.containsCjk(chunk) && !TitleMatcher.containsCjk(builder.substring(builder.length() - 1))) builder.append(' ');
             builder.append(chunk);
         }
         return builder.toString();
@@ -259,15 +238,6 @@ final class MetadataTranslator {
             if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) hasLetter = true;
         }
         return hasLetter && !hasHan;
-    }
-
-    private static boolean containsHan(String text) {
-        if (text == null) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) return true;
-        }
-        return false;
     }
 
     private static String mapGenre(String genre) {

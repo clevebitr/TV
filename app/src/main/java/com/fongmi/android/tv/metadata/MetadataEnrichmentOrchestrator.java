@@ -36,8 +36,12 @@ final class MetadataEnrichmentOrchestrator {
         AUTO,
         /** 手动刷新：丢弃在跑的旧任务，优先重拉当前主源详情并重新聚合，不换源。 */
         REFRESH,
-        /** 指定源重试：只刷新该来源的搜索/映射/未命中与详情，失败可回落其它来源。 */
-        RETRY_FROM_PROVIDER
+        /** 刮削面板：将指定来源自动匹配并锁定为主来源后拉取详情与聚合。 */
+        SET_PRIMARY,
+        /** 刮削面板：指定来源按步骤重试，按当前角色写回或并入。 */
+        RETRY_PROVIDER,
+        /** 刮削面板：保留当前主来源与详情，按最新条目配置重新聚合候补。 */
+        REAGGREGATE
     }
 
     private static final String TAG = "MetadataEnrichmentOrchestrator";
@@ -74,12 +78,23 @@ final class MetadataEnrichmentOrchestrator {
         start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.REFRESH, null);
     }
 
-    /** 指定来源重试：只刷新该来源的搜索、映射、未命中与详情，失败保留旧资料并回报失败。 */
+    /** 旧指定源重试入口：委托 retryProvider(ALL)，保留旧回落与主源偏好写回语义。 */
     void retryFrom(Vod vod, String providerId, MediaMetadataService.Callback callback) {
-        VodQuery query = VodQuery.from(vod);
-        // 指定源重试开始前清掉条目映射，避免旧绑定继续命中；保留手动条目锁定，成功后由详情写回新映射
-        if (query.isValid() && MediaMetadataSetting.isEnrichEnabled() && !query.itemKey.isEmpty()) MetadataCache.deleteItemMap(query.itemKey);
-        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.RETRY_FROM_PROVIDER, providerId);
+        retryProvider(vod, providerId, ScrapeStep.ALL, callback, true);
+    }
+
+    void retryProvider(Vod vod, String providerId, ScrapeStep step, MediaMetadataService.Callback callback) {
+        retryProvider(vod, providerId, step, callback, false);
+    }
+
+    private void retryProvider(Vod vod, String providerId, ScrapeStep step, MediaMetadataService.Callback callback, boolean legacyRetryFrom) {
+        if (callback == null) return;
+        if (legacyRetryFrom) {
+            VodQuery query = VodQuery.from(vod);
+            // 指定源重试开始前清掉条目映射，避免旧绑定继续命中；保留手动条目锁定，成功后由详情写回新映射
+            if (query.isValid() && MediaMetadataSetting.isEnrichEnabled() && !query.itemKey.isEmpty()) MetadataCache.deleteItemMap(query.itemKey);
+        }
+        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.RETRY_PROVIDER, providerId, step == null ? ScrapeStep.ALL : step, legacyRetryFrom, legacyRetryFrom);
     }
 
     /** 手动选定候选条目：写入锁定与映射后拉取详情，之后自动匹配与刷新都不会覆盖。 */
@@ -102,6 +117,108 @@ final class MetadataEnrichmentOrchestrator {
         MetadataCache.putManualBinding(query, mapping, MediaMetadataSetting.getCacheTtlMillis());
         discardOperation(query.key);
         start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.AUTO, null);
+    }
+
+    /** 刮削面板：异步读取条目配置、来源状态、当前资料与字段来源，结果在主线程回调。 */
+    void scrapeState(Vod vod, MediaMetadataService.ScrapeStateCallback callback) {
+        if (callback == null) return;
+        VodQuery query = VodQuery.from(vod);
+        if (!query.isValid()) {
+            App.post(() -> {
+                try {
+                    callback.onResult(null);
+                } catch (Exception e) {
+                    Log.w(TAG, "刮削状态空回调异常", e);
+                }
+            });
+            return;
+        }
+        executor.execute(() -> {
+            ScrapeState state = null;
+            try {
+                state = buildScrapeState(query);
+            } catch (Exception e) {
+                Log.w(TAG, "读取刮削状态异常: " + query.key, e);
+            }
+            ScrapeState snapshot = state;
+            App.post(() -> {
+                try {
+                    callback.onResult(snapshot);
+                } catch (Exception e) {
+                    Log.w(TAG, "刮削状态回调异常", e);
+                }
+            });
+        });
+    }
+
+    /** 刮削面板：自动匹配指定来源最佳候选并锁定为主来源，拉取详情后按条目配置重新聚合。 */
+    void setPrimarySource(Vod vod, String providerId, MediaMetadataService.Callback callback) {
+        if (callback == null) return;
+        if (providerId == null || providerId.trim().isEmpty()) {
+            postEmpty(callback);
+            return;
+        }
+        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.SET_PRIMARY, providerId.trim(), null, false, false);
+    }
+
+    /** 刮削面板：保留当前主来源与详情，按最新条目配置重新聚合候补来源。 */
+    void reaggregate(Vod vod, MediaMetadataService.Callback callback) {
+        if (callback == null) return;
+        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.REAGGREGATE, null, null, false, false);
+    }
+
+    /** 保存条目级刮削配置并回传当前缓存资料，不主动发网络请求。 */
+    void saveScrapeConfig(Vod vod, ScrapeConfig config, MediaMetadataService.Callback callback) {
+        if (callback == null) return;
+        VodQuery query = VodQuery.from(vod);
+        if (!query.isValid()) {
+            postEmpty(callback);
+            return;
+        }
+        ScrapeConfig snapshot = config == null ? null : config.copy();
+        executor.execute(() -> {
+            try {
+                if (snapshot == null) MetadataCache.deleteItemConfig(query);
+                else MetadataCache.putItemConfig(query, snapshot);
+            } catch (Exception e) {
+                Log.w(TAG, "保存条目刮削配置异常: " + query.key, e);
+            }
+            MediaMetadata metadata = null;
+            try {
+                metadata = resolveCurrent(query).metadata;
+            } catch (Exception e) {
+                Log.w(TAG, "读取条目当前资料异常: " + query.key, e);
+            }
+            MediaMetadata result = metadata;
+            App.post(() -> {
+                try {
+                    callback.onResult(result);
+                    callback.onComplete();
+                } catch (Exception e) {
+                    Log.w(TAG, "保存配置回调异常", e);
+                }
+            });
+        });
+    }
+
+    /** 清除条目锁定/配置/映射/搜索未命中与相关详情缓存，再按 AUTO 重新自动刮削。 */
+    void resetEntry(Vod vod, MediaMetadataService.Callback callback) {
+        if (callback == null) return;
+        VodQuery query = VodQuery.from(vod);
+        if (!query.isValid() || !MediaMetadataSetting.isEnrichEnabled()) {
+            postEmpty(callback);
+            return;
+        }
+        discardOperation(query.key);
+        executor.execute(() -> {
+            try {
+                clearEntryCaches(query);
+            } catch (Exception e) {
+                Log.w(TAG, "清理条目缓存异常: " + query.key, e);
+            }
+            diagnostics.clear(query.key);
+            start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.AUTO, null);
+        });
     }
 
     /** 汇总全部启用数据源的候选条目，供手动选择面板使用。 */
@@ -170,6 +287,10 @@ final class MetadataEnrichmentOrchestrator {
     }
 
     private void start(Vod vod, MediaMetadataService.Callback callback, @Nullable Object tag, RequestScheduler.Priority priority, Mode mode, @Nullable String retryProviderId) {
+        start(vod, callback, tag, priority, mode, retryProviderId, null, false, mode == Mode.AUTO || mode == Mode.REFRESH);
+    }
+
+    private void start(Vod vod, MediaMetadataService.Callback callback, @Nullable Object tag, RequestScheduler.Priority priority, Mode mode, @Nullable String retryProviderId, @Nullable ScrapeStep retryStep, boolean legacyRetryFrom, boolean clearDiagnostics) {
         if (callback == null) return;
         VodQuery query = VodQuery.from(vod);
         if (!query.isValid() || !MediaMetadataSetting.isEnrichEnabled()) {
@@ -183,13 +304,16 @@ final class MetadataEnrichmentOrchestrator {
         MediaMetadata snapshot = null;
         synchronized (lock) {
             operation = operations.get(query.key);
-            // 刷新与指定源重试不复用正在进行的旧任务：先丢弃再重建，旧任务的晚到结果不再写缓存或回调
+            // 刷新、重试与刮削操作不复用正在进行的旧任务：先丢弃再重建，旧任务的晚到结果不再写缓存或回调
             if (mode != Mode.AUTO && operation != null) {
                 discarded = discardLocked(query.key);
                 operation = null;
             }
             if (operation == null) {
                 operation = new LoadOperation(query, mode, priority, retryProviderId);
+                operation.vod = vod;
+                operation.retryStep = retryStep;
+                operation.legacyRetryFrom = legacyRetryFrom;
                 operations.put(query.key, operation);
                 created = true;
             }
@@ -204,8 +328,8 @@ final class MetadataEnrichmentOrchestrator {
         if (discarded != null) cancelSearchRequests(discarded);
         if (snapshot != null) deliverOne(listener, snapshot);
         if (created) {
-            // 新一轮任务开始即刷新该条目的诊断状态，面板上的「上次失败」始终反映最近一次尝试
-            diagnostics.clear(query.key);
+            // 新一轮自动流程开始即刷新该条目的诊断状态，来源级重试保留其它来源最近状态
+            if (clearDiagnostics) diagnostics.clear(query.key);
             LoadOperation target = operation;
             executor.execute(() -> runLoad(target, priority, mode, retryProviderId));
         }
@@ -218,30 +342,24 @@ final class MetadataEnrichmentOrchestrator {
                 finishMain(operation);
                 return;
             }
-            List<MetadataProvider> providers;
-            MetadataProvider retryProvider = null;
-            if (mode == Mode.RETRY_FROM_PROVIDER) {
-                retryProvider = providerById(retryProviderId);
-                if (retryProvider == null || !retryProvider.isAvailable()) {
-                    // 目标来源当前不可用（被关闭或未配置 Key），按常规流程回落并回报失败
-                    recordUnavailableFailure(operation, retryProviderId, retryProvider);
-                    providers = MetadataEnrichmentPolicy.primaryOrder(operation.query, allProviders(), null);
-                } else {
-                    providers = MetadataEnrichmentPolicy.retryOrder(operation.query, retryProvider, allProviders());
-                }
-            } else {
-                // 指定源重试成功后写入的主源偏好只影响顺序，不锁死来源
-                String preferred = MetadataCache.getPreferredProvider(operation.query.key);
-                providers = MetadataEnrichmentPolicy.primaryOrder(operation.query, allProviders(), preferred);
-            }
-            if (providers.isEmpty()) {
-                finishMain(operation);
+            operation.itemConfig = MetadataCache.getItemConfig(operation.query);
+            if (mode == Mode.RETRY_PROVIDER) {
+                runRetryProvider(operation);
                 return;
             }
-            if (mode == Mode.RETRY_FROM_PROVIDER) {
-                // 只清指定来源的搜索/映射/未命中缓存，其它来源的缓存与已展示资料都不受影响
-                if (retryProvider != null) MetadataCache.clearProviderQuery(retryProvider.id(), operation.query.key);
-                resolveProvider(operation, providers, 0, priority, retryProvider);
+            if (mode == Mode.SET_PRIMARY) {
+                runSetPrimary(operation);
+                return;
+            }
+            if (mode == Mode.REAGGREGATE) {
+                runReaggregate(operation);
+                return;
+            }
+            // 指定源重试成功后写入的主源偏好只影响顺序，不锁死来源
+            String preferred = MetadataCache.getPreferredProvider(operation.query.key);
+            List<MetadataProvider> providers = MetadataEnrichmentPolicy.primaryOrder(operation.query, allProviders(), preferred);
+            if (providers.isEmpty()) {
+                finishMain(operation);
                 return;
             }
             LockHit lockHit = MetadataCache.findLockHit(operation.query, providers);
@@ -439,6 +557,7 @@ final class MetadataEnrichmentOrchestrator {
                 if (metadata == null) {
                     if (failed) recordDetailFailure(operation, provider, "详情请求失败");
                     else if (fresh) recordDetailFailure(operation, provider, "指定源详情无结果");
+                    else diagnostics.recordNoResult(operation.query.key, provider.id(), "详情无结果");
                     if (locked) {
                         finishMain(operation);
                         return;
@@ -448,9 +567,10 @@ final class MetadataEnrichmentOrchestrator {
                     else resolveProvider(operation, providers, index + 1, priority, freshProvider);
                     return;
                 }
-                rememberImdb(detailQuery, metadata);
-                if (!metadata.getImdbId().isEmpty() && (mapping.imdbId == null || mapping.imdbId.isEmpty())) {
-                    mapping.imdbId = metadata.getImdbId();
+                MediaMetadata primaryMetadata = MediaMetadataAggregator.tagFieldSources(metadata, provider.id());
+                rememberImdb(detailQuery, primaryMetadata);
+                if (!primaryMetadata.getImdbId().isEmpty() && (mapping.imdbId == null || mapping.imdbId.isEmpty())) {
+                    mapping.imdbId = primaryMetadata.getImdbId();
                 }
                 long ttl = MediaMetadataSetting.getCacheTtlMillis();
                 if (mapping.searchDirection == null || mapping.searchDirection.isEmpty()) {
@@ -460,16 +580,15 @@ final class MetadataEnrichmentOrchestrator {
                 mapping.season = season;
                 MetadataCache.putResolvedMapping(provider.id(), operation.query, mapping, ttl);
                 clearFailure(operation, provider);
-                latestRef.set(metadata);
+                latestRef.set(primaryMetadata);
                 recordPrimaryContext(operation, detailQuery, provider, providers);
-                applyRetrySuccess(operation, provider, ttl);
                 if (provider.hasAsyncEnhancement()) beginEnhancementWait(operation);
                 // 主源结果先展示，再由聚合补位服务在后台补齐缺失字段并回调刷新
-                boolean supplementing = MediaMetadataAggregator.willSupplement(detailQuery, provider, metadata, providers, allProviders());
+                boolean supplementing = MediaMetadataAggregator.willSupplement(detailQuery, provider, primaryMetadata, providers, allProviders(), operation.itemConfig);
                 if (supplementing) notifySupplementing(operation);
-                deliverNetwork(operation, metadata);
+                deliverNetwork(operation, primaryMetadata);
                 try {
-                    MediaMetadataAggregator.aggregate(detailQuery, provider, metadata, providers, allProviders(), priority, (searchProvider, searchQuery, searchPriority, searchCallback) -> MetadataSearchEngine.searchForAggregate(operation, searchProvider, searchQuery, searchPriority, searchCallback), result -> onAggregated(operation, detailQuery, metadata, latestRef, ttl, supplementing, result));
+                    MediaMetadataAggregator.aggregate(detailQuery, provider, primaryMetadata, providers, allProviders(), priority, (searchProvider, searchQuery, searchPriority, searchCallback) -> MetadataSearchEngine.searchForAggregate(operation, searchProvider, searchQuery, searchPriority, searchCallback), operation.itemConfig, result -> onAggregated(operation, detailQuery, primaryMetadata, latestRef, ttl, supplementing, result));
                 } catch (Exception e) {
                     Log.w(TAG, "启动聚合补位异常: " + provider.id() + " " + operation.query.key, e);
                     finishMain(operation);
@@ -496,8 +615,13 @@ final class MetadataEnrichmentOrchestrator {
 
     /** 聚合结束：合并字段、翻译并按需触发剧照回退，结果只在任务未被取消时写回缓存。 */
     private void onAggregated(LoadOperation operation, VodQuery detailQuery, MediaMetadata primary, AtomicReference<MediaMetadata> latestRef, long ttl, boolean supplementing, MediaMetadataAggregator.Result result) {
+        handleAggregatedResult(operation, detailQuery, primary, latestRef, ttl, supplementing, result, true);
+    }
+
+    /** 共享聚合收尾：记录诊断、翻译、写缓存、回调并统一触发剧照回退与任务完成。 */
+    private void handleAggregatedResult(LoadOperation operation, VodQuery detailQuery, MediaMetadata primary, AtomicReference<MediaMetadata> latestRef, long ttl, boolean supplementing, MediaMetadataAggregator.Result result, boolean primaryDelivered) {
         if (isAborted(operation)) return;
-        recordFailures(operation, result.failedProviderIds);
+        recordAggregateOutcomes(operation, result);
         // 聚合已向这些来源请求过详情并合并了其分集，标记短期剧照未命中，避免剧照回退重复请求
         if ("tv".equals(detailQuery.mediaType)) {
             for (String id : result.attemptedProviderIds) MetadataCache.putStillsMiss(id, operation.query.key);
@@ -509,23 +633,23 @@ final class MetadataEnrichmentOrchestrator {
         boolean changed = combined != primary;
         if (!MetadataTranslator.willTranslate(combined)) {
             MetadataCache.putDetail(combined, ttl);
-            if (changed) deliverNetwork(operation, combined);
+            if (!primaryDelivered || changed) deliverNetwork(operation, combined);
             if (supplementing) notifySupplementFinished(operation);
             finishMain(operation);
             return;
         }
         // 聚合后再翻译，译文写入缓存并仅在内容变化时再次回调
         if (supplementing) notifySupplementFinished(operation);
-        MetadataTranslator.translate(combined, operation.priority, translated -> onTranslated(operation, detailQuery, combined, latestRef, ttl, changed, translated));
+        MetadataTranslator.translate(combined, operation.priority, translated -> onTranslated(operation, detailQuery, combined, latestRef, ttl, changed, translated, primaryDelivered));
     }
 
-    private void onTranslated(LoadOperation operation, VodQuery detailQuery, MediaMetadata combined, AtomicReference<MediaMetadata> latestRef, long ttl, boolean changed, MediaMetadata translated) {
+    private void onTranslated(LoadOperation operation, VodQuery detailQuery, MediaMetadata combined, AtomicReference<MediaMetadata> latestRef, long ttl, boolean changed, MediaMetadata translated, boolean primaryDelivered) {
         if (isAborted(operation)) return;
         MediaMetadata finalMeta = MediaMetadataAggregator.applyEnhancement(translated, latestRef.get());
         latestRef.set(finalMeta);
         rememberImdb(detailQuery, finalMeta);
         MetadataCache.putDetail(finalMeta, ttl);
-        if (changed || translated != combined || finalMeta != combined) deliverNetwork(operation, finalMeta);
+        if (!primaryDelivered || changed || translated != combined || finalMeta != combined) deliverNetwork(operation, finalMeta);
         finishMain(operation);
     }
 
@@ -545,17 +669,6 @@ final class MetadataEnrichmentOrchestrator {
             operation.primary = provider;
             operation.providers = providers;
         }
-    }
-
-    /** 指定源重试成功：写入随详情 TTL 过期的主源偏好；若此前锁定的是别的来源则解除锁定。 */
-    private void applyRetrySuccess(LoadOperation operation, MetadataProvider provider, long ttl) {
-        synchronized (lock) {
-            if (operation.retryProviderId != null && operation.retryProviderId.equals(provider.id())) operation.retryTargetSucceeded = true;
-        }
-        if (operation.mode != Mode.RETRY_FROM_PROVIDER) return;
-        MetadataCache.putPreferredProvider(operation.query.key, provider.id(), ttl);
-        MetadataCandidate lock = MetadataCache.getLock(operation.query.key);
-        if (lock != null && lock.provider != null && !lock.provider.equals(provider.id())) MetadataCache.clearLock(operation.query.key);
     }
 
     private void beginEnhancementWait(LoadOperation operation) {
@@ -597,7 +710,7 @@ final class MetadataEnrichmentOrchestrator {
         MediaMetadata current = operation.latest.get();
         if (query == null || current == null) return;
         if (!MetadataEnrichmentPolicy.needsEpisodeStills(query, current)) return;
-        List<MetadataProvider> sources = MetadataEnrichmentPolicy.stillsOrder(primary, providers, allProviders());
+        List<MetadataProvider> sources = MetadataEnrichmentPolicy.stillsOrder(primary, providers, allProviders(), operation.itemConfig);
         if (sources.isEmpty()) return;
         synchronized (lock) {
             if (operation.completed || operation.cancelled || operation.stillsStarted || operation.enhancementPending) return;
@@ -687,9 +800,11 @@ final class MetadataEnrichmentOrchestrator {
                 if (merged == null) {
                     // 该来源没有可补的分集剧照，记短期未命中避免反复请求
                     MetadataCache.putStillsMiss(provider.id(), query.key);
+                    diagnostics.recordNoResult(operation.query.key, provider.id(), "剧照回退无新增");
                     runStillsFallback(operation, query, sources, index + 1, priority);
                     return;
                 }
+                recordSourceSuccess(operation, provider, "剧照回退成功");
                 MetadataCache.putDetail(merged, MediaMetadataSetting.getCacheTtlMillis());
                 deliverEnhancement(operation, merged);
                 runStillsFallback(operation, query, sources, index + 1, priority);
@@ -791,11 +906,11 @@ final class MetadataEnrichmentOrchestrator {
             operation.completed = true;
             if (operations.get(operation.query.key) == operation) operations.remove(operation.query.key);
             allListeners = new ArrayList<>(operation.listeners);
-            // 指定源重试失败且没有任何回落结果时不回调 null，UI 保留已展示的旧资料，只收失败通知
-            if (!operation.emitted && operation.mode != Mode.RETRY_FROM_PROVIDER) nullListeners = allListeners;
+            boolean scrapeMode = operation.mode == Mode.RETRY_PROVIDER || operation.mode == Mode.SET_PRIMARY || operation.mode == Mode.REAGGREGATE;
+            // 刮削操作失败且没有任何结果时不回调 null，UI 保留已展示的旧资料，只收失败通知
+            if (!operation.emitted && !scrapeMode) nullListeners = allListeners;
             failedIds = new ArrayList<>(operation.failedProviders);
-            boolean retryMode = operation.mode == Mode.RETRY_FROM_PROVIDER;
-            boolean targetMissing = retryMode && !operation.retryTargetSucceeded;
+            boolean targetMissing = operation.legacyRetryFrom && !operation.retryTargetSucceeded;
             reportFailed = !operation.emitted || targetMissing || (operation.keyGap && !failedIds.isEmpty());
             if (!operation.completeNotified) {
                 operation.completeNotified = true;
@@ -1024,14 +1139,23 @@ final class MetadataEnrichmentOrchestrator {
     private void requestCandidates(MetadataProvider provider, VodQuery query, AliasResolver aliasResolver, List<MediaCandidate> accepted, Set<String> seen, List<String> failedSources, Object stateLock, AtomicInteger pending, AtomicInteger version, MediaMetadataService.CandidatesCallback callback) {
         try {
             MetadataSearchEngine.search(new SearchRequest(null, aliasResolver, provider, query, RequestScheduler.Priority.MANUAL, SearchMode.PANEL, false, false, outcome -> {
+                if (outcome == null) return;
                 synchronized (stateLock) {
                     if (outcome.failed) recordFailedSourceLocked(failedSources, provider);
                     appendCandidatesLocked(accepted, seen, provider, outcome.candidates);
+                }
+                if (outcome.failed) {
+                    diagnostics.recordFailure(query.key, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索失败");
+                } else if (outcome.candidates == null || outcome.candidates.isEmpty()) {
+                    diagnostics.recordNoResult(query.key, provider.id(), "无匹配候选");
+                } else {
+                    diagnostics.recordSuccess(query.key, provider.id(), "候选面板命中");
                 }
                 onProviderCandidates(accepted, failedSources, stateLock, pending, version, callback);
             }));
         } catch (Exception e) {
             Log.w(TAG, "面板候选搜索异常: " + provider.id() + " " + query.key, e);
+            diagnostics.recordFailure(query.key, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索异常");
             synchronized (stateLock) {
                 recordFailedSourceLocked(failedSources, provider);
             }
@@ -1153,6 +1277,851 @@ final class MetadataEnrichmentOrchestrator {
         hit.metadata = metadata;
         hit.fresh = detailEntry.isFresh(System.currentTimeMillis());
         return hit;
+    }
+
+    private static final class CurrentState {
+
+        final MetadataProvider provider;
+        final MetadataCandidate mapping;
+        final MediaMetadata metadata;
+        final boolean fresh;
+        final String primaryProviderId;
+
+        CurrentState(MetadataProvider provider, MetadataCandidate mapping, MediaMetadata metadata, boolean fresh, String primaryProviderId) {
+            this.provider = provider;
+            this.mapping = mapping;
+            this.metadata = metadata;
+            this.fresh = fresh;
+            this.primaryProviderId = primaryProviderId == null ? "" : primaryProviderId;
+        }
+    }
+
+    private interface ScrapeDetailCallback {
+        void onResult(@Nullable MediaMetadata metadata, boolean failed);
+    }
+
+    private interface ScrapeEnhancementCallback {
+        void onResult(@Nullable MediaMetadata metadata, boolean success);
+    }
+
+    /** 解析当前条目缓存：锁定详情 → 条目映射 → queryKey 映射，并给出当前主来源。 */
+    private CurrentState resolveCurrent(VodQuery query) {
+        List<MetadataProvider> all = allProviders();
+        MetadataCandidate lock = MetadataCache.getLockCandidate(query);
+        String lockId = lock != null && lock.provider != null && !lock.provider.trim().isEmpty() ? lock.provider : "";
+        if (lock != null && !lockId.isEmpty() && lock.externalId != null && !lock.externalId.isEmpty()) {
+            MetadataProvider lockProvider = providerById(lockId);
+            if (lockProvider != null) {
+                MetadataCache.CacheEntry entry = MetadataCache.get(MetadataCache.detailKey(lockProvider.id(), lock.externalId, effectiveSeason(query, lock)));
+                MediaMetadata cached = MetadataCache.parseDetail(entry);
+                if (cached != null) return new CurrentState(lockProvider, lock, cached, entry.isFresh(System.currentTimeMillis()), lockId);
+            }
+        }
+        List<MetadataProvider> ordered = MetadataEnrichmentPolicy.primaryOrder(query, all, MetadataCache.getPreferredProvider(query.key));
+        CacheHit itemHit = findItemMapHit(query, ordered);
+        if (itemHit != null) return new CurrentState(itemHit.provider, itemHit.mapping, itemHit.metadata, itemHit.fresh, lockId.isEmpty() ? itemHit.provider.id() : lockId);
+        CacheHit hit = findMappingDetail(query, ordered);
+        if (hit != null) return new CurrentState(hit.provider, hit.mapping, hit.metadata, hit.fresh, lockId.isEmpty() ? hit.provider.id() : lockId);
+        String primaryId = lockId;
+        if (primaryId.isEmpty()) {
+            String preferred = MetadataCache.getPreferredProvider(query.key);
+            if (preferred != null && !preferred.isEmpty() && providerById(preferred) != null) primaryId = preferred;
+            else if (!ordered.isEmpty()) primaryId = ordered.get(0).id();
+        }
+        MetadataProvider provider = primaryId.isEmpty() ? null : providerById(primaryId);
+        return new CurrentState(provider, lock, null, false, primaryId);
+    }
+
+    @Nullable
+    private MetadataCandidate resolveProviderMapping(VodQuery query, MetadataProvider provider, @Nullable CurrentState current) {
+        if (provider == null) return null;
+        MetadataCandidate lock = MetadataCache.getLockCandidate(query);
+        if (matchesProvider(lock, provider.id()) && !isBlank(lock.externalId)) return lock;
+        MetadataCandidate itemMap = MetadataCache.getItemMapBinding(query);
+        if (matchesProvider(itemMap, provider.id()) && !isBlank(itemMap.externalId)) return itemMap;
+        MetadataCandidate fresh = MetadataCache.getFreshMapping(query, provider.id());
+        if (fresh != null) return fresh;
+        MetadataCandidate stored = MetadataCache.getMappingCandidate(query, provider.id());
+        if (stored != null && MetadataCandidateEvaluator.isCandidateAdmissible(query, stored)) return stored;
+        if (current != null && current.mapping != null && matchesProvider(current.mapping, provider.id())) return current.mapping;
+        return null;
+    }
+
+    private static boolean matchesProvider(@Nullable MetadataCandidate candidate, String providerId) {
+        return candidate != null && providerId != null && providerId.equals(candidate.provider);
+    }
+
+    private static boolean isBlank(@Nullable String value) {
+        return value == null || value.trim().isEmpty();
+    }
+
+    private void searchForRetry(LoadOperation operation, MetadataProvider provider, VodQuery query, SearchMode mode, boolean readCache, boolean writeCache, SearchCallback callback) {
+        try {
+            MetadataSearchEngine.search(new SearchRequest(operation, operation.aliasResolver, provider, query, operation.priority, mode, readCache, writeCache, outcome -> {
+                if (operation.isAborted()) return;
+                if (outcome == null) {
+                    SearchOutcome failed = MetadataSearchEngine.emptySearchOutcome(query);
+                    failed.failed = true;
+                    callback.onResult(failed);
+                    return;
+                }
+                callback.onResult(outcome);
+            }));
+        } catch (Exception e) {
+            Log.w(TAG, "来源搜索调用异常: " + provider.id() + " " + query.key, e);
+            SearchOutcome failed = MetadataSearchEngine.emptySearchOutcome(query);
+            failed.failed = true;
+            callback.onResult(failed);
+        }
+    }
+
+    private void recordSourceSuccess(LoadOperation operation, MetadataProvider provider, String reason) {
+        if (provider == null) return;
+        diagnostics.recordSuccess(operation.query.key, provider.id(), reason);
+        synchronized (lock) {
+            operation.failedProviders.remove(provider.id());
+        }
+    }
+
+    private void markOperationFailed(LoadOperation operation, @Nullable String providerId) {
+        if (isBlank(providerId)) return;
+        synchronized (lock) {
+            operation.failedProviders.add(providerId);
+        }
+    }
+
+    private void failRetryOperation(LoadOperation operation, @Nullable String providerId, MetadataSourceDiagnostics.State state, String reason, boolean recordDiagnostic) {
+        if (!isBlank(providerId)) {
+            if (recordDiagnostic) diagnostics.recordFailure(operation.query.key, providerId, state, reason);
+            markOperationFailed(operation, providerId);
+        }
+        if (operation.legacyRetryFrom) {
+            triggerLegacyFallback(operation);
+            return;
+        }
+        complete(operation);
+    }
+
+    /** 聚合各来源结果写入诊断与临时失败集合，保持原 failedProviderIds 回调语义。 */
+    private void recordAggregateOutcomes(LoadOperation operation, MediaMetadataAggregator.Result result) {
+        if (result.outcomes == null || result.outcomes.isEmpty()) {
+            recordFailures(operation, result.failedProviderIds);
+            return;
+        }
+        for (MediaMetadataAggregator.ProviderOutcome outcome : result.outcomes) {
+            if (outcome == null || isBlank(outcome.providerId)) continue;
+            if (outcome.state == MetadataSourceDiagnostics.State.OK) {
+                diagnostics.recordSuccess(operation.query.key, outcome.providerId, outcome.reason);
+                synchronized (lock) {
+                    operation.failedProviders.remove(outcome.providerId);
+                }
+            } else if (outcome.state == MetadataSourceDiagnostics.State.NO_RESULT) {
+                diagnostics.recordNoResult(operation.query.key, outcome.providerId, outcome.reason);
+            } else {
+                diagnostics.recordFailure(operation.query.key, outcome.providerId, outcome.state, outcome.reason);
+                markOperationFailed(operation, outcome.providerId);
+            }
+        }
+    }
+
+    private void deleteProviderDetailCaches(VodQuery query, MetadataProvider provider, @Nullable MetadataCandidate mapping, @Nullable String externalIdOverride) {
+        String externalId = mapping != null && !isBlank(mapping.externalId) ? mapping.externalId : externalIdOverride;
+        if (isBlank(externalId)) return;
+        Set<Integer> seasons = new HashSet<>();
+        int effective = effectiveSeason(query, mapping);
+        seasons.add(Math.max(0, effective));
+        if (mapping != null && mapping.season > 0) seasons.add(mapping.season);
+        if (query != null && query.season > 0) seasons.add(query.season);
+        for (int season : seasons) MetadataCache.delete(MetadataCache.detailKey(provider.id(), externalId, season));
+    }
+
+    /** 统一详情请求：等待异步增强收尾并按看门狗兜底，返回带增强的最终详情。 */
+    private void fetchDetailForRetry(LoadOperation operation, MetadataProvider provider, VodQuery query, MetadataCandidate mapping, boolean includeEnhancement, ScrapeDetailCallback callback) {
+        int season = effectiveSeason(query, mapping);
+        VodQuery detailQuery = query.withSeason(season);
+        AtomicBoolean done = new AtomicBoolean(false);
+        AtomicReference<MediaMetadata> latest = new AtomicReference<>();
+        AtomicReference<ScheduledFuture<?>> watchdogRef = new AtomicReference<>();
+        Runnable finishSuccess = () -> {
+            if (!done.compareAndSet(false, true)) return;
+            ScheduledFuture<?> future = watchdogRef.get();
+            if (future != null) future.cancel(false);
+            if (operation.isAborted()) return;
+            MediaMetadata metadata = latest.get();
+            callback.onResult(metadata, metadata == null);
+        };
+        try {
+            MetadataDetailSession.start(provider, detailQuery, mapping.externalId, operation.priority, new MetadataDetailSession.Listener() {
+                @Override
+                public void onResult(@Nullable MediaMetadata metadata, boolean failed) {
+                    if (done.get()) return;
+                    if (metadata == null) {
+                        if (done.compareAndSet(false, true)) {
+                            ScheduledFuture<?> future = watchdogRef.get();
+                            if (future != null) future.cancel(false);
+                            if (!operation.isAborted()) callback.onResult(null, failed);
+                        }
+                        return;
+                    }
+                    latest.set(metadata);
+                    if (!includeEnhancement || !provider.hasAsyncEnhancement()) {
+                        finishSuccess.run();
+                        return;
+                    }
+                    if (watchdogRef.get() == null) {
+                        try {
+                            watchdogRef.set(watchdog.schedule(finishSuccess, MetadataEnrichmentPolicy.ENHANCEMENT_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                        } catch (Exception e) {
+                            Log.w(TAG, "安排增强看门狗失败: " + provider.id(), e);
+                            finishSuccess.run();
+                        }
+                    }
+                }
+
+                @Override
+                public void onEnhanced(MediaMetadata enhanced) {
+                    if (done.get() || enhanced == null) return;
+                    MediaMetadata base = latest.get();
+                    latest.set(base == null ? enhanced : MediaMetadataAggregator.applyEnhancement(base, enhanced));
+                }
+
+                @Override
+                public void onEnhancementFinished() {
+                    finishSuccess.run();
+                }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "详情请求异常: " + provider.id() + " " + detailQuery.key, e);
+            if (done.compareAndSet(false, true) && !operation.isAborted()) callback.onResult(null, true);
+        }
+    }
+
+    /** ENHANCEMENT 步骤：只接收异步增强字段，忽略基础详情字段覆盖。 */
+    private void fetchEnhancementOnly(LoadOperation operation, MetadataProvider provider, VodQuery detailQuery, String externalId, MediaMetadata baseline, ScrapeEnhancementCallback callback) {
+        AtomicBoolean done = new AtomicBoolean(false);
+        AtomicReference<MediaMetadata> merged = new AtomicReference<>(baseline);
+        AtomicReference<ScheduledFuture<?>> watchdogRef = new AtomicReference<>();
+        Runnable finishSuccess = () -> {
+            if (!done.compareAndSet(false, true)) return;
+            ScheduledFuture<?> future = watchdogRef.get();
+            if (future != null) future.cancel(false);
+            if (operation.isAborted()) return;
+            callback.onResult(merged.get(), true);
+        };
+        try {
+            MetadataDetailSession.start(provider, detailQuery, externalId, operation.priority, new MetadataDetailSession.Listener() {
+                @Override
+                public void onResult(@Nullable MediaMetadata metadata, boolean failed) {
+                    if (done.get()) return;
+                    if (metadata == null) {
+                        if (done.compareAndSet(false, true)) {
+                            ScheduledFuture<?> future = watchdogRef.get();
+                            if (future != null) future.cancel(false);
+                            if (!operation.isAborted()) callback.onResult(null, false);
+                        }
+                        return;
+                    }
+                    if (watchdogRef.get() == null) {
+                        try {
+                            watchdogRef.set(watchdog.schedule(finishSuccess, MetadataEnrichmentPolicy.ENHANCEMENT_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                        } catch (Exception e) {
+                            Log.w(TAG, "安排增强看门狗失败: " + provider.id(), e);
+                            finishSuccess.run();
+                        }
+                    }
+                }
+
+                @Override
+                public void onEnhanced(MediaMetadata enhanced) {
+                    if (done.get() || enhanced == null) return;
+                    MediaMetadata next = MediaMetadataAggregator.applyEnhancementOnly(merged.get(), enhanced, provider.id());
+                    if (next != merged.get()) merged.set(next);
+                }
+
+                @Override
+                public void onEnhancementFinished() {
+                    finishSuccess.run();
+                }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "增强请求异常: " + provider.id() + " " + detailQuery.key, e);
+            if (done.compareAndSet(false, true) && !operation.isAborted()) callback.onResult(null, false);
+        }
+    }
+
+    /** 主来源详情成功后的共享收尾：记录主来源上下文、按配置聚合补位，并复用翻译、剧照回退与任务完成语义。 */
+    private void finishPrimaryDetailWithAggregation(LoadOperation operation, MetadataProvider provider, VodQuery detailQuery, MediaMetadata primary, long ttl, boolean deliverPrimary) {
+        if (isAborted(operation)) return;
+        List<MetadataProvider> providers = MetadataEnrichmentPolicy.primaryOrder(detailQuery, allProviders(), MetadataCache.getPreferredProvider(operation.query.key));
+        recordPrimaryContext(operation, detailQuery, provider, providers);
+        operation.latest.set(primary);
+        boolean supplementing = MediaMetadataAggregator.willSupplement(detailQuery, provider, primary, providers, allProviders(), operation.itemConfig);
+        if (supplementing) notifySupplementing(operation);
+        if (deliverPrimary) deliverNetwork(operation, primary);
+        try {
+            MediaMetadataAggregator.aggregate(detailQuery, provider, primary, providers, allProviders(), operation.priority, (searchProvider, searchQuery, searchPriority, searchCallback) -> MetadataSearchEngine.searchForAggregate(operation, searchProvider, searchQuery, searchPriority, searchCallback), operation.itemConfig, result -> onScrapeAggregated(operation, detailQuery, primary, operation.latest, ttl, supplementing, result, deliverPrimary));
+        } catch (Exception e) {
+            Log.w(TAG, "主来源成功后的聚合启动异常: " + provider.id() + " " + detailQuery.key, e);
+            MediaMetadataAggregator.Result fallback = new MediaMetadataAggregator.Result(primary, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), MetadataEnrichmentPolicy.needsKeySupplement(detailQuery, primary));
+            onScrapeAggregated(operation, detailQuery, primary, operation.latest, ttl, supplementing, fallback, deliverPrimary);
+        }
+    }
+
+    /** 刮削操作最终结果：按需翻译，写回详情缓存并主线程回调完成后收尾。 */
+    private void finalizeScrapeResult(LoadOperation operation, MediaMetadata result, long ttl) {
+        if (result == null) {
+            complete(operation);
+            return;
+        }
+        operation.latest.set(result);
+        if (!MetadataTranslator.willTranslate(result)) {
+            MetadataCache.putDetail(result, ttl);
+            deliverNetwork(operation, result);
+            complete(operation);
+            return;
+        }
+        MetadataTranslator.translate(result, operation.priority, translated -> {
+            if (isAborted(operation)) return;
+            operation.latest.set(translated);
+            MetadataCache.putDetail(translated, ttl);
+            deliverNetwork(operation, translated);
+            complete(operation);
+        });
+    }
+
+    /** 详情重试成功：主来源写回并更新锁定/映射，候补来源不替换锁定、按覆盖规则并入并写回主来源详情缓存。 */
+    private void handleRetryDetailSuccess(LoadOperation operation, MetadataProvider provider, VodQuery query, MetadataCandidate mapping, MediaMetadata detail, boolean primaryRole, boolean freshlyFetched) {
+        if (isAborted(operation)) return;
+        SearchRound ctx = MetadataSearchEngine.roundFromMapping(mapping, query);
+        if (isBlank(mapping.searchDirection)) {
+            mapping.searchDirection = ctx.direction;
+            mapping.searchKeyword = ctx.keyword;
+        }
+        int season = effectiveSeason(query, mapping);
+        mapping.season = season;
+        MediaMetadata tagged = freshlyFetched
+                ? MediaMetadataAggregator.tagFieldSources(detail, provider.id())
+                : MediaMetadataAggregator.ensureFieldSources(detail, provider.id());
+        if (isBlank(mapping.imdbId) && !isBlank(tagged.getImdbId())) mapping.imdbId = tagged.getImdbId();
+        VodQuery detailQuery = query.withSeason(season);
+        rememberImdb(detailQuery, tagged);
+        long ttl = MediaMetadataSetting.getCacheTtlMillis();
+        if (primaryRole) {
+            if (operation.legacyRetryFrom) {
+                MetadataCache.putResolvedMapping(provider.id(), query, mapping, ttl);
+                MetadataCache.putPreferredProvider(query.key, provider.id(), ttl);
+                MetadataCandidate lock = MetadataCache.getLock(query.key);
+                if (lock != null && lock.provider != null && !lock.provider.equals(provider.id())) MetadataCache.clearLock(query.key);
+            } else {
+                MetadataCandidate lock = MetadataCache.getLockCandidate(query);
+                if (lock != null && provider.id().equals(lock.provider)) MetadataCache.putManualBinding(query, mapping, ttl);
+                else MetadataCache.putResolvedMapping(provider.id(), query, mapping, ttl);
+            }
+            synchronized (lock) {
+                operation.retryTargetSucceeded = true;
+            }
+            recordSourceSuccess(operation, provider, provider.id() + " 主来源重试成功");
+            finishPrimaryDetailWithAggregation(operation, provider, detailQuery, tagged, ttl, true);
+            return;
+        }
+        MetadataCache.putMapping(provider.id(), query.key, mapping, ttl);
+        MediaMetadata baseline = operation.latest.get();
+        if (baseline == null) baseline = resolveCurrent(query).metadata;
+        MediaMetadata merged;
+        if (baseline == null) {
+            merged = tagged;
+        } else {
+            boolean override = operation.itemConfig != null && operation.itemConfig.isOverrideExisting();
+            merged = MediaMetadataAggregator.merge(baseline, tagged, provider, override);
+        }
+        operation.latest.set(merged);
+        recordSourceSuccess(operation, provider, provider.id() + " 候补来源重试成功");
+        finalizeScrapeResult(operation, merged, ttl);
+    }
+
+    /** 旧 retryFrom 目标来源失败后回落到自动顺序，并保留失败通知与失败诊断。 */
+    private void triggerLegacyFallback(LoadOperation operation) {
+        MediaMetadataService.Callback original = null;
+        for (Listener listener : operation.listeners) {
+            if (listener != null && !listener.cancelled) {
+                original = listener.callback;
+                break;
+            }
+        }
+        final String queryKey = operation.query.key;
+        final String targetId = operation.retryProviderId;
+        final MetadataSourceDiagnostics.Status targetStatus = isBlank(targetId) ? null : diagnostics.getStatus(queryKey, targetId);
+        final Vod vod = operation.vod;
+        discardOperation(queryKey);
+        if (original == null || vod == null) return;
+        final MediaMetadataService.Callback delegate = original;
+        final List<String> targetNames = isBlank(targetId) ? Collections.emptyList() : sourceNames(Collections.singletonList(targetId));
+        final List<String> fallbackFailed = new ArrayList<>();
+        final boolean[] finished = {false};
+        MediaMetadataService.Callback wrapper = new MediaMetadataService.Callback() {
+            @Override
+            public void onResult(@Nullable MediaMetadata metadata) {
+                if (metadata == null) return;
+                try {
+                    delegate.onResult(metadata);
+                } catch (Exception e) {
+                    Log.w(TAG, "旧重试回落结果回调异常", e);
+                }
+            }
+
+            @Override
+            public void onSupplementing() {
+                try {
+                    delegate.onSupplementing();
+                } catch (Exception e) {
+                    Log.w(TAG, "旧重试回落补位回调异常", e);
+                }
+            }
+
+            @Override
+            public void onSupplementFinished() {
+                try {
+                    delegate.onSupplementFinished();
+                } catch (Exception e) {
+                    Log.w(TAG, "旧重试回落补位结束回调异常", e);
+                }
+            }
+
+            @Override
+            public void onFailed(List<String> sources) {
+                if (sources == null) return;
+                for (String name : sources) {
+                    if (!isBlank(name) && !fallbackFailed.contains(name)) fallbackFailed.add(name);
+                }
+            }
+
+            @Override
+            public void onComplete() {
+                if (finished[0]) return;
+                finished[0] = true;
+                if (!isBlank(targetId) && targetStatus != null) {
+                    if (targetStatus.state == MetadataSourceDiagnostics.State.NO_RESULT) diagnostics.recordNoResult(queryKey, targetId, targetStatus.reason);
+                    else if (targetStatus.state == MetadataSourceDiagnostics.State.OK || targetStatus.state == MetadataSourceDiagnostics.State.UNKNOWN) {
+                        // 目标确实失败但未记录到状态时不覆盖回落结果
+                    } else diagnostics.recordFailure(queryKey, targetId, targetStatus.state, targetStatus.reason);
+                }
+                List<String> names = new ArrayList<>(targetNames);
+                for (String name : fallbackFailed) if (!names.contains(name)) names.add(name);
+                try {
+                    if (!names.isEmpty()) delegate.onFailed(names);
+                } catch (Exception e) {
+                    Log.w(TAG, "旧重试失败回调异常", e);
+                }
+                try {
+                    delegate.onComplete();
+                } catch (Exception e) {
+                    Log.w(TAG, "旧重试完成回调异常", e);
+                }
+            }
+        };
+        start(vod, wrapper, null, RequestScheduler.Priority.MANUAL, Mode.AUTO, null);
+    }
+
+    private void runRetryProvider(LoadOperation operation) {
+        MetadataProvider provider = providerById(operation.retryProviderId);
+        if (operation.isAborted()) return;
+        if (provider == null) {
+            failRetryOperation(operation, operation.retryProviderId, MetadataSourceDiagnostics.State.SEARCH_FAILED, "来源不存在", true);
+            return;
+        }
+        if (!provider.isAvailable()) {
+            MetadataSourceDiagnostics.State state = provider.requiresKey() && !provider.hasKey() ? MetadataSourceDiagnostics.State.MISSING_KEY : MetadataSourceDiagnostics.State.DISABLED;
+            failRetryOperation(operation, provider.id(), state, state == MetadataSourceDiagnostics.State.MISSING_KEY ? "未配置 Key" : "来源已关闭", true);
+            return;
+        }
+        ScrapeStep step = operation.retryStep == null ? ScrapeStep.ALL : operation.retryStep;
+        if (step == ScrapeStep.ENHANCEMENT && !provider.hasAsyncEnhancement()) {
+            failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "来源不支持异步增强", true);
+            return;
+        }
+        CurrentState current = resolveCurrent(operation.query);
+        if (current.metadata != null) operation.latest.set(current.metadata);
+        boolean primaryRole = operation.legacyRetryFrom || provider.id().equals(current.primaryProviderId);
+        switch (step) {
+            case ALL:
+                runRetryAll(operation, provider, current, primaryRole);
+                break;
+            case SEARCH:
+                runRetrySearch(operation, provider, current, primaryRole);
+                break;
+            case DETAIL:
+                runRetryDetail(operation, provider, primaryRole);
+                break;
+            case ENHANCEMENT:
+                runRetryEnhancement(operation, provider, current);
+                break;
+        }
+    }
+
+    private void runRetryAll(LoadOperation operation, MetadataProvider provider, CurrentState current, boolean primaryRole) {
+        VodQuery query = operation.query;
+        MetadataCandidate oldMapping = resolveProviderMapping(query, provider, current);
+        MetadataCache.clearProviderQuery(provider.id(), query.key);
+        deleteProviderDetailCaches(query, provider, oldMapping, oldMapping == null ? null : oldMapping.externalId);
+        searchForRetry(operation, provider, query, SearchMode.CHAIN, false, true, outcome -> {
+            if (operation.isAborted()) return;
+            if (outcome.failed) {
+                failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "搜索请求失败", true);
+                return;
+            }
+            MetadataCandidate candidate = outcome.picked;
+            if (candidate == null) {
+                diagnostics.recordNoResult(query.key, provider.id(), "无匹配候选");
+                failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.NO_RESULT, "无匹配候选", false);
+                return;
+            }
+            SearchRound round = outcome.round == null ? MetadataSearchEngine.mainSearchRound(query) : outcome.round;
+            candidate.searchDirection = round.direction;
+            candidate.searchKeyword = round.keyword;
+            MetadataCache.putMapping(provider.id(), query.key, candidate, MediaMetadataSetting.getCacheTtlMillis());
+            fetchDetailForRetry(operation, provider, query, candidate, true, (detail, failed) -> {
+                if (operation.isAborted()) return;
+                if (detail == null) {
+                    failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, failed ? "详情请求失败" : "详情无结果", true);
+                    return;
+                }
+                handleRetryDetailSuccess(operation, provider, query, candidate, detail, primaryRole, true);
+            });
+        });
+    }
+
+    private void runRetrySearch(LoadOperation operation, MetadataProvider provider, CurrentState current, boolean primaryRole) {
+        VodQuery query = operation.query;
+        MetadataCandidate oldMapping = resolveProviderMapping(query, provider, current);
+        MetadataCache.clearProviderSearch(provider.id(), query.key);
+        searchForRetry(operation, provider, query, SearchMode.CHAIN, false, true, outcome -> {
+            if (operation.isAborted()) return;
+            if (outcome.failed) {
+                failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "搜索请求失败", true);
+                return;
+            }
+            MetadataCandidate candidate = outcome.picked;
+            if (candidate == null) {
+                diagnostics.recordNoResult(query.key, provider.id(), "无匹配候选");
+                failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.NO_RESULT, "无匹配候选", false);
+                return;
+            }
+            SearchRound round = outcome.round == null ? MetadataSearchEngine.mainSearchRound(query) : outcome.round;
+            candidate.searchDirection = round.direction;
+            candidate.searchKeyword = round.keyword;
+            boolean sameMapping = oldMapping != null && !isBlank(oldMapping.externalId) && oldMapping.externalId.equals(candidate.externalId);
+            MetadataCache.putMapping(provider.id(), query.key, candidate, MediaMetadataSetting.getCacheTtlMillis());
+            int season = effectiveSeason(query, candidate);
+            MetadataCache.CacheEntry detailEntry = MetadataCache.get(MetadataCache.detailKey(provider.id(), candidate.externalId, season));
+            MediaMetadata existingDetail = MetadataCache.parseDetail(detailEntry);
+            if (sameMapping && existingDetail != null) {
+                handleRetryDetailSuccess(operation, provider, query, candidate, existingDetail, primaryRole, false);
+                return;
+            }
+            fetchDetailForRetry(operation, provider, query, candidate, true, (detail, failed) -> {
+                if (operation.isAborted()) return;
+                if (detail == null) {
+                    failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, failed ? "详情请求失败" : "详情无结果", true);
+                    return;
+                }
+                handleRetryDetailSuccess(operation, provider, query, candidate, detail, primaryRole, true);
+            });
+        });
+    }
+
+    private void runRetryDetail(LoadOperation operation, MetadataProvider provider, boolean primaryRole) {
+        VodQuery query = operation.query;
+        MetadataCandidate mapping = resolveProviderMapping(query, provider, null);
+        if (mapping == null || isBlank(mapping.externalId)) {
+            failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "缺少映射，请先重试搜索", true);
+            return;
+        }
+        deleteProviderDetailCaches(query, provider, mapping, mapping.externalId);
+        fetchDetailForRetry(operation, provider, query, mapping, true, (detail, failed) -> {
+            if (operation.isAborted()) return;
+            if (detail == null) {
+                failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, failed ? "详情请求失败" : "详情无结果", true);
+                return;
+            }
+            handleRetryDetailSuccess(operation, provider, query, mapping, detail, primaryRole, true);
+        });
+    }
+
+    private void runRetryEnhancement(LoadOperation operation, MetadataProvider provider, CurrentState current) {
+        VodQuery query = operation.query;
+        MetadataCandidate mapping = resolveProviderMapping(query, provider, current);
+        if (mapping == null || isBlank(mapping.externalId)) {
+            failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "缺少映射，请先重试搜索", true);
+            return;
+        }
+        MediaMetadata baseline = operation.latest.get();
+        if (baseline == null) baseline = current.metadata;
+        if (baseline == null) {
+            failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "暂无可合并资料", true);
+            return;
+        }
+        int season = effectiveSeason(query, mapping);
+        deleteProviderDetailCaches(query, provider, mapping, mapping.externalId);
+        operation.latest.set(baseline);
+        fetchEnhancementOnly(operation, provider, query.withSeason(season), mapping.externalId, baseline, (merged, success) -> {
+            if (operation.isAborted()) return;
+            if (!success || merged == null) {
+                failRetryOperation(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "增强请求失败", true);
+                return;
+            }
+            VodQuery detailQuery = query.withSeason(season);
+            rememberImdb(detailQuery, merged);
+            recordSourceSuccess(operation, provider, provider.id() + " 异步增强成功");
+            finalizeScrapeResult(operation, merged, MediaMetadataSetting.getCacheTtlMillis());
+        });
+    }
+
+    private void runSetPrimary(LoadOperation operation) {
+        MetadataProvider provider = providerById(operation.retryProviderId);
+        if (operation.isAborted()) return;
+        if (provider == null) {
+            failSetPrimary(operation, operation.retryProviderId, MetadataSourceDiagnostics.State.SEARCH_FAILED, "来源不存在", true);
+            return;
+        }
+        if (!provider.isAvailable()) {
+            MetadataSourceDiagnostics.State state = provider.requiresKey() && !provider.hasKey() ? MetadataSourceDiagnostics.State.MISSING_KEY : MetadataSourceDiagnostics.State.DISABLED;
+            failSetPrimary(operation, provider.id(), state, state == MetadataSourceDiagnostics.State.MISSING_KEY ? "未配置 Key" : "来源已关闭", true);
+            return;
+        }
+        VodQuery query = operation.query;
+        searchForRetry(operation, provider, query, SearchMode.CHAIN, false, true, outcome -> {
+            if (operation.isAborted()) return;
+            if (outcome.failed) {
+                failSetPrimary(operation, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "自动匹配搜索失败", true);
+                return;
+            }
+            MetadataCandidate candidate = outcome.picked;
+            if (candidate == null) {
+                diagnostics.recordNoResult(query.key, provider.id(), "无匹配候选");
+                failSetPrimary(operation, provider.id(), MetadataSourceDiagnostics.State.NO_RESULT, "无匹配候选", false);
+                return;
+            }
+            candidate.manual = true;
+            SearchRound round = outcome.round == null ? MetadataSearchEngine.mainSearchRound(query) : outcome.round;
+            candidate.searchDirection = round.direction;
+            candidate.searchKeyword = round.keyword;
+            candidate.season = query.season > 0 ? query.season : candidate.season;
+            int season = effectiveSeason(query, candidate);
+            VodQuery detailQuery = query.withSeason(season);
+            MetadataCache.CacheEntry entry = MetadataCache.get(MetadataCache.detailKey(provider.id(), candidate.externalId, season));
+            MediaMetadata cached = entry != null && entry.isFresh(System.currentTimeMillis()) ? MetadataCache.parseDetail(entry) : null;
+            if (cached != null) {
+                onSetPrimaryDetail(operation, provider, candidate, detailQuery, cached, false);
+                return;
+            }
+            fetchDetailForRetry(operation, provider, query, candidate, true, (detail, failed) -> {
+                if (operation.isAborted()) return;
+                if (detail == null) {
+                    failSetPrimary(operation, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, failed ? "详情请求失败" : "详情无结果", true);
+                    return;
+                }
+                onSetPrimaryDetail(operation, provider, candidate, detailQuery, detail, true);
+            });
+        });
+    }
+
+    private void failSetPrimary(LoadOperation operation, @Nullable String providerId, MetadataSourceDiagnostics.State state, String reason, boolean recordDiagnostic) {
+        if (!isBlank(providerId)) {
+            if (recordDiagnostic) diagnostics.recordFailure(operation.query.key, providerId, state, reason);
+            markOperationFailed(operation, providerId);
+        }
+        complete(operation);
+    }
+
+    private void onSetPrimaryDetail(LoadOperation operation, MetadataProvider provider, MetadataCandidate candidate, VodQuery detailQuery, MediaMetadata detail, boolean freshlyFetched) {
+        if (operation.isAborted()) return;
+        MediaMetadata primary = freshlyFetched
+                ? MediaMetadataAggregator.tagFieldSources(detail, provider.id())
+                : MediaMetadataAggregator.ensureFieldSources(detail, provider.id());
+        VodQuery query = operation.query;
+        long ttl = MediaMetadataSetting.getCacheTtlMillis();
+        if (isBlank(candidate.imdbId) && !isBlank(primary.getImdbId())) candidate.imdbId = primary.getImdbId();
+        candidate.season = effectiveSeason(query, candidate);
+        MetadataCache.putManualBinding(query, candidate, ttl);
+        rememberImdb(detailQuery, primary);
+        recordSourceSuccess(operation, provider, provider.id() + " 设为主来源成功");
+        finishPrimaryDetailWithAggregation(operation, provider, detailQuery, primary, ttl, true);
+    }
+
+    private void runReaggregate(LoadOperation operation) {
+        CurrentState current = resolveCurrent(operation.query);
+        MediaMetadata baseline = current.metadata;
+        if (baseline == null) {
+            complete(operation);
+            return;
+        }
+        MetadataProvider primaryProvider = providerById(baseline.getProvider());
+        if (primaryProvider == null) primaryProvider = current.provider;
+        if (primaryProvider == null) {
+            complete(operation);
+            return;
+        }
+        VodQuery query = operation.query;
+        VodQuery detailQuery = baseline.getSeason() > 0 ? query.withSeason(baseline.getSeason())
+                : (current.mapping != null ? query.withSeason(effectiveSeason(query, current.mapping)) : query);
+        MediaMetadata ensured = MediaMetadataAggregator.ensureFieldSources(baseline, primaryProvider.id());
+        long ttl = MediaMetadataSetting.getCacheTtlMillis();
+        finishPrimaryDetailWithAggregation(operation, primaryProvider, detailQuery, ensured, ttl, false);
+    }
+
+    private void onScrapeAggregated(LoadOperation operation, VodQuery detailQuery, MediaMetadata primary, AtomicReference<MediaMetadata> latestRef, long ttl, boolean supplementing, MediaMetadataAggregator.Result result, boolean primaryDelivered) {
+        handleAggregatedResult(operation, detailQuery, primary, latestRef, ttl, supplementing, result, primaryDelivered);
+    }
+
+    /** 汇总 Provider 可用性、条目配置角色/顺序、最近诊断、能力与字段贡献，供刮削面板展示。 */
+    private ScrapeState buildScrapeState(VodQuery query) {
+        List<MetadataProvider> all = allProviders();
+        ScrapeConfig config = MetadataCache.getItemConfig(query);
+        CurrentState current = resolveCurrent(query);
+        MediaMetadata metadata = current.metadata;
+        String primaryId = current.primaryProviderId;
+        if (primaryId.isEmpty() && metadata != null) primaryId = metadata.getProvider();
+        MetadataProvider primaryProvider = providerById(primaryId);
+        List<MetadataProvider> ordered = MetadataEnrichmentPolicy.primaryOrder(query, all, MetadataCache.getPreferredProvider(query.key));
+        List<MetadataProvider> secondaries;
+        if (config != null) {
+            secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, ordered, all, MetadataEnrichmentPolicy.supplementPriorities(query, metadata), config);
+        } else if (primaryProvider != null) {
+            secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, ordered, all, MetadataEnrichmentPolicy.supplementPriorities(query, metadata), null);
+        } else {
+            secondaries = Collections.emptyList();
+        }
+        Map<String, Integer> orderIndex = new HashMap<>();
+        for (int i = 0; i < secondaries.size(); i++) orderIndex.put(secondaries.get(i).id(), i);
+        Map<String, String> fieldSources = metadata == null ? Collections.emptyMap() : metadata.getFieldSources();
+        Map<String, List<String>> fieldsByProvider = new HashMap<>();
+        for (String key : MediaMetadata.TRACKED_FIELDS) {
+            String providerId = fieldSources.get(key);
+            if (isBlank(providerId)) continue;
+            String trimmed = providerId.trim();
+            List<String> list = fieldsByProvider.get(trimmed);
+            if (list == null) {
+                list = new ArrayList<>();
+                fieldsByProvider.put(trimmed, list);
+            }
+            list.add(key);
+        }
+        Map<String, MetadataSourceDiagnostics.Status> snapshot = diagnostics.snapshot(query.key);
+        List<ScrapeSourceInfo> sources = new ArrayList<>();
+        for (MetadataProvider provider : all) {
+            String id = provider.id();
+            MetadataProviderInfo.State state = stateOf(provider);
+            boolean primary = id.equals(primaryId);
+            Integer index = orderIndex.get(id);
+            ScrapeSourceInfo.Role role;
+            if (primary) role = ScrapeSourceInfo.Role.PRIMARY;
+            else if (state != MetadataProviderInfo.State.AVAILABLE) role = ScrapeSourceInfo.Role.DISABLED;
+            else if (index != null) role = ScrapeSourceInfo.Role.SECONDARY;
+            else role = ScrapeSourceInfo.Role.INACTIVE;
+            int secondaryOrder = role == ScrapeSourceInfo.Role.SECONDARY && index != null ? index : -1;
+            boolean enabled = state == MetadataProviderInfo.State.AVAILABLE && (primary || role == ScrapeSourceInfo.Role.SECONDARY);
+            MetadataSourceDiagnostics.Status diagnostic = snapshot.get(id);
+            ScrapeSourceInfo.Status status;
+            String reason = "";
+            if (diagnostic != null) {
+                status = toScrapeStatus(diagnostic.getState());
+                reason = diagnostic.getReason();
+            } else if (state == MetadataProviderInfo.State.MISSING_KEY) {
+                status = ScrapeSourceInfo.Status.MISSING_KEY;
+                reason = "未配置 Key";
+            } else if (state == MetadataProviderInfo.State.DISABLED) {
+                status = ScrapeSourceInfo.Status.DISABLED;
+                reason = "来源已关闭";
+            } else {
+                status = ScrapeSourceInfo.Status.UNKNOWN;
+            }
+            boolean lastFailed = diagnostic != null && diagnostic.isFailure();
+            String statusText = isBlank(reason) ? defaultStatusText(status) : reason;
+            List<String> fields = fieldsByProvider.get(id);
+            sources.add(new ScrapeSourceInfo(id, provider.sourceName(), state, role, secondaryOrder, enabled, provider.capabilities(), lastFailed, status, statusText, fields));
+        }
+        return new ScrapeState(primaryId, primaryId.isEmpty() ? "" : sourceName(primaryId), config != null && config.isOverrideExisting(), sources, metadata);
+    }
+
+    private static ScrapeSourceInfo.Status toScrapeStatus(MetadataSourceDiagnostics.State state) {
+        if (state == null) return ScrapeSourceInfo.Status.UNKNOWN;
+        switch (state) {
+            case OK:
+                return ScrapeSourceInfo.Status.OK;
+            case NO_RESULT:
+                return ScrapeSourceInfo.Status.NO_RESULT;
+            case SEARCH_FAILED:
+                return ScrapeSourceInfo.Status.SEARCH_FAILED;
+            case DETAIL_FAILED:
+                return ScrapeSourceInfo.Status.DETAIL_FAILED;
+            case DISABLED:
+                return ScrapeSourceInfo.Status.DISABLED;
+            case MISSING_KEY:
+                return ScrapeSourceInfo.Status.MISSING_KEY;
+            default:
+                return ScrapeSourceInfo.Status.UNKNOWN;
+        }
+    }
+
+    private static String defaultStatusText(ScrapeSourceInfo.Status status) {
+        switch (status) {
+            case OK:
+                return "已命中";
+            case NO_RESULT:
+                return "无结果";
+            case SEARCH_FAILED:
+                return "搜索失败";
+            case DETAIL_FAILED:
+                return "详情失败";
+            case DISABLED:
+                return "已关闭";
+            case MISSING_KEY:
+                return "未配置 Key";
+            default:
+                return "待尝试";
+        }
+    }
+
+    /** 清除条目锁定、配置、映射、搜索未命中与这些映射/锁定指向的详情缓存。 */
+    private void clearEntryCaches(VodQuery query) {
+        List<MetadataProvider> all = allProviders();
+        List<String> ids = new ArrayList<>(all.size());
+        for (MetadataProvider provider : all) ids.add(provider.id());
+        Set<String> detailKeys = new HashSet<>();
+        addDetailKeysFor(detailKeys, query, MetadataCache.getLockCandidate(query));
+        addDetailKeysFor(detailKeys, query, MetadataCache.getLock(query.key));
+        if (!isBlank(query.itemKey)) {
+            addDetailKeysFor(detailKeys, query, MetadataCache.getItemLock(query.itemKey));
+            addDetailKeysFor(detailKeys, query, MetadataCache.getItemMap(query.itemKey));
+        }
+        for (String id : ids) addDetailKeysFor(detailKeys, query, MetadataCache.getMappingCandidate(query, id));
+        MediaMetadata currentMetadata = resolveCurrent(query).metadata;
+        if (currentMetadata != null && !isBlank(currentMetadata.getProvider()) && !isBlank(currentMetadata.getExternalId())) {
+            MetadataCandidate direct = new MetadataCandidate();
+            direct.provider = currentMetadata.getProvider();
+            direct.externalId = currentMetadata.getExternalId();
+            direct.season = currentMetadata.getSeason();
+            addDetailKeysFor(detailKeys, query, direct);
+        }
+        MetadataCache.deleteItemConfig(query);
+        MetadataCache.deletePreferred(query.key);
+        MetadataCache.clearLock(query.key);
+        if (!isBlank(query.itemKey)) {
+            MetadataCache.deleteItemLock(query.itemKey);
+            MetadataCache.deleteItemMap(query.itemKey);
+        }
+        MetadataCache.clearQuery(query.key, ids);
+        for (String key : detailKeys) MetadataCache.delete(key);
+    }
+
+    private static void addDetailKeysFor(Set<String> keys, VodQuery query, @Nullable MetadataCandidate candidate) {
+        if (candidate == null || isBlank(candidate.provider) || isBlank(candidate.externalId)) return;
+        String providerId = candidate.provider.trim();
+        String externalId = candidate.externalId.trim();
+        int season = candidate.season > 0 ? candidate.season : (query == null ? 0 : query.season);
+        keys.add(MetadataCache.detailKey(providerId, externalId, season));
+        if (query != null && query.season > 0) keys.add(MetadataCache.detailKey(providerId, externalId, query.season));
+        if (candidate.season > 0) keys.add(MetadataCache.detailKey(providerId, externalId, candidate.season));
     }
 
 }
