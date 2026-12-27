@@ -20,12 +20,20 @@ final class MetadataCache {
     static final String KIND_MISS = "miss";
     static final String KIND_LOCK = "lock";
     static final String KIND_ALIAS = "alias";
+    static final String KIND_IMDB = "imdb";
+    /** 指定源重试成功后写入的主源偏好，只影响主源选择顺序，不锁死来源。 */
+    static final String KIND_PREFERRED = "preferred";
+    /** 分集剧照回退的短期未命中记录，不影响该来源在常规匹配中的缓存。 */
+    static final String KIND_STILLS_MISS = "stills_miss";
 
     static final long SEARCH_TTL_MS = 24L * 60L * 60L * 1000L;
     static final long MISS_TTL_MS = 60L * 60L * 1000L;
     static final long MAX_DETAIL_TTL_MS = 180L * 24L * 60L * 60L * 1000L;
     static final long ALIAS_TTL_MS = 30L * 24L * 60L * 60L * 1000L;
     static final long ALIAS_MISS_TTL_MS = 6L * 60L * 60L * 1000L;
+    static final long IMDB_TTL_MS = 30L * 24L * 60L * 60L * 1000L;
+    static final long IMDB_MISS_TTL_MS = 6L * 60L * 60L * 1000L;
+    static final long STILLS_MISS_TTL_MS = 60L * 60L * 1000L;
 
     private static final int L1_MAX = 128;
     private static volatile Map<String, CacheEntry> l1;
@@ -34,7 +42,7 @@ final class MetadataCache {
     }
 
     /** 详情缓存版本：新增字段（如分集资料、多源短评）或聚合补位规则变化时递增，旧缓存自动失效重新拉取。 */
-    static final String DETAIL_VERSION = "v9";
+    static final String DETAIL_VERSION = "v10";
 
     static String detailKey(String provider, String externalId, int season) {
         return "detail:" + DETAIL_VERSION + ":" + provider + ":" + externalId + (season > 0 ? ":s" + season : "");
@@ -49,7 +57,16 @@ final class MetadataCache {
     }
 
     static String missKey(String provider, String queryKey) {
-        return "miss:v3:" + provider + ":" + queryKey;
+        return "miss:v4:" + provider + ":" + queryKey;
+    }
+
+    static String stillsMissKey(String provider, String queryKey) {
+        return "stills-miss:v1:" + provider + ":" + queryKey;
+    }
+
+    /** 主源偏好键：指定源重试成功后随详情 TTL 过期，不做永久锁定。 */
+    static String preferredKey(String queryKey) {
+        return "preferred:" + queryKey;
     }
 
     /** 归一化后为空（如纯符号片名）时返回 null，避免不同符号片名共用同一个 alias 键。 */
@@ -79,6 +96,29 @@ final class MetadataCache {
         put(key, KIND_ALIAS, TitleMatcher.normalize(title), KIND_ALIAS, value, now, now + ttl);
     }
 
+    /** IMDb 编号缓存键：片名归一化后加年份，避免同名不同年条目串号。 */
+    static String imdbKey(String title, int year) {
+        String normalized = TitleMatcher.normalize(title);
+        return normalized.isEmpty() ? null : "imdb:v1:" + normalized + ":" + Math.max(0, year);
+    }
+
+    static String getImdbId(String title, int year) {
+        String key = imdbKey(title, year);
+        if (key == null) return null;
+        CacheEntry entry = get(key);
+        if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
+        return entry.payloadJson == null ? "" : entry.payloadJson;
+    }
+
+    static void putImdbId(String title, int year, String imdbId) {
+        String key = imdbKey(title, year);
+        if (key == null) return;
+        String value = imdbId == null ? "" : imdbId.trim().toLowerCase(java.util.Locale.ROOT);
+        long now = System.currentTimeMillis();
+        long ttl = value.isEmpty() ? IMDB_MISS_TTL_MS : IMDB_TTL_MS;
+        put(key, KIND_IMDB, TitleMatcher.normalize(title), KIND_IMDB, value, now, now + ttl);
+    }
+
     static String lockKey(String queryKey) {
         return "lock:" + queryKey;
     }
@@ -97,11 +137,46 @@ final class MetadataCache {
     /** 清掉某个条目的搜索、映射与未命中结果，供重新匹配使用；详情与手动锁定不受影响。 */
     static void clearQuery(String queryKey, List<String> providers) {
         if (queryKey == null || queryKey.isEmpty() || providers == null) return;
-        for (String provider : providers) {
-            delete(mappingKey(provider, queryKey));
-            delete(searchKey(provider, queryKey));
-            delete(missKey(provider, queryKey));
-        }
+        for (String provider : providers) clearProviderQuery(provider, queryKey);
+    }
+
+    /** 只清单个来源的搜索、映射与未命中缓存，供指定源重试使用，不污染其它来源缓存。 */
+    static void clearProviderQuery(String provider, String queryKey) {
+        if (provider == null || provider.isEmpty() || queryKey == null || queryKey.isEmpty()) return;
+        delete(mappingKey(provider, queryKey));
+        delete(searchKey(provider, queryKey));
+        delete(missKey(provider, queryKey));
+        delete(stillsMissKey(provider, queryKey));
+    }
+
+    static void clearLock(String queryKey) {
+        delete(lockKey(queryKey));
+    }
+
+    static void putPreferredProvider(String queryKey, String providerId, long ttlMillis) {
+        if (queryKey == null || queryKey.isEmpty() || providerId == null || providerId.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        long ttl = Math.max(0, Math.min(ttlMillis, MAX_DETAIL_TTL_MS));
+        put(preferredKey(queryKey), providerId, "", KIND_PREFERRED, providerId, now, now + ttl);
+    }
+
+    static String getPreferredProvider(String queryKey) {
+        if (queryKey == null || queryKey.isEmpty()) return null;
+        CacheEntry entry = get(preferredKey(queryKey));
+        if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
+        String value = entry.payloadJson == null ? "" : entry.payloadJson.trim();
+        return value.isEmpty() ? null : value;
+    }
+
+    static void putStillsMiss(String provider, String queryKey) {
+        if (provider == null || provider.isEmpty() || queryKey == null || queryKey.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        put(stillsMissKey(provider, queryKey), provider, "", KIND_STILLS_MISS, "", now, now + STILLS_MISS_TTL_MS);
+    }
+
+    static boolean hasFreshStillsMiss(String provider, String queryKey) {
+        CacheEntry entry = get(stillsMissKey(provider, queryKey));
+        return entry != null && entry.isFresh(System.currentTimeMillis());
     }
 
     static void delete(String key) {
@@ -155,6 +230,7 @@ final class MetadataCache {
 
     static void clear() {
         l1().clear();
+        ImdbDictionary.clearMemory();
         try {
             AppDatabase.get().getMediaMetadataDao().deleteAll();
         } catch (Throwable ignored) {
@@ -238,6 +314,7 @@ final class MetadataCache {
                     .runtimeMinutes(dto.runtimeMinutes)
                     .provider(dto.provider)
                     .externalId(dto.externalId)
+                    .imdbId(dto.imdbId)
                     .attribution(dto.attribution)
                     .fetchedAt(dto.fetchedAt)
                     .build();
@@ -267,6 +344,7 @@ final class MetadataCache {
             MetadataCandidate candidate = new MetadataCandidate();
             candidate.provider = dto.provider;
             candidate.externalId = dto.externalId;
+            candidate.imdbId = dto.imdbId;
             candidate.mediaType = dto.mediaType;
             candidate.title = dto.title;
             candidate.originalTitle = dto.originalTitle;
@@ -294,6 +372,7 @@ final class MetadataCache {
         CandidateDto dto = new CandidateDto();
         dto.provider = candidate.provider;
         dto.externalId = candidate.externalId;
+        dto.imdbId = candidate.imdbId;
         dto.mediaType = candidate.mediaType;
         dto.title = candidate.title;
         dto.originalTitle = candidate.originalTitle;
@@ -353,6 +432,7 @@ final class MetadataCache {
         dto.runtimeMinutes = metadata.getRuntimeMinutes();
         dto.provider = metadata.getProvider();
         dto.externalId = metadata.getExternalId();
+        dto.imdbId = metadata.getImdbId();
         dto.attribution = metadata.getAttribution();
         dto.fetchedAt = metadata.getFetchedAt();
         return App.gson().toJson(dto);
@@ -389,6 +469,7 @@ final class MetadataCache {
 
         String provider;
         String externalId;
+        String imdbId;
         String mediaType;
         String title;
         String originalTitle;
@@ -447,6 +528,7 @@ final class MetadataCache {
         int runtimeMinutes;
         String provider;
         String externalId;
+        String imdbId;
         String attribution;
         long fetchedAt;
     }

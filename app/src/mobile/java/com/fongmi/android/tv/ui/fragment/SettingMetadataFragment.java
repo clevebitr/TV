@@ -19,6 +19,8 @@ import com.fongmi.android.tv.utils.Notify;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
 
+import java.util.function.Consumer;
+
 public class SettingMetadataFragment extends BaseFragment {
 
     private FragmentSettingMetadataBinding mBinding;
@@ -46,12 +48,14 @@ public class SettingMetadataFragment extends BaseFragment {
         mBinding.override.setOnSwitchChangedListener(MediaMetadataSetting::putOverride);
         mBinding.translate.setOnSwitchChangedListener(MediaMetadataSetting::putTranslateEnabled);
         mBinding.tmdb.setOnSwitchChangedListener(MediaMetadataSetting::putTmdbEnabled);
+        mBinding.omdb.setOnSwitchChangedListener(MediaMetadataSetting::putOmdbEnabled);
         mBinding.bangumi.setOnSwitchChangedListener(MediaMetadataSetting::putBangumiEnabled);
         mBinding.anilist.setOnSwitchChangedListener(MediaMetadataSetting::putAniListEnabled);
         mBinding.tvmaze.setOnSwitchChangedListener(MediaMetadataSetting::putTvMazeEnabled);
         mBinding.wikidata.setOnSwitchChangedListener(MediaMetadataSetting::putWikidataEnabled);
         mBinding.douban.setOnSwitchChangedListener(MediaMetadataSetting::putDoubanEnabled);
         mBinding.tmdbKey.setOnClickListener(this::onTmdbKey);
+        mBinding.omdbKey.setOnClickListener(this::onOmdbKey);
         mBinding.cacheDays.setOnClickListener(this::onCacheDays);
         mBinding.clearCache.setOnClickListener(this::onClearCache);
     }
@@ -61,29 +65,38 @@ public class SettingMetadataFragment extends BaseFragment {
         mBinding.override.setChecked(MediaMetadataSetting.isOverride());
         mBinding.translate.setChecked(MediaMetadataSetting.isTranslateEnabled());
         mBinding.tmdb.setChecked(MediaMetadataSetting.isTmdbEnabled());
+        mBinding.omdb.setChecked(MediaMetadataSetting.isOmdbEnabled());
         mBinding.bangumi.setChecked(MediaMetadataSetting.isBangumiEnabled());
         mBinding.anilist.setChecked(MediaMetadataSetting.isAniListEnabled());
         mBinding.tvmaze.setChecked(MediaMetadataSetting.isTvMazeEnabled());
         mBinding.wikidata.setChecked(MediaMetadataSetting.isWikidataEnabled());
         mBinding.douban.setChecked(MediaMetadataSetting.isDoubanEnabled());
         mBinding.tmdbKey.setValue(MediaMetadataSetting.getTmdbKey().isEmpty() ? getString(R.string.metadata_tmdb_key_empty) : getString(R.string.metadata_tmdb_key_set));
+        mBinding.omdbKey.setValue(MediaMetadataSetting.getOmdbKey().isEmpty() ? getString(R.string.metadata_omdb_key_empty) : getString(R.string.metadata_omdb_key_set));
         mBinding.cacheDays.setValue(getString(R.string.metadata_cache_days_value, MediaMetadataSetting.getCacheDays()));
     }
 
     private void onTmdbKey(View view) {
+        editKey(R.string.metadata_tmdb_key, R.string.metadata_tmdb_key_hint, MediaMetadataSetting.getTmdbKey(), MediaMetadataSetting::putTmdbKey);
+    }
+
+    private void onOmdbKey(View view) {
+        editKey(R.string.metadata_omdb_key, R.string.metadata_omdb_key_hint, MediaMetadataSetting.getOmdbKey(), MediaMetadataSetting::putOmdbKey);
+    }
+
+    private void editKey(int titleRes, int hintRes, String key, Consumer<String> setter) {
         DialogSingleInputBinding binding = DialogSingleInputBinding.inflate(getLayoutInflater());
-        binding.input.setHint(R.string.metadata_tmdb_key_hint);
+        binding.input.setHint(hintRes);
         binding.input.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
         binding.text.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        String key = MediaMetadataSetting.getTmdbKey();
         binding.text.setText(key);
         binding.text.setSelection(TextUtils.isEmpty(key) ? 0 : key.length());
         new MaterialAlertDialogBuilder(requireActivity())
-                .setTitle(R.string.metadata_tmdb_key)
+                .setTitle(titleRes)
                 .setView(binding.getRoot())
                 .setPositiveButton(R.string.dialog_positive, (dialog, which) -> {
                     CharSequence text = binding.text.getText();
-                    MediaMetadataSetting.putTmdbKey(text == null ? "" : text.toString());
+                    setter.accept(text == null ? "" : text.toString());
                     refresh();
                 })
                 .setNegativeButton(R.string.dialog_negative, null)

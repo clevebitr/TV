@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,6 +48,12 @@ final class WikidataProvider implements MetadataProvider {
     @Override
     public boolean isAvailable() {
         return MediaMetadataSetting.isWikidataEnabled();
+    }
+
+    @Override
+    public Set<MetadataCapability> capabilities() {
+        // 详情 P345 回传 IMDb 编号，无短评与分集剧照
+        return EnumSet.of(MetadataCapability.IMDB_ID);
     }
 
     @Override
@@ -197,9 +204,11 @@ final class WikidataProvider implements MetadataProvider {
             candidate.mediaType = mediaType;
             candidate.title = title;
             candidate.originalTitle = "";
+            candidate.imdbId = ImdbDictionary.normalizeId(claimString(claims, "P345"));
             candidate.year = year;
             candidate.area = "";
             candidate.score = TitleMatcher.score(query, title, "", year, mediaType, "");
+            if (!query.imdbId.isEmpty() && query.imdbId.equals(candidate.imdbId)) candidate.score = Math.max(candidate.score, 100.0);
             candidate.season = query.season;
             candidates.add(candidate);
         }
@@ -229,6 +238,7 @@ final class WikidataProvider implements MetadataProvider {
         item.year = TitleMatcher.parseYear(claimTime(claims, "P577"));
         item.runtime = parseQuantity(claimQuantity(claims, "P2047"));
         item.poster = imageUrl(claimString(claims, "P18"));
+        item.imdbId = ImdbDictionary.normalizeId(claimString(claims, "P345"));
 
         item.directorIds.addAll(claimItems(claims, "P57"));
         item.writerIds.addAll(claimItems(claims, "P58"));
@@ -358,6 +368,7 @@ final class WikidataProvider implements MetadataProvider {
                 .season(query.season)
                 .provider(ID)
                 .externalId(item.externalId)
+                .imdbId(item.imdbId)
                 .attribution(ATTRIBUTION)
                 .fetchedAt(System.currentTimeMillis())
                 .build();
@@ -499,6 +510,7 @@ final class WikidataProvider implements MetadataProvider {
     private static final class ParsedItem {
 
         String externalId = "";
+        String imdbId = "";
         String title = "";
         String englishTitle = "";
         String wikiTitle = "";

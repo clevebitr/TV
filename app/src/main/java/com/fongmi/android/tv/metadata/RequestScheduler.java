@@ -69,7 +69,7 @@ final class RequestScheduler {
         return switch (provider == null ? "" : provider) {
             case "tmdb" -> 4.0;
             case "tvmaze" -> 2.0;
-            case "anilist", "douban" -> 0.5;
+            case "anilist", "douban", "omdb" -> 0.5;
             default -> 1.0;
         };
     }
@@ -217,8 +217,8 @@ final class RequestScheduler {
                         }
                         break;
                     }
-                    // 403/418/451 多为反爬拦截，直接触发熔断，避免继续请求加重封禁
-                    if (code == 403 || code == 418 || code == 451) {
+                    // 401/403 多为无效 Key 或拒绝访问，418/451 多为反爬拦截，直接触发本 Provider 熔断
+                    if (code == 401 || code == 403 || code == 418 || code == 451) {
                         consecutiveFailures = CIRCUIT_FAILURE_THRESHOLD - 1;
                         break;
                     }

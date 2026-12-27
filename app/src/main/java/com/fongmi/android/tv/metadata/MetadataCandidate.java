@@ -5,6 +5,7 @@ final class MetadataCandidate {
 
     String provider;
     String externalId;
+    String imdbId;
     String mediaType;
     String title;
     String originalTitle;

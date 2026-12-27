@@ -9,6 +9,8 @@ public class MediaMetadataSetting {
     public static final String KEY_ENRICH_ENABLED = "metadata_enrich_enabled";
     public static final String KEY_TMDB_KEY = "metadata_tmdb_key";
     public static final String KEY_TMDB_ENABLED = "metadata_tmdb_enabled";
+    public static final String KEY_OMDB_KEY = "metadata_omdb_key";
+    public static final String KEY_OMDB_ENABLED = "metadata_omdb_enabled";
     public static final String KEY_BANGUMI_ENABLED = "metadata_bangumi_enabled";
     public static final String KEY_ANILIST_ENABLED = "metadata_anilist_enabled";
     public static final String KEY_TVMAZE_ENABLED = "metadata_tvmaze_enabled";
@@ -56,6 +58,26 @@ public class MediaMetadataSetting {
 
     public static void putTmdbEnabled(boolean enabled) {
         Prefers.put(KEY_TMDB_ENABLED, enabled);
+    }
+
+    public static String getOmdbKey() {
+        String key = Prefers.getString(KEY_OMDB_KEY, "");
+        return key == null ? "" : key.trim();
+    }
+
+    public static void putOmdbKey(String key) {
+        String value = key == null ? "" : key.trim();
+        if (value.equals(getOmdbKey())) return;
+        Prefers.put(KEY_OMDB_KEY, value);
+        clearCache();
+    }
+
+    public static boolean isOmdbEnabled() {
+        return Prefers.getBoolean(KEY_OMDB_ENABLED, true);
+    }
+
+    public static void putOmdbEnabled(boolean enabled) {
+        Prefers.put(KEY_OMDB_ENABLED, enabled);
     }
 
     public static boolean isBangumiEnabled() {

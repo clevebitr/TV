@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -48,8 +49,19 @@ final class TmdbProvider implements MetadataProvider {
     }
 
     @Override
-    public boolean providesReviews() {
+    public Set<MetadataCapability> capabilities() {
+        // 季级详情带分集与剧照，详情带短评与 external_ids.imdb_id
+        return EnumSet.of(MetadataCapability.REVIEWS, MetadataCapability.EPISODES, MetadataCapability.EPISODE_STILLS, MetadataCapability.IMDB_ID);
+    }
+
+    @Override
+    public boolean requiresKey() {
         return true;
+    }
+
+    @Override
+    public boolean hasKey() {
+        return !MediaMetadataSetting.getTmdbKey().isEmpty();
     }
 
     @Override
@@ -399,6 +411,8 @@ final class TmdbProvider implements MetadataProvider {
 
         String contentRating = parseContentRating(root);
         List<MediaComment> comments = parseReviews(root);
+        JsonObject externalIds = JsonSupport.obj(root, "external_ids");
+        String imdbId = ImdbDictionary.normalizeId(JsonSupport.str(externalIds, "imdb_id"));
 
         return MediaMetadata.builder()
                 .title(title)
@@ -422,6 +436,7 @@ final class TmdbProvider implements MetadataProvider {
                 .season(query.season)
                 .provider(ID)
                 .externalId(externalId)
+                .imdbId(imdbId)
                 .attribution(ATTRIBUTION)
                 .fetchedAt(System.currentTimeMillis());
     }

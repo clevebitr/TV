@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -104,8 +105,9 @@ final class AniListProvider implements MetadataProvider {
     }
 
     @Override
-    public boolean providesReviews() {
-        return true;
+    public Set<MetadataCapability> capabilities() {
+        // 详情附带 reviews，无分集剧照
+        return EnumSet.of(MetadataCapability.REVIEWS);
     }
 
     @Override

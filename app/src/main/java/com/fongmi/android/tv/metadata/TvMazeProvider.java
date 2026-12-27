@@ -9,7 +9,9 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 import okhttp3.HttpUrl;
 import okhttp3.Request;
@@ -42,6 +44,12 @@ final class TvMazeProvider implements MetadataProvider {
     @Override
     public boolean isAvailable() {
         return MediaMetadataSetting.isTvMazeEnabled();
+    }
+
+    @Override
+    public Set<MetadataCapability> capabilities() {
+        // 季级分集带剧照，详情带 externals.imdb，无短评
+        return EnumSet.of(MetadataCapability.EPISODES, MetadataCapability.EPISODE_STILLS, MetadataCapability.IMDB_ID);
     }
 
     @Override
@@ -396,6 +404,8 @@ final class TvMazeProvider implements MetadataProvider {
         JsonObject ratingObject = JsonSupport.obj(root, "rating");
         double average = JsonSupport.dbl(ratingObject, "average");
         Double rating = average > 0 ? average : null;
+        JsonObject externals = JsonSupport.obj(root, "externals");
+        String imdbId = ImdbDictionary.normalizeId(JsonSupport.str(externals, "imdb"));
 
         return MediaMetadata.builder()
                 .title(title)
@@ -418,6 +428,7 @@ final class TvMazeProvider implements MetadataProvider {
                 .season(query.season)
                 .provider(ID)
                 .externalId(externalId)
+                .imdbId(imdbId)
                 .attribution(ATTRIBUTION)
                 .fetchedAt(System.currentTimeMillis());
     }

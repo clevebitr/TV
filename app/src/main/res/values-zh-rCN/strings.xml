@@ -23,6 +23,9 @@
     <string name="detail_content">简介：<xliff:g name="name">%s</xliff:g></string>
     <string name="detail_desc">简介</string>
     <string name="detail_rating">评分</string>
+    <string name="detail_runtime">时长：%1$d 分钟</string>
+    <string name="detail_rated">分级：%1$s</string>
+    <string name="detail_rating_count">%1$s 人评价</string>
     <string name="detail_cast">演员</string>
     <string name="detail_comments">短评</string>
     <string name="detail_comments_expand">展开全部短评</string>
@@ -855,6 +858,11 @@
     <string name="metadata_tmdb_key_empty">未设置</string>
     <string name="metadata_tmdb_key_set">已设置</string>
     <string name="metadata_tmdb_key_hint">输入 TMDB v3 API Key</string>
+    <string name="metadata_omdb_enabled">OMDb</string>
+    <string name="metadata_omdb_key">OMDb API Key</string>
+    <string name="metadata_omdb_key_empty">未设置</string>
+    <string name="metadata_omdb_key_set">已设置</string>
+    <string name="metadata_omdb_key_hint">输入 OMDb API Key</string>
     <string name="metadata_bangumi_enabled">Bangumi</string>
     <string name="metadata_anilist_enabled">AniList</string>
     <string name="metadata_tvmaze_enabled">TVmaze</string>
@@ -865,6 +873,15 @@
     <string name="metadata_cache_days_value">%1$d 天</string>
     <string name="metadata_status_loading">正在加载影视资料…</string>
     <string name="metadata_status_not_found_retry">未找到匹配的影视资料，点击重试</string>
+    <string name="metadata_retry_source">指定源重试</string>
+    <string name="metadata_retry_title">选择要重试的来源</string>
+    <string name="metadata_source_state_available">可用</string>
+    <string name="metadata_source_state_disabled">已关闭</string>
+    <string name="metadata_source_state_missing_key">未配置 Key</string>
+    <string name="metadata_source_state_with_failed">%1$s · 上次失败</string>
+    <string name="metadata_status_retrying_source">正在从 %1$s 重新获取影视资料…</string>
+    <string name="metadata_status_retry_failed">影视资料补全失败，点击重试</string>
+    <string name="metadata_status_failed_sources">部分来源补全失败：%1$s，点击重试</string>
     <string name="metadata_refresh">刷新</string>
     <string name="metadata_select_entry">选择资料</string>
     <string name="metadata_select_title">选择影视资料</string>
@@ -888,5 +905,5 @@
     <string name="metadata_loaded">影视资料已更新：%1$s</string>
     <string name="metadata_not_found">未找到匹配的影视资料</string>
     <string name="metadata_not_found_tmdb">未找到影视资料，请在播放设置→影视资料中填写 TMDB API Key</string>
-    <string name="metadata_attribution">资料来源：TMDB（本产品使用 TMDB API，但未获得 TMDB 认可或认证，数据缓存不超过 6 个月，商用需另行获得授权）、Bangumi、AniList、TVmaze（CC BY-SA）、Wikidata / 维基百科（CC0 / CC BY-SA）、豆瓣电影（非官方接口）；机器翻译由 MyMemory 提供。</string>
+    <string name="metadata_attribution">资料来源：TMDB（本产品使用 TMDB API，但未获得 TMDB 认可或认证，数据缓存不超过 6 个月，商用需另行获得授权）、Bangumi、AniList、TVmaze（CC BY-SA）、Wikidata / 维基百科（CC0 / CC BY-SA）、豆瓣电影（非官方接口）、OMDb API（https://www.omdbapi.com/）；机器翻译由 MyMemory 提供。</string>
 </resources>

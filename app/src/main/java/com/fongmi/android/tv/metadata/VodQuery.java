@@ -20,9 +20,10 @@ final class VodQuery {
     /** 中文标题解析出的英文原名，仅在向英文源搜索时非空。 */
     final String alias;
     final String aliasNormalized;
+    final String imdbId;
     final String key;
 
-    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias) {
+    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias, String imdbId) {
         this.title = title;
         this.normalizedTitle = TitleMatcher.normalize(title);
         this.searchTitle = TitleMatcher.searchTitle(title);
@@ -34,6 +35,7 @@ final class VodQuery {
         this.season = season;
         this.alias = alias == null ? "" : alias.trim();
         this.aliasNormalized = TitleMatcher.normalize(this.alias);
+        this.imdbId = imdbId == null ? "" : imdbId.trim().toLowerCase(Locale.ROOT);
         this.key = mediaType + ":" + normalizedTitle + ":" + year + ":" + TitleMatcher.regionKey(area) + ":" + season;
     }
 
@@ -48,7 +50,9 @@ final class VodQuery {
         if (season == 0) season = TitleMatcher.parseSeason(remarks);
         boolean anime = isAnime(typeName, title);
         String mediaType = resolveMediaType(typeName, remarks, title, hasMultipleEpisodes(vod));
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, "");
+        String imdbId = ImdbDictionary.extract(title, remarks, vod == null ? "" : vod.getId());
+        if (imdbId.isEmpty() && vod != null) imdbId = MediaIdentity.of(vod).getImdbId();
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, "", imdbId);
     }
 
     /** 用用户输入的关键词搜索：类型与动画标记沿用原条目，年份与季号取关键词中的值，不限制地区。 */
@@ -61,19 +65,27 @@ final class VodQuery {
         int season = TitleMatcher.parseSeason(text);
         boolean anime = isAnime(typeName, text);
         String mediaType = resolveMediaType(typeName, remarks, text, hasMultipleEpisodes(vod));
-        return new VodQuery(text, typeName, "", year, mediaType, anime, season, "");
+        String imdbId = ImdbDictionary.extract(text, remarks, vod == null ? "" : vod.getId());
+        return new VodQuery(text, typeName, "", year, mediaType, anime, season, "", imdbId);
     }
 
     /** 带上英文原名别名，供英文源按原名匹配评分。 */
     VodQuery withAlias(String value) {
         if (value == null || value.trim().isEmpty() || value.trim().equals(alias)) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, value);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, value, imdbId);
     }
 
     /** 换成本次命中的季号，供详情请求按季拉取。 */
     VodQuery withSeason(int value) {
         if (value <= 0 || value == season) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias, imdbId);
+    }
+
+    /** 带上预处理得到的 IMDb 编号，供依赖 IMDb 的 fetcher 直接请求详情。 */
+    VodQuery withImdbId(String value) {
+        String id = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+        if (id.isEmpty() || id.equals(imdbId)) return this;
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, alias, id);
     }
 
     boolean isValid() {

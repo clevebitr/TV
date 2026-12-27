@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -25,7 +26,7 @@ final class DoubanProvider implements MetadataProvider {
     static final String ID = "douban";
     private static final String SUGGEST_BASE = "https://movie.douban.com/j/subject_suggest";
     private static final String DETAIL_BASE = "https://m.douban.com/rexxar/api/v2/";
-    private static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
+    static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
     private static final String ATTRIBUTION = "豆瓣电影（非官方接口）";
     private static final int COMMENT_LIMIT = 5;
     private static final int CAST_LIMIT = 20;
@@ -51,8 +52,9 @@ final class DoubanProvider implements MetadataProvider {
     }
 
     @Override
-    public boolean providesReviews() {
-        return true;
+    public Set<MetadataCapability> capabilities() {
+        // 短评、剧照（条目相册）与 IMDb 编号均可用，且基础详情后还有异步增强
+        return EnumSet.of(MetadataCapability.REVIEWS, MetadataCapability.EPISODE_STILLS, MetadataCapability.IMDB_ID, MetadataCapability.ASYNC_ENHANCEMENT);
     }
 
     @Override
@@ -105,36 +107,87 @@ final class DoubanProvider implements MetadataProvider {
                 callback.onResult(null, true);
                 return;
             }
-            // 短评、演职员原名与剧照属于增强信息，单独请求失败时仍返回基础详情
-            boolean needCelebrities = needsCelebrities(root);
-            boolean needPhotos = "tv".equals(type);
-            AtomicInteger pending = new AtomicInteger(1 + (needCelebrities ? 1 : 0) + (needPhotos ? 1 : 0));
-            AtomicReference<List<MediaComment>> commentsRef = new AtomicReference<>(Collections.emptyList());
-            AtomicReference<List<CastMember>> castRef = new AtomicReference<>(Collections.emptyList());
-            AtomicReference<List<EpisodeInfo>> episodesRef = new AtomicReference<>(Collections.emptyList());
-            Runnable done = () -> {
-                if (pending.decrementAndGet() != 0) return;
-                try {
-                    MediaMetadata.Builder builder = parseDetail(query, externalId, root, castRef.get());
-                    builder.comments(commentsRef.get());
-                    builder.episodes(episodesRef.get());
-                    callback.onResult(builder.build(), false);
-                } catch (Throwable ignored) {
+            MediaMetadata baseMetadata;
+            try {
+                MediaMetadata.Builder builder = parseDetail(query, externalId, root, Collections.emptyList());
+                if (builder == null) {
                     callback.onResult(null, true);
+                    return;
                 }
-            };
-            fetchComments(type, externalId, priority, comments -> {
-                commentsRef.set(comments);
-                done.run();
-            });
-            if (needCelebrities) fetchCelebrities(type, externalId, priority, cast -> {
-                castRef.set(cast);
-                done.run();
-            });
-            if (needPhotos) fetchPhotos(type, externalId, JsonSupport.integer(root, "episodes_count"), priority, episodes -> {
-                episodesRef.set(episodes);
-                done.run();
-            });
+                baseMetadata = builder.build();
+            } catch (Throwable ignored) {
+                callback.onResult(null, true);
+                return;
+            }
+            // 基础详情立即返回，短评、演职员原名与剧照作为增强信息异步回传，避免 0.5 请求/秒限流拖慢首屏
+            callback.onResult(baseMetadata, false);
+            attachEnhancements(type, externalId, root, baseMetadata, priority, callback);
+        });
+    }
+
+    /** 依次拉取短评、演职员与剧照；任一增强请求失败或为空都安静忽略，只回传有新数据的增强结果。 */
+    private void attachEnhancements(String type, String externalId, JsonObject root, MediaMetadata base, RequestScheduler.Priority priority, DetailCallback callback) {
+        int episodesCount = JsonSupport.integer(root, "episodes_count");
+        boolean needCelebrities = needsCelebrities(root);
+        // 仅剧集且接口返回明确集数时才请求相册剧照，避免无意义请求挤占限流额度
+        boolean needPhotos = "tv".equals(type) && episodesCount > 0;
+        AtomicReference<List<MediaComment>> commentsRef = new AtomicReference<>(Collections.emptyList());
+        AtomicReference<List<CastMember>> castRef = new AtomicReference<>(Collections.emptyList());
+        AtomicReference<List<EpisodeInfo>> episodesRef = new AtomicReference<>(Collections.emptyList());
+        AtomicInteger pending = new AtomicInteger(1 + (needCelebrities ? 1 : 0) + (needPhotos ? 1 : 0));
+        Object emitLock = new Object();
+        Runnable finishPart = () -> {
+            if (pending.decrementAndGet() != 0) return;
+            try {
+                callback.onEnhancementFinished();
+            } catch (Throwable ignored) {
+            }
+        };
+        Runnable emit = () -> {
+            synchronized (emitLock) {
+                List<MediaComment> comments = commentsRef.get();
+                List<CastMember> celebrities = castRef.get();
+                List<EpisodeInfo> episodes = episodesRef.get();
+                if (comments.isEmpty() && celebrities.isEmpty() && episodes.isEmpty()) return;
+                try {
+                    MediaMetadata.Builder builder = base.toBuilder();
+                    if (!comments.isEmpty()) builder.comments(comments);
+                    if (!celebrities.isEmpty()) builder.cast(mergeActors(base.getCast(), celebrities));
+                    if (!episodes.isEmpty()) builder.episodes(episodes);
+                    callback.onEnhanced(builder.build());
+                } catch (Throwable ignored) {
+                }
+            }
+        };
+        fetchComments(type, externalId, priority, comments -> {
+            try {
+                if (comments != null && !comments.isEmpty()) {
+                    commentsRef.set(comments);
+                    emit.run();
+                }
+            } finally {
+                finishPart.run();
+            }
+        });
+        if (needCelebrities) fetchCelebrities(type, externalId, priority, cast -> {
+            try {
+                if (cast != null && !cast.isEmpty()) {
+                    castRef.set(cast);
+                    emit.run();
+                }
+            } finally {
+                finishPart.run();
+            }
+        });
+        if (needPhotos) fetchPhotos(type, externalId, episodesCount, priority, episodes -> {
+            try {
+                if (episodes != null && !episodes.isEmpty()) {
+                    episodesRef.set(episodes);
+                    emit.run();
+                }
+            } finally {
+                finishPart.run();
+            }
         });
     }
 
@@ -500,6 +553,7 @@ final class DoubanProvider implements MetadataProvider {
         double average = JsonSupport.dbl(ratingObject, "value");
         int count = JsonSupport.integer(ratingObject, "count");
         Double rating = count > 0 && average > 0 ? average : null;
+        String imdbId = ImdbDictionary.extract(JsonSupport.str(root, "imdb_id"), JsonSupport.str(root, "imdb"), JsonSupport.str(root, "imdbId"), JsonSupport.str(root, "info"));
 
         return MediaMetadata.builder()
                 .title(title)
@@ -522,6 +576,7 @@ final class DoubanProvider implements MetadataProvider {
                 .season(query.season)
                 .provider(ID)
                 .externalId(externalId)
+                .imdbId(imdbId)
                 .attribution(ATTRIBUTION)
                 .fetchedAt(System.currentTimeMillis());
     }

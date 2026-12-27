@@ -6,6 +6,7 @@ public final class MediaCandidate {
     private final String provider;
     private final String source;
     private final String externalId;
+    private final String imdbId;
     private final String mediaType;
     private final String title;
     private final String originalTitle;
@@ -17,6 +18,7 @@ public final class MediaCandidate {
         this.provider = candidate.provider == null ? "" : candidate.provider;
         this.source = source == null ? "" : source;
         this.externalId = candidate.externalId == null ? "" : candidate.externalId;
+        this.imdbId = candidate.imdbId == null ? "" : candidate.imdbId;
         this.mediaType = candidate.mediaType == null ? "" : candidate.mediaType;
         this.title = candidate.title == null ? "" : candidate.title;
         this.originalTitle = candidate.originalTitle == null ? "" : candidate.originalTitle;
@@ -29,6 +31,7 @@ public final class MediaCandidate {
         MetadataCandidate candidate = new MetadataCandidate();
         candidate.provider = provider;
         candidate.externalId = externalId;
+        candidate.imdbId = imdbId;
         candidate.mediaType = mediaType;
         candidate.title = title;
         candidate.originalTitle = originalTitle;
@@ -49,6 +52,10 @@ public final class MediaCandidate {
 
     public String getExternalId() {
         return externalId;
+    }
+
+    public String getImdbId() {
+        return imdbId;
     }
 
     public String getMediaType() {

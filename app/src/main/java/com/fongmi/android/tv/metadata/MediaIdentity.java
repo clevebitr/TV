@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.setting.MediaMetadataSetting;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -31,6 +32,9 @@ public final class MediaIdentity {
     private final int episode;
     private final int year;
     private volatile String englishTitle = "";
+    private volatile String imdbId;
+    private boolean prepareStarted;
+    private boolean imdbStarted;
 
     private MediaIdentity(String rawTitle, String episodeLabel, String remarks, String yearText) {
         this.rawTitle = rawTitle == null ? "" : rawTitle.trim();
@@ -49,6 +53,8 @@ public final class MediaIdentity {
         int parsedYear = TitleMatcher.parseYear(yearText);
         if (parsedYear == 0) parsedYear = TitleMatcher.parseYear(this.rawTitle);
         this.year = parsedYear;
+        String directImdbId = ImdbDictionary.extract(this.rawTitle, this.episodeLabel, remarks);
+        this.imdbId = directImdbId;
     }
 
     public static MediaIdentity of(String rawTitle, String episodeLabel) {
@@ -76,7 +82,12 @@ public final class MediaIdentity {
 
     public static MediaIdentity of(Vod vod) {
         if (vod == null) return of("", "", "");
-        return of(vod.getName(), "", vod.getRemarks(), vod.getYear());
+        MediaIdentity identity = of(vod.getName(), "", vod.getRemarks(), vod.getYear());
+        if (identity.imdbId == null || identity.imdbId.isEmpty()) {
+            String direct = ImdbDictionary.extract(vod.getId());
+            if (!direct.isEmpty()) identity.imdbId = direct;
+        }
+        return identity;
     }
 
     /** 去掉片名中的季号、集号与清晰度等尾缀，供搜索关键词使用。 */
@@ -111,13 +122,30 @@ public final class MediaIdentity {
         return 0;
     }
 
-    /** 预取英文原名：以最低优先级在后台解析并回填，调用线程不做任何 I/O。 */
+    /** 预取英文原名与 IMDb 编号：以最低优先级在后台解析并回填，调用线程不做任何 I/O。 */
     public MediaIdentity prepare() {
-        if (title.isEmpty() || !englishTitle.isEmpty()) return this;
+        if (title.isEmpty()) return this;
+        synchronized (this) {
+            if (prepareStarted) return this;
+            prepareStarted = true;
+        }
         TitleDictionary.resolve(title, RequestScheduler.Priority.PREFETCH, english -> {
             if (english != null && !english.isEmpty()) englishTitle = english;
+            // 只有启用 OMDb 时才自动预取 IMDb 编号；其他 fetcher 需要时按需调用 ImdbDictionary
+            if (MediaMetadataSetting.isOmdbEnabled() && !MediaMetadataSetting.getOmdbKey().isEmpty()) prepareImdb();
         });
         return this;
+    }
+
+    private void prepareImdb() {
+        if (imdbId != null && !imdbId.isEmpty()) return;
+        synchronized (this) {
+            if (imdbStarted) return;
+            imdbStarted = true;
+        }
+        ImdbDictionary.resolve(title, englishTitle, year, "", RequestScheduler.Priority.PREFETCH, (id, failed) -> {
+            if (id != null && !id.isEmpty()) imdbId = id;
+        });
     }
 
     public String getRawTitle() {
@@ -136,6 +164,11 @@ public final class MediaIdentity {
     /** 英文原名，未解析到时为空串。 */
     public String getEnglishTitle() {
         return englishTitle;
+    }
+
+    /** IMDb 编号（ttxxxxxxx），未解析到时为空串，供后续依赖 IMDb 的资料源复用。 */
+    public String getImdbId() {
+        return imdbId == null ? "" : imdbId;
     }
 
     /** 最佳搜索词：优先英文原名，缺失时使用清洗后的片名。 */

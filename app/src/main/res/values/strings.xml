@@ -23,6 +23,9 @@
     <string name="detail_content">Summary: <xliff:g name="name">%s</xliff:g></string>
     <string name="detail_desc">Summary</string>
     <string name="detail_rating">Rating</string>
+    <string name="detail_runtime">Runtime: %1$d min</string>
+    <string name="detail_rated">Rated: %1$s</string>
+    <string name="detail_rating_count">%1$s ratings</string>
     <string name="detail_cast">Cast</string>
     <string name="detail_comments">Short reviews</string>
     <string name="detail_comments_expand">Show all reviews</string>
@@ -894,6 +897,11 @@
     <string name="metadata_tmdb_key_empty">Not set</string>
     <string name="metadata_tmdb_key_set">Set</string>
     <string name="metadata_tmdb_key_hint">Enter TMDB v3 API key</string>
+    <string name="metadata_omdb_enabled">OMDb</string>
+    <string name="metadata_omdb_key">OMDb API Key</string>
+    <string name="metadata_omdb_key_empty">Not set</string>
+    <string name="metadata_omdb_key_set">Set</string>
+    <string name="metadata_omdb_key_hint">Enter OMDb API Key</string>
     <string name="metadata_bangumi_enabled">Bangumi</string>
     <string name="metadata_anilist_enabled">AniList</string>
     <string name="metadata_tvmaze_enabled">TVmaze</string>
@@ -904,6 +912,15 @@
     <string name="metadata_cache_days_value">%1$d days</string>
     <string name="metadata_status_loading">Loading media info…</string>
     <string name="metadata_status_not_found_retry">No matching media info found. Tap to retry</string>
+    <string name="metadata_retry_source">Retry from source</string>
+    <string name="metadata_retry_title">Retry from a specific source</string>
+    <string name="metadata_source_state_available">Available</string>
+    <string name="metadata_source_state_disabled">Turned off</string>
+    <string name="metadata_source_state_missing_key">API key not set</string>
+    <string name="metadata_source_state_with_failed">%1$s · failed last time</string>
+    <string name="metadata_status_retrying_source">Fetching media info from %1$s…</string>
+    <string name="metadata_status_retry_failed">Media info enrichment failed. Tap to retry</string>
+    <string name="metadata_status_failed_sources">Some sources failed: %1$s. Tap to retry</string>
     <string name="metadata_refresh">Refresh</string>
     <string name="metadata_select_entry">Choose metadata</string>
     <string name="metadata_select_title">Choose metadata</string>
@@ -927,5 +944,5 @@
     <string name="metadata_loaded">Media info updated: %1$s</string>
     <string name="metadata_not_found">No matching media info found</string>
     <string name="metadata_not_found_tmdb">No matching media info found; set a TMDB API Key in Playback > Media info</string>
-    <string name="metadata_attribution">Metadata sources: TMDB (this product uses the TMDB API but is not endorsed or certified by TMDB; cached no more than 6 months, commercial use requires a separate license), Bangumi, AniList, TVmaze (CC BY-SA), Wikidata / Wikipedia (CC0 / CC BY-SA), Douban (unofficial interface); machine translation by MyMemory.</string>
+    <string name="metadata_attribution">Metadata sources: TMDB (this product uses the TMDB API but is not endorsed or certified by TMDB; cached no more than 6 months, commercial use requires a separate license), Bangumi, AniList, TVmaze (CC BY-SA), Wikidata / Wikipedia (CC0 / CC BY-SA), Douban (unofficial interface), OMDb API (https://www.omdbapi.com/); machine translation by MyMemory.</string>
 </resources>

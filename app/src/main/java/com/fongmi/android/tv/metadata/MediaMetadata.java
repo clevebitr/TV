@@ -34,6 +34,7 @@ public final class MediaMetadata {
     private final int runtimeMinutes;
     private final String provider;
     private final String externalId;
+    private final String imdbId;
     private final String attribution;
     private final long fetchedAt;
 
@@ -60,6 +61,7 @@ public final class MediaMetadata {
         this.runtimeMinutes = Math.max(0, builder.runtimeMinutes);
         this.provider = nonNull(builder.provider);
         this.externalId = nonNull(builder.externalId);
+        this.imdbId = nonNull(builder.imdbId);
         this.attribution = nonNull(builder.attribution);
         this.fetchedAt = builder.fetchedAt > 0 ? builder.fetchedAt : System.currentTimeMillis();
     }
@@ -93,6 +95,7 @@ public final class MediaMetadata {
                 .runtimeMinutes(runtimeMinutes)
                 .provider(provider)
                 .externalId(externalId)
+                .imdbId(imdbId)
                 .attribution(attribution)
                 .fetchedAt(fetchedAt);
     }
@@ -208,6 +211,11 @@ public final class MediaMetadata {
         return externalId;
     }
 
+    /** IMDb 编号（ttxxxxxxx），未解析到时为空串。 */
+    public String getImdbId() {
+        return imdbId;
+    }
+
     public String getAttribution() {
         return attribution;
     }
@@ -240,6 +248,7 @@ public final class MediaMetadata {
         private int runtimeMinutes;
         private String provider;
         private String externalId;
+        private String imdbId;
         private String attribution;
         private long fetchedAt;
 
@@ -350,6 +359,11 @@ public final class MediaMetadata {
 
         public Builder externalId(String value) {
             this.externalId = value;
+            return this;
+        }
+
+        public Builder imdbId(String value) {
+            this.imdbId = value;
             return this;
         }
 

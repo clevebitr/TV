@@ -209,6 +209,7 @@ final class MetadataTranslator {
                 .runtimeMinutes(source.getRuntimeMinutes())
                 .provider(source.getProvider())
                 .externalId(source.getExternalId())
+                .imdbId(source.getImdbId())
                 .attribution(source.getAttribution())
                 .fetchedAt(source.getFetchedAt())
                 .build();

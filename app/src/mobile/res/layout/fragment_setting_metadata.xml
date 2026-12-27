@@ -92,6 +92,19 @@
                         app:settingTitle="@string/metadata_tmdb_key" />
 
                     <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/omdb"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingSwitch="true"
+                        app:settingTitle="@string/metadata_omdb_enabled" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
+                        android:id="@+id/omdbKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:settingTitle="@string/metadata_omdb_key" />
+
+                    <com.fongmi.android.tv.ui.widget.SettingItemView
                         android:id="@+id/bangumi"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"

@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -48,8 +49,9 @@ final class BangumiProvider implements MetadataProvider {
     }
 
     @Override
-    public boolean providesReviews() {
-        return true;
+    public Set<MetadataCapability> capabilities() {
+        // 吐槽箱作为短评，无分集剧照
+        return EnumSet.of(MetadataCapability.REVIEWS);
     }
 
     @Override
