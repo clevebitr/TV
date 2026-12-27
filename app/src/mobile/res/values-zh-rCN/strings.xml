@@ -6,6 +6,7 @@
 
     <!-- Nav -->
     <string name="nav_vod">点播</string>
+    <string name="nav_library">影视库</string>
     <string name="nav_live">直播</string>
     <string name="nav_setting">设置</string>
 
@@ -19,6 +20,25 @@
 
     <!-- Vod -->
     <string name="vod_home">推荐</string>
+
+    <!-- Library -->
+    <string name="library_summary">共 %1$d 部</string>
+    <string name="library_watch_progress">已看 %1$d%%</string>
+    <string name="library_finished">已看完</string>
+    <string name="library_remove_title">从影视库移除？</string>
+    <string name="library_remove_message">将同时删除该影视的观看记录。</string>
+    <string name="library_play_continue">继续播放</string>
+    <string name="library_play_continue_episode">继续播放 · %1$s</string>
+    <string name="library_expand">展开</string>
+    <string name="library_collapse">收起</string>
+    <string name="library_empty">还没有观看记录，播放影视后会自动出现在这里。</string>
+    <string name="library_overview">简介</string>
+    <string name="library_cast">演员</string>
+    <string name="library_episodes">选集</string>
+    <string name="library_comments">短评</string>
+    <string name="library_episodes_loading">正在加载选集…</string>
+    <string name="library_episodes_empty">暂无可播放选集，可直接播放。</string>
+    <string name="library_episodes_failed">选集加载失败，点击重试或直接播放。</string>
 
     <!-- Detail -->
     <string name="detail_flag">线路</string>

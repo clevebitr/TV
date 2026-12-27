@@ -6,6 +6,7 @@
 
     <!-- Nav -->
     <string name="nav_vod">Vod</string>
+    <string name="nav_library">Library</string>
     <string name="nav_live">Live</string>
     <string name="nav_setting">Setting</string>
 
@@ -19,6 +20,25 @@
 
     <!-- Vod -->
     <string name="vod_home">Home</string>
+
+    <!-- Library -->
+    <string name="library_summary">%1$d titles</string>
+    <string name="library_watch_progress">%1$d%% watched</string>
+    <string name="library_finished">Watched</string>
+    <string name="library_remove_title">Remove from library?</string>
+    <string name="library_remove_message">Watch history for this title will also be deleted.</string>
+    <string name="library_play_continue">Continue</string>
+    <string name="library_play_continue_episode">Continue · %1$s</string>
+    <string name="library_expand">Expand</string>
+    <string name="library_collapse">Collapse</string>
+    <string name="library_empty">No watch history yet. Titles appear here after you start watching.</string>
+    <string name="library_overview">Overview</string>
+    <string name="library_cast">Cast</string>
+    <string name="library_episodes">Episodes</string>
+    <string name="library_comments">Reviews</string>
+    <string name="library_episodes_loading">Loading episodes…</string>
+    <string name="library_episodes_empty">No episodes available yet. You can still play it.</string>
+    <string name="library_episodes_failed">Unable to load episodes. Tap to retry or play now.</string>
 
     <!-- Detail -->
     <string name="detail_flag">Flag</string>

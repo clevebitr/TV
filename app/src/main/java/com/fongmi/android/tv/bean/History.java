@@ -95,6 +95,15 @@ public class History implements Diffable<History> {
         return AppDatabase.get().getHistoryDao().find(cid, System.currentTimeMillis() - Constant.HISTORY_TIME);
     }
 
+    /** 影视库使用全部观看记录，不受最近观看页的 60 天与 60 条限制。 */
+    public static List<History> getLibrary() {
+        return getLibrary(VodConfig.getCid());
+    }
+
+    public static List<History> getLibrary(int cid) {
+        return AppDatabase.get().getHistoryDao().findLibrary(cid);
+    }
+
     public static History find(String key) {
         return AppDatabase.get().getHistoryDao().find(VodConfig.getCid(), key);
     }

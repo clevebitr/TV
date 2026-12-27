@@ -34,6 +34,9 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.net.HttpHeaders;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -46,7 +49,7 @@ public class ImgUtil {
     private static final int MAX_CACHE_SIZE = 16 * 1024 * 1024;
     private static final int MAX_DATA_URI_LENGTH = 8 * 1024 * 1024;
     private static final Pattern IMAGE_MIME = Pattern.compile("image/[a-z0-9.+-]+");
-    /** 加载失败的 URL 短时拉黑，避免网络抖动一次就永久降级。 */
+    /** 记录失败过的 URL 供多候选排序参考；不再因单次失败直接短路已缓存的封面。 */
     private static final Cache<String, Long> FAILED = CacheBuilder.newBuilder().expireAfterWrite(5, TimeUnit.MINUTES).build();
     private static final Cache<String, Image> CACHE = CacheBuilder.newBuilder().maximumWeight(MAX_CACHE_SIZE).weigher((String key, Image value) -> value.data().length).build();
 
@@ -89,32 +92,116 @@ public class ImgUtil {
 
     /** onLoaded 在有效图片加载完成时执行，供外部收起加载指示器并触发重新布局。 */
     public static void load(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
+        List<String> urls = new ArrayList<>(1);
+        if (!TextUtils.isEmpty(url)) urls.add(url);
+        loadCandidates(text, urls, view, vod, onFallback, onLoaded);
+    }
+
+    /** 按优先级依次尝试候选封面，当前候选失败时自动回退，全部失败才显示占位。 */
+    public static void loadCandidates(String text, List<String> urls, ImageView view) {
+        loadCandidates(text, urls, view, true, null, null);
+    }
+
+    public static void loadCandidates(String text, List<String> urls, ImageView view, boolean vod) {
+        loadCandidates(text, urls, view, vod, null, null);
+    }
+
+    public static void loadCandidates(String text, List<String> urls, ImageView view, boolean vod, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
         view.setScaleType(vod ? CENTER_CROP : FIT_CENTER);
-        if (!vod && TextUtils.isEmpty(url)) {
+        String signature = candidateSignature(urls);
+        List<String> candidates = normalizeCandidates(urls);
+        if (candidates.isEmpty()) {
+            view.setTag(R.id.imageResolvedTag, null);
+            view.setTag(R.id.imageLoadingTag, null);
             Glide.with(view).clear(view);
-            view.setImageDrawable(null);
-            view.setVisibility(View.GONE);
-            return;
-        }
-        if (!vod) view.setVisibility(View.VISIBLE);
-        if (TextUtils.isEmpty(url) || FAILED.getIfPresent(url) != null) {
-            Glide.with(view).clear(view);
-            view.setImageDrawable(getTextDrawable(text, vod));
+            if (!vod) {
+                view.setImageDrawable(null);
+                view.setVisibility(View.GONE);
+                return;
+            }
+            view.setImageDrawable(getTextDrawable(text, true));
             if (onFallback != null) onFallback.run();
             return;
         }
-        loadImage(text, url, view, vod, onFallback, onLoaded);
+        if (!vod) view.setVisibility(View.VISIBLE);
+        // 同一组候选已经成功显示时直接复用，避免重绑或布局切换重复请求导致封面回退。
+        if (signature.equals(view.getTag(R.id.imageResolvedTag)) && view.getDrawable() != null) {
+            if (onLoaded != null) onLoaded.run();
+            return;
+        }
+        // 同一组候选正在加载时直接复用该次请求，避免多次 render 相互取消。
+        if (signature.equals(view.getTag(R.id.imageLoadingTag))) return;
+        view.setTag(R.id.imageLoadingTag, signature);
+        view.setTag(R.id.imageResolvedTag, null);
+        loadCandidate(text, candidates, signature, 0, 0, view, vod, onFallback, onLoaded);
     }
 
-    private static void loadImage(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
+    private static String candidateSignature(@Nullable List<String> urls) {
+        StringBuilder builder = new StringBuilder();
+        if (urls != null) {
+            for (String url : urls) {
+                if (url == null || url.trim().isEmpty()) continue;
+                if (builder.length() > 0) builder.append('|');
+                builder.append(url.trim());
+            }
+        }
+        return builder.toString();
+    }
+
+    private static List<String> normalizeCandidates(@Nullable List<String> urls) {
+        LinkedHashSet<String> unique = new LinkedHashSet<>();
+        if (urls != null) for (String url : urls) if (url != null && !url.trim().isEmpty()) unique.add(url.trim());
+        List<String> result = new ArrayList<>(unique.size());
+        if (unique.size() <= 1) {
+            result.addAll(unique);
+            return result;
+        }
+        for (String url : unique) if (FAILED.getIfPresent(url) == null) result.add(url);
+        for (String url : unique) if (FAILED.getIfPresent(url) != null) result.add(url);
+        return result;
+    }
+
+    private static void loadCandidate(String text, List<String> urls, String signature, int index, int attempt, ImageView view, boolean vod, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
+        if (index >= urls.size()) {
+            Object failedToken = view.getTag(R.id.imageLoadTag);
+            if (attempt < 1 && view.isAttachedToWindow()) {
+                view.postDelayed(() -> {
+                    if (view.getTag(R.id.imageLoadTag) == failedToken) loadCandidate(text, urls, signature, 0, attempt + 1, view, vod, onFallback, onLoaded);
+                }, 320L);
+                return;
+            }
+            view.setTag(R.id.imageLoadingTag, null);
+            Object resolved = view.getTag(R.id.imageResolvedTag);
+            if (!signature.equals(resolved) || view.getDrawable() == null) {
+                view.setTag(R.id.imageResolvedTag, null);
+                view.setImageDrawable(getTextDrawable(text, vod));
+            }
+            if (onFallback != null) onFallback.run();
+            return;
+        }
+        String url = urls.get(index);
+        Object token = new Object();
+        view.setTag(R.id.imageLoadTag, token);
         try {
-            RequestBuilder<Drawable> builder = Glide.with(view).load(getUrl(url)).listener(getListener(text, url, view, vod, onFallback, onLoaded));
+            Object model = getUrl(url);
+            if (model == null) {
+                loadCandidate(text, urls, signature, index + 1, attempt, view, vod, onFallback, onLoaded);
+                return;
+            }
+            RequestListener<Drawable> listener = getListener(text, urls, signature, index, attempt, view, vod, token, onFallback, onLoaded);
+            RequestBuilder<Drawable> builder = Glide.with(view).load(model).listener(listener);
             if (vod) builder.centerCrop().into(view);
             else builder.fitCenter().into(view);
         } catch (Throwable e) {
             e.printStackTrace();
-            if (onFallback != null) onFallback.run();
+            view.post(() -> {
+                if (isCurrent(view, token)) loadCandidate(text, urls, signature, index + 1, attempt, view, vod, onFallback, onLoaded);
+            });
         }
+    }
+
+    private static boolean isCurrent(ImageView view, Object token) {
+        return view.getTag(R.id.imageLoadTag) == token;
     }
 
     /** 预取到 Glide 磁盘缓存，供选集卡片滚动或打开选集弹窗时直接命中。 */
@@ -222,27 +309,32 @@ public class ImgUtil {
         return builder.buildRoundRect(text, ColorGenerator.get400(text), ResUtil.dp2px(4));
     }
 
-    private static void fallback(ImageView view, String text, String url, boolean vod, @Nullable Runnable onFallback) {
-        view.setImageDrawable(getTextDrawable(text, vod));
-        FAILED.put(url, System.currentTimeMillis());
-        if (onFallback != null) onFallback.run();
-    }
-
-    private static RequestListener<Drawable> getListener(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
+    private static RequestListener<Drawable> getListener(String text, List<String> urls, String signature, int index, int attempt, ImageView view, boolean vod, Object token, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
+        String url = urls.get(index);
         return new RequestListener<>() {
             @Override
             public boolean onLoadFailed(@Nullable GlideException e, Object model, @NonNull Target<Drawable> target, boolean isFirstResource) {
-                fallback(view, text, url, vod, onFallback);
+                if (!isCurrent(view, token)) return true;
+                FAILED.put(url, System.currentTimeMillis());
+                view.post(() -> {
+                    if (isCurrent(view, token)) loadCandidate(text, urls, signature, index + 1, attempt, view, vod, onFallback, onLoaded);
+                });
                 return true;
             }
 
             @Override
             public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean isFirstResource) {
-                // wsrv 等代理在上游失败时可能返回 200 的极小占位图，按失败处理触发回退
+                if (!isCurrent(view, token)) return true;
+                // wsrv 等代理在上游失败时可能返回 200 的极小占位图，尝试下一个候选而不是直接覆盖封面
                 if (resource != null && (resource.getIntrinsicWidth() < 32 || resource.getIntrinsicHeight() < 32)) {
-                    fallback(view, text, url, vod, onFallback);
+                    FAILED.put(url, System.currentTimeMillis());
+                    view.post(() -> {
+                        if (isCurrent(view, token)) loadCandidate(text, urls, signature, index + 1, attempt, view, vod, onFallback, onLoaded);
+                    });
                     return true;
                 }
+                view.setTag(R.id.imageResolvedTag, signature);
+                view.setTag(R.id.imageLoadingTag, null);
                 if (onLoaded != null) onLoaded.run();
                 return false;
             }

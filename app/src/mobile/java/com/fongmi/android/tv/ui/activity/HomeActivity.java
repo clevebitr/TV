@@ -45,6 +45,7 @@ import com.fongmi.android.tv.service.PlaybackService;
 import com.fongmi.android.tv.service.PlaybackServiceConnection;
 import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.custom.FragmentStateManager;
+import com.fongmi.android.tv.ui.fragment.LibraryFragment;
 import com.fongmi.android.tv.ui.fragment.ModuleFragment;
 import com.fongmi.android.tv.ui.fragment.SettingDanmakuFragment;
 import com.fongmi.android.tv.ui.fragment.SettingFragment;
@@ -80,10 +81,11 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
 
     private static final int TAB_VOD = 0;
     private static final int TAB_SETTING = 1;
+    private static final int TAB_LIBRARY = 9;
     /** Menu entry of each destination; a settings sub page highlights its tab. */
-    private static final int[] MENU_IDS = {R.id.vod, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting};
+    private static final int[] MENU_IDS = {R.id.vod, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.setting, R.id.library};
     /** Destination the back key returns to; -1 marks a tab root. */
-    private static final int[] PARENTS = {-1, TAB_VOD, TAB_SETTING, TAB_SETTING, 2, 2, TAB_SETTING, 2, 2};
+    private static final int[] PARENTS = {-1, TAB_VOD, TAB_SETTING, TAB_SETTING, 2, 2, TAB_SETTING, 2, 2, -1};
 
     private int current = TAB_VOD;
     private boolean applying;
@@ -180,6 +182,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         applying = true;
         for (NavigationBarView bar : navViews()) {
             bar.getMenu().findItem(R.id.vod).setVisible(true);
+            bar.getMenu().findItem(R.id.library).setVisible(true);
             bar.getMenu().findItem(R.id.setting).setVisible(true);
             bar.getMenu().findItem(R.id.live).setVisible(LiveConfig.hasUrl());
             bar.setSelectedItemId(id);
@@ -244,6 +247,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
             case 6 -> ModuleFragment.newInstance();
             case 7 -> SettingMetadataFragment.newInstance();
             case 8 -> new SubtitleServicesFragment();
+            case 9 -> LibraryFragment.newInstance();
             default -> null;
         };
     }
@@ -359,6 +363,7 @@ public class HomeActivity extends BaseActivity implements NavigationBarView.OnIt
         if (applying) return true;
         if (item.getItemId() == R.id.setting) return change(TAB_SETTING);
         if (item.getItemId() == R.id.vod) return change(TAB_VOD);
+        if (item.getItemId() == R.id.library) return change(TAB_LIBRARY);
         if (item.getItemId() == R.id.live) return openLive();
         return false;
     }

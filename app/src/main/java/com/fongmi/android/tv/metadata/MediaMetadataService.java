@@ -96,6 +96,17 @@ public final class MediaMetadataService {
         orchestrator.load(vod, callback, null, RequestScheduler.Priority.PREFETCH);
     }
 
+    /** 可选重载：为预取回调绑定 tag，供海报墙等聚合页面销毁时统一取消。 */
+    public void prefetch(Vod vod, Callback callback, Object tag) {
+        orchestrator.load(vod, callback, tag, RequestScheduler.Priority.PREFETCH);
+    }
+
+    /** 只读本地缓存，不触发网络请求；供海报墙首屏直接展示已缓存封面与资料。 */
+    @Nullable
+    public MediaMetadata peekCached(Vod vod) {
+        return orchestrator.peekCached(vod);
+    }
+
     public void cancel(Object tag) {
         orchestrator.cancel(tag);
     }

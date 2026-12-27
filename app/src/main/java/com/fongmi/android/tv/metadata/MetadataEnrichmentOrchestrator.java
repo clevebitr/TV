@@ -89,12 +89,12 @@ final class MetadataEnrichmentOrchestrator {
     void select(Vod vod, MediaCandidate candidate, MediaMetadataService.Callback callback) {
         if (callback == null) return;
         if (candidate == null) {
-            postResult(callback, null);
+            postEmpty(callback);
             return;
         }
         VodQuery query = VodQuery.from(vod);
         if (!query.isValid()) {
-            postResult(callback, null);
+            postEmpty(callback);
             return;
         }
         MetadataCandidate mapping = candidate.toMapping();
@@ -176,7 +176,7 @@ final class MetadataEnrichmentOrchestrator {
         if (callback == null) return;
         VodQuery query = VodQuery.from(vod);
         if (!query.isValid() || !MediaMetadataSetting.isEnrichEnabled()) {
-            postResult(callback, null);
+            postEmpty(callback);
             return;
         }
         Listener listener = new Listener(callback, tag);
@@ -1030,6 +1030,17 @@ final class MetadataEnrichmentOrchestrator {
         });
     }
 
+    /** 提前结束的空结果也要通知 onComplete，避免调用方一直占位或永久持有请求状态。 */
+    private void postEmpty(MediaMetadataService.Callback callback) {
+        App.post(() -> {
+            try {
+                callback.onResult(null);
+                callback.onComplete();
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     private void requestCandidates(MetadataProvider provider, VodQuery query, List<MediaCandidate> accepted, Set<String> seen, List<String> failedSources, Object stateLock, AtomicInteger pending, AtomicInteger version, MediaMetadataService.CandidatesCallback callback) {
         try {
             provider.searchCandidates(query, RequestScheduler.Priority.MANUAL, (candidates, failed) -> {
@@ -1105,6 +1116,23 @@ final class MetadataEnrichmentOrchestrator {
         String imdbId = ImdbDictionary.normalizeId(candidate.imdbId);
         if (!imdbId.isEmpty()) keys.add("imdb|" + imdbId);
         return keys;
+    }
+
+    /** 只读缓存：优先手动锁定条目，其次按主源顺序查找已缓存详情，不发起网络请求。 */
+    @Nullable
+    MediaMetadata peekCached(Vod vod) {
+        if (vod == null || !MediaMetadataSetting.isEnrichEnabled()) return null;
+        VodQuery query = VodQuery.from(vod);
+        if (!query.isValid()) return null;
+        MetadataCandidate lock = MetadataCache.getLock(query.key);
+        if (lock != null && lock.provider != null && lock.externalId != null) {
+            MetadataCache.CacheEntry entry = MetadataCache.get(MetadataCache.detailKey(lock.provider, lock.externalId, effectiveSeason(query, lock)));
+            MediaMetadata cached = MetadataCache.parseDetail(entry);
+            if (cached != null) return cached;
+        }
+        List<MetadataProvider> providers = MetadataEnrichmentPolicy.primaryOrder(query, allProviders(), MetadataCache.getPreferredProvider(query.key));
+        CacheHit hit = findCachedDetail(query, providers);
+        return hit == null ? null : hit.metadata;
     }
 
     private CacheHit findCachedDetail(VodQuery query, List<MetadataProvider> providers) {
