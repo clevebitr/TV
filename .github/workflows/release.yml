@@ -33,6 +33,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -144,6 +146,34 @@ jobs:
           path: Release/apk/*.apk
           if-no-files-found: error
 
+      - name: Generate release notes
+        id: notes
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          changelog_file="${RUNNER_TEMP}/release-changelog.md"
+          previous="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          if [ -n "${previous}" ]; then range="${previous}..HEAD"; else range="HEAD"; fi
+          git log --reverse --no-merges --invert-grep --grep='^build: 版本号提升至' \
+            --pretty=format:'### %s%n%n%b' "${range}" > "${changelog_file}" || true
+          {
+            echo "## 更新内容"
+            echo
+            if [ -s "${changelog_file}" ]; then
+              cat "${changelog_file}"
+              echo
+            else
+              echo "- 例行维护与构建配置更新"
+            fi
+            if [ -n "${previous}" ]; then
+              echo
+              echo "**完整对比**：https://github.com/${GITHUB_REPOSITORY}/compare/${previous}...${RELEASE_TAG}"
+            fi
+          } > "${notes_file}"
+          echo "path=${notes_file}" >> "${GITHUB_OUTPUT}"
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
@@ -158,5 +188,5 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ steps.version.outputs.version }}
           draft: ${{ inputs.draft || false }}
-          generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.path }}
           files: Release/apk/*.apk
