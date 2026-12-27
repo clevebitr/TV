@@ -53,7 +53,7 @@ public final class MediaIdentity {
         int parsedYear = TitleMatcher.parseYear(yearText);
         if (parsedYear == 0) parsedYear = TitleMatcher.parseYear(this.rawTitle);
         this.year = parsedYear;
-        String directImdbId = ImdbDictionary.extract(this.rawTitle, this.episodeLabel, remarks);
+        String directImdbId = MetadataUtil.extractImdbId(this.rawTitle, this.episodeLabel, remarks);
         this.imdbId = directImdbId;
     }
 
@@ -84,7 +84,7 @@ public final class MediaIdentity {
         if (vod == null) return of("", "", "");
         MediaIdentity identity = of(vod.getName(), "", vod.getRemarks(), vod.getYear());
         if (identity.imdbId == null || identity.imdbId.isEmpty()) {
-            String direct = ImdbDictionary.extract(vod.getId());
+            String direct = MetadataUtil.extractImdbId(vod.getId());
             if (!direct.isEmpty()) identity.imdbId = direct;
         }
         return identity;
@@ -129,7 +129,7 @@ public final class MediaIdentity {
             if (prepareStarted) return this;
             prepareStarted = true;
         }
-        if (TitleDictionary.containsCjk(title)) {
+        if (TitleMatcher.containsCjk(title)) {
             TitleDictionary.resolve(title, year, "", RequestScheduler.Priority.PREFETCH, english -> {
                 if (english != null && !english.isEmpty()) englishTitle = english;
                 prepareImdbIfNeeded();

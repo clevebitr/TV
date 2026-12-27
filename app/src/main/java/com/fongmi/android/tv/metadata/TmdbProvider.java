@@ -23,9 +23,9 @@ import okhttp3.Request;
 /** TMDB v3 Provider。 */
 final class TmdbProvider implements MetadataProvider {
 
-    static final String ID = "tmdb";
+    static final String ID = TmdbApi.ID;
     private static final String TAG = "TmdbProvider";
-    private static final String BASE = "https://api.themoviedb.org/3";
+    private static final String BASE = TmdbApi.BASE;
     private static final String IMAGE_BASE = "https://image.tmdb.org/t/p/w500";
     private static final String STILL_BASE = "https://image.tmdb.org/t/p/w300";
     private static final String ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB.";
@@ -75,25 +75,14 @@ final class TmdbProvider implements MetadataProvider {
             return;
         }
         String type = "tv".equals(query.mediaType) ? "tv" : "movie";
-        HttpUrl base = HttpUrl.parse(BASE + "/search/" + type);
-        if (base == null) {
-            callback.onResult(Collections.emptyList(), true);
-            return;
-        }
         String keyword = query.searchKeyword();
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("api_key", apiKey)
-                .addQueryParameter("language", "zh-CN")
-                .addQueryParameter("query", keyword)
-                .build();
-        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        TmdbApi.search(type, keyword, apiKey, MetadataCache.searchScheduleKey(query.key, keyword), priority, (items, ok) -> {
+            if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseCandidates(query, type, body), false);
+                callback.onResult(parseCandidates(query, type, items), false);
             } catch (Exception e) {
                 Log.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
@@ -231,37 +220,21 @@ final class TmdbProvider implements MetadataProvider {
         void onResult(@Nullable JsonObject season);
     }
 
-    private List<MetadataCandidate> parseCandidates(VodQuery query, String type, String body) {
-        JsonObject root = JsonSupport.parseObject(body);
-        JsonArray results = JsonSupport.arr(root, "results");
-        if (results == null) return Collections.emptyList();
+    private List<MetadataCandidate> parseCandidates(VodQuery query, String type, List<TmdbApi.SearchItem> items) {
+        if (items == null || items.isEmpty()) return Collections.emptyList();
         List<MetadataCandidate> candidates = new ArrayList<>();
-        for (JsonElement element : results) {
-            if (!element.isJsonObject()) continue;
-            JsonObject item = element.getAsJsonObject();
-            String id = JsonSupport.str(item, "id");
-            if (id.isEmpty()) continue;
-            boolean tv = "tv".equals(type);
-            String title = tv ? JsonSupport.str(item, "name") : JsonSupport.str(item, "title");
-            String original = tv ? JsonSupport.str(item, "original_name") : JsonSupport.str(item, "original_title");
-            String date = tv ? JsonSupport.str(item, "first_air_date") : JsonSupport.str(item, "release_date");
-            int year = TitleMatcher.parseYear(date);
-            String area = "";
-            JsonArray countries = JsonSupport.arr(item, "origin_country");
-            if (countries != null && countries.size() > 0) {
-                String code = countries.get(0).isJsonNull() ? "" : countries.get(0).getAsString();
-                area = TitleMatcher.countryName(code);
-            }
+        for (TmdbApi.SearchItem item : items) {
+            if (item.id.isEmpty()) continue;
             MetadataCandidate candidate = new MetadataCandidate();
             candidate.provider = ID;
-            candidate.externalId = id;
+            candidate.externalId = item.id;
             candidate.mediaType = type;
-            candidate.title = title;
-            candidate.originalTitle = original;
-            candidate.year = year;
-            candidate.area = area;
-            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, original);
-            candidate.score = TitleMatcher.score(query, title, original, year, type, area);
+            candidate.title = item.title;
+            candidate.originalTitle = item.originalTitle;
+            candidate.year = item.year;
+            candidate.area = item.area;
+            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, item.title, item.originalTitle);
+            candidate.score = TitleMatcher.score(query, item.title, item.originalTitle, item.year, type, item.area);
             candidate.season = query.season;
             candidates.add(candidate);
         }
@@ -289,7 +262,7 @@ final class TmdbProvider implements MetadataProvider {
         if (origin != null) {
             for (JsonElement element : origin) {
                 if (element == null || element.isJsonNull()) continue;
-                addUnique(areaList, TitleMatcher.countryName(element.getAsString()));
+                MetadataUtil.addUnique(areaList, TitleMatcher.countryName(element.getAsString()));
             }
         }
         if (areaList.isEmpty()) {
@@ -297,7 +270,7 @@ final class TmdbProvider implements MetadataProvider {
             if (countries != null) {
                 for (JsonElement element : countries) {
                     if (element == null || !element.isJsonObject()) continue;
-                    addUnique(areaList, JsonSupport.str(element.getAsJsonObject(), "name"));
+                    MetadataUtil.addUnique(areaList, JsonSupport.str(element.getAsJsonObject(), "name"));
                 }
             }
         }
@@ -307,7 +280,7 @@ final class TmdbProvider implements MetadataProvider {
         JsonArray genreArray = JsonSupport.arr(root, "genres");
         if (genreArray != null) {
             for (JsonElement element : genreArray) {
-                if (element != null && element.isJsonObject()) addUnique(genres, JsonSupport.str(element.getAsJsonObject(), "name"));
+                if (element != null && element.isJsonObject()) MetadataUtil.addUnique(genres, JsonSupport.str(element.getAsJsonObject(), "name"));
             }
         }
 
@@ -315,7 +288,7 @@ final class TmdbProvider implements MetadataProvider {
         JsonArray companyArray = JsonSupport.arr(root, "production_companies");
         if (companyArray != null) {
             for (JsonElement element : companyArray) {
-                if (element != null && element.isJsonObject()) addUnique(companies, JsonSupport.str(element.getAsJsonObject(), "name"));
+                if (element != null && element.isJsonObject()) MetadataUtil.addUnique(companies, JsonSupport.str(element.getAsJsonObject(), "name"));
             }
         }
 
@@ -325,7 +298,7 @@ final class TmdbProvider implements MetadataProvider {
             JsonArray createdBy = JsonSupport.arr(root, "created_by");
             if (createdBy != null) {
                 for (JsonElement element : createdBy) {
-                    if (element != null && element.isJsonObject()) addUnique(directorSet, JsonSupport.str(element.getAsJsonObject(), "name"));
+                    if (element != null && element.isJsonObject()) MetadataUtil.addUnique(directorSet, JsonSupport.str(element.getAsJsonObject(), "name"));
                 }
             }
         }
@@ -348,12 +321,12 @@ final class TmdbProvider implements MetadataProvider {
                     if (jobArray != null) {
                         for (JsonElement jobElement : jobArray) {
                             if (jobElement == null || !jobElement.isJsonObject()) continue;
-                            addUnique(jobs, JsonSupport.str(jobElement.getAsJsonObject(), "job"));
+                            MetadataUtil.addUnique(jobs, JsonSupport.str(jobElement.getAsJsonObject(), "job"));
                         }
                     }
                     for (String item : jobs) {
-                        if (isDirectorJob(item)) addUnique(directorSet, name);
-                        if (isWriterJob(item)) addUnique(writerSet, name);
+                        if (isDirectorJob(item)) MetadataUtil.addUnique(directorSet, name);
+                        if (isWriterJob(item)) MetadataUtil.addUnique(writerSet, name);
                     }
                 }
             }
@@ -362,7 +335,7 @@ final class TmdbProvider implements MetadataProvider {
             JsonArray createdBy = JsonSupport.arr(root, "created_by");
             if (createdBy != null) {
                 for (JsonElement element : createdBy) {
-                    if (element != null && element.isJsonObject()) addUnique(writerSet, JsonSupport.str(element.getAsJsonObject(), "name"));
+                    if (element != null && element.isJsonObject()) MetadataUtil.addUnique(writerSet, JsonSupport.str(element.getAsJsonObject(), "name"));
                 }
             }
         }
@@ -383,7 +356,7 @@ final class TmdbProvider implements MetadataProvider {
                         if (roles != null) {
                             List<String> roleNames = new ArrayList<>();
                             for (JsonElement roleElement : roles) {
-                                if (roleElement != null && roleElement.isJsonObject()) addUnique(roleNames, JsonSupport.str(roleElement.getAsJsonObject(), "character"));
+                                if (roleElement != null && roleElement.isJsonObject()) MetadataUtil.addUnique(roleNames, JsonSupport.str(roleElement.getAsJsonObject(), "character"));
                                 if (roleNames.size() >= 2) break;
                             }
                             role = join(roleNames, " / ");
@@ -420,8 +393,7 @@ final class TmdbProvider implements MetadataProvider {
 
         String contentRating = parseContentRating(root);
         List<MediaComment> comments = parseReviews(root);
-        JsonObject externalIds = JsonSupport.obj(root, "external_ids");
-        String imdbId = ImdbDictionary.normalizeId(JsonSupport.str(externalIds, "imdb_id"));
+        String imdbId = TmdbApi.imdbId(root);
 
         return MediaMetadata.builder()
                 .title(title)
@@ -515,12 +487,6 @@ final class TmdbProvider implements MetadataProvider {
         if (job == null) return false;
         String value = job.trim().toLowerCase(Locale.ROOT);
         return value.equals("screenplay") || value.equals("writer") || value.equals("story") || value.equals("teleplay") || value.equals("author") || value.equals("screen story") || value.equals("series writer");
-    }
-
-    private static void addUnique(java.util.Collection<String> collection, String value) {
-        if (value == null) return;
-        String text = value.trim();
-        if (!text.isEmpty()) collection.add(text);
     }
 
     private static String join(List<String> values, String separator) {

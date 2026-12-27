@@ -2,7 +2,6 @@ package com.fongmi.android.tv.metadata;
 
 import android.util.Log;
 
-import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -28,7 +27,6 @@ final class BangumiProvider implements MetadataProvider {
     private static final String TAG = "BangumiProvider";
     private static final String BASE = "https://api.bgm.tv";
     private static final String NEXT_BASE = "https://next.bgm.tv";
-    private static final String USER_AGENT = "clevebitr/TV/" + BuildConfig.VERSION_NAME + " (Android) (https://github.com/clevebitr/TV)";
     private static final String ATTRIBUTION = "Bangumi (bgm.tv)";
     private static final int REVIEW_LIMIT = 5;
 
@@ -79,11 +77,11 @@ final class BangumiProvider implements MetadataProvider {
         RequestBody body = RequestBody.create(payload.toString(), MediaType.get("application/json; charset=utf-8"));
         Request request = new Request.Builder()
                 .url(url)
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", MetadataHttp.USER_AGENT)
                 .header("Accept", "application/json")
                 .post(body)
                 .build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (responseBody, failed) -> {
+        RequestScheduler.get().enqueue(ID, MetadataCache.searchScheduleKey(query.key, keyword), priority, request, (responseBody, failed) -> {
             if (failed || responseBody == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -106,7 +104,7 @@ final class BangumiProvider implements MetadataProvider {
         }
         Request request = new Request.Builder()
                 .url(base)
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", MetadataHttp.USER_AGENT)
                 .header("Accept", "application/json")
                 .get()
                 .build();
@@ -150,7 +148,7 @@ final class BangumiProvider implements MetadataProvider {
                 .build();
         Request request = new Request.Builder()
                 .url(url)
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", MetadataHttp.USER_AGENT)
                 .header("Accept", "application/json")
                 .get()
                 .build();
@@ -276,11 +274,11 @@ final class BangumiProvider implements MetadataProvider {
                 if (values.isEmpty()) continue;
                 String normalizedKey = key.toLowerCase(Locale.ROOT);
                 if (normalizedKey.contains("导演") || normalizedKey.contains("監督") || normalizedKey.contains("监督")) {
-                    for (String value : values) addUnique(directors, value);
+                    for (String value : values) MetadataUtil.addUnique(directors, value);
                 } else if (normalizedKey.contains("编剧") || normalizedKey.contains("脚本") || normalizedKey.contains("系列构成") || normalizedKey.contains("故事")) {
-                    for (String value : values) addUnique(writers, value);
+                    for (String value : values) MetadataUtil.addUnique(writers, value);
                 } else if (normalizedKey.contains("动画制作") || normalizedKey.contains("制作公司") || normalizedKey.contains("出品") || normalizedKey.contains("发行") || normalizedKey.equals("制作") || normalizedKey.equals("製作")) {
-                    for (String value : values) addUnique(companies, value);
+                    for (String value : values) MetadataUtil.addUnique(companies, value);
                 } else if (normalizedKey.contains("国家") || normalizedKey.contains("地区")) {
                     if (area.isEmpty()) area = join(values, " / ");
                 } else if (normalizedKey.contains("片长") || normalizedKey.contains("时长")) {
@@ -366,12 +364,6 @@ final class BangumiProvider implements MetadataProvider {
             Log.w(TAG, "解析时长失败: " + value, e);
             return 0;
         }
-    }
-
-    private static void addUnique(java.util.Collection<String> collection, String value) {
-        if (value == null) return;
-        String text = value.trim();
-        if (!text.isEmpty()) collection.add(text);
     }
 
     private static String join(List<String> values, String separator) {

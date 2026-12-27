@@ -2,10 +2,11 @@ package com.fongmi.android.tv.metadata;
 
 import android.util.Log;
 
+import androidx.annotation.Nullable;
+
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.MediaMetadataCache;
 import com.fongmi.android.tv.db.AppDatabase;
-import com.google.gson.Gson;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -52,9 +53,11 @@ final class MetadataCache {
 
     /** 详情缓存版本：新增字段（如分集资料、多源短评）或聚合补位规则变化时递增，旧缓存自动失效重新拉取。 */
     static final String DETAIL_VERSION = "v10";
-    /** 搜索与未命中缓存版本：候选新增置信度字段后搜索键递增，旧键随过期与清理淘汰。 */
+    /** 搜索、未命中与映射缓存版本：分类规则调整后递增，旧键随过期与清理淘汰。 */
     static final String SEARCH_VERSION = "v5";
-    static final String MISS_VERSION = "v5";
+    static final String MISS_VERSION = "v6";
+    static final String MAPPING_VERSION = "v4";
+    static final String ITEM_MAP_VERSION = "v2";
     /** 搜索方向：主语言搜索与别名回退搜索分开缓存，避免主语言未命中误伤别名结果。 */
     static final String SEARCH_DIRECTION_MAIN = "main";
     static final String SEARCH_DIRECTION_ALIAS = "alias";
@@ -67,22 +70,40 @@ final class MetadataCache {
     }
 
     static String mappingKey(String provider, String queryKey) {
-        return "map:v3:" + provider + ":" + queryKey;
+        return "map:" + MAPPING_VERSION + ":" + provider + ":" + queryKey;
     }
 
     static String searchKey(String provider, String queryKey, String direction, String keyword) {
-        return searchKeyPrefix(provider, queryKey) + direction + ":" + keywordHash(keyword);
+        return cacheSearchPrefix(provider, queryKey) + direction + ":" + keywordHash(keyword);
     }
 
     static String missKey(String provider, String queryKey, String direction, String keyword) {
-        return missKeyPrefix(provider, queryKey) + direction + ":" + keywordHash(keyword);
+        return cacheMissPrefix(provider, queryKey) + direction + ":" + keywordHash(keyword);
     }
 
-    private static String searchKeyPrefix(String provider, String queryKey) {
+    /** 调度器搜索请求键前缀：Provider 拼接调度键与编排器按条目取消搜索共用同一格式。 */
+    static String searchPrefix(String queryKey) {
+        return "search:" + queryKey + ":";
+    }
+
+    /** Wikidata 实体查询调度键前缀。 */
+    static String searchEntitiesPrefix(String queryKey) {
+        return "search-entities:" + queryKey + ":";
+    }
+
+    static String searchScheduleKey(String queryKey, String keyword) {
+        return searchPrefix(queryKey) + TitleMatcher.normalize(keyword);
+    }
+
+    static String searchEntitiesScheduleKey(String queryKey, String keyword) {
+        return searchEntitiesPrefix(queryKey) + TitleMatcher.normalize(keyword);
+    }
+
+    private static String cacheSearchPrefix(String provider, String queryKey) {
         return "search:" + SEARCH_VERSION + ":" + provider + ":" + queryKey + ":";
     }
 
-    private static String missKeyPrefix(String provider, String queryKey) {
+    private static String cacheMissPrefix(String provider, String queryKey) {
         return "miss:" + MISS_VERSION + ":" + provider + ":" + queryKey + ":";
     }
 
@@ -180,12 +201,55 @@ final class MetadataCache {
         return parseCandidate(get(lockKey(queryKey)));
     }
 
+    /** 按优先级读取锁定候选：条目级 itemlock 优先，缺失时回退按 queryKey 的 lock。 */
+    @Nullable
+    static MetadataCandidate getLockCandidate(VodQuery query) {
+        MetadataCandidate itemLock = getItemLock(query.itemKey);
+        return itemLock != null ? itemLock : getLock(query.key);
+    }
+
+    /** 解析可用锁定来源：itemlock 优先，来源不可用时回退 lock，保持旧的逐源回退语义。 */
+    @Nullable
+    static LockHit findLockHit(VodQuery query, List<MetadataProvider> providers) {
+        LockHit hit = lockHitFor(getItemLock(query.itemKey), providers);
+        return hit != null ? hit : lockHitFor(getLock(query.key), providers);
+    }
+
+    @Nullable
+    private static LockHit lockHitFor(@Nullable MetadataCandidate candidate, List<MetadataProvider> providers) {
+        if (candidate == null || candidate.provider == null || candidate.externalId == null) return null;
+        for (MetadataProvider provider : providers) {
+            if (!provider.id().equals(candidate.provider)) continue;
+            LockHit hit = new LockHit();
+            hit.provider = provider;
+            hit.candidate = candidate;
+            return hit;
+        }
+        return null;
+    }
+
+    /** 手动绑定：写按条目/查询的锁定与映射并删除主源偏好，供 select 与后续刮削面板共用。 */
+    static void putManualBinding(VodQuery query, MetadataCandidate candidate, long ttlMillis) {
+        if (query == null || candidate == null) return;
+        putLock(query.key, candidate);
+        if (!query.itemKey.isEmpty()) putItemLock(query.itemKey, candidate);
+        putResolvedMapping(candidate.provider, query, candidate, ttlMillis);
+        delete(preferredKey(query.key));
+    }
+
+    /** 成功解析的映射：写来源映射与条目映射（有条目身份时），供详情写入与重试共用。 */
+    static void putResolvedMapping(String provider, VodQuery query, MetadataCandidate mapping, long ttlMillis) {
+        if (provider == null || provider.isEmpty() || query == null || mapping == null) return;
+        putMapping(provider, query.key, mapping, ttlMillis);
+        if (!query.itemKey.isEmpty()) putItemMap(query.itemKey, mapping, ttlMillis);
+    }
+
     static String itemLockKey(String itemKey) {
         return itemKey == null || itemKey.isEmpty() ? "" : "itemlock:" + itemKey;
     }
 
     static String itemMapKey(String itemKey) {
-        return itemKey == null || itemKey.isEmpty() ? "" : "itemmap:" + itemKey;
+        return itemKey == null || itemKey.isEmpty() ? "" : "itemmap:" + ITEM_MAP_VERSION + ":" + itemKey;
     }
 
     /** 条目级手动锁定：跨 queryKey 生效且永不过期，只在重新选择或清空缓存时变化。 */
@@ -224,6 +288,24 @@ final class MetadataCache {
         return parseCandidate(entry);
     }
 
+    /** 条目映射绑定：读取后统一做条目身份、媒体类型与准入校验，弱查询允许跨类型复用。 */
+    @Nullable
+    static MetadataCandidate getItemMapBinding(VodQuery query) {
+        if (query == null || query.itemKey.isEmpty()) return null;
+        MetadataCandidate binding = getItemMap(query.itemKey);
+        return MetadataCandidateEvaluator.acceptItemBinding(query, binding) ? binding : null;
+    }
+
+    /** 新鲜映射候选：映射在 TTL 内且通过准入校验，供 Provider 回退与剧照回退复用。 */
+    @Nullable
+    static MetadataCandidate getFreshMapping(VodQuery query, String provider) {
+        if (query == null || provider == null || provider.isEmpty()) return null;
+        CacheEntry entry = get(mappingKey(provider, query.key));
+        MetadataCandidate mapping = parseCandidate(entry);
+        if (mapping == null || !entry.isFresh(System.currentTimeMillis())) return null;
+        return MetadataCandidateEvaluator.isCandidateAdmissible(query, mapping) ? mapping : null;
+    }
+
     static void deleteItemMap(String itemKey) {
         String key = itemMapKey(itemKey);
         if (!key.isEmpty()) delete(key);
@@ -237,8 +319,8 @@ final class MetadataCache {
             if (provider == null || provider.isEmpty()) continue;
             delete(mappingKey(provider, queryKey));
             delete(stillsMissKey(provider, queryKey));
-            prefixes.add(searchKeyPrefix(provider, queryKey));
-            prefixes.add(missKeyPrefix(provider, queryKey));
+            prefixes.add(cacheSearchPrefix(provider, queryKey));
+            prefixes.add(cacheMissPrefix(provider, queryKey));
         }
         deletePrefixes(prefixes);
     }
@@ -248,7 +330,7 @@ final class MetadataCache {
         if (provider == null || provider.isEmpty() || queryKey == null || queryKey.isEmpty()) return;
         delete(mappingKey(provider, queryKey));
         delete(stillsMissKey(provider, queryKey));
-        deletePrefixes(List.of(searchKeyPrefix(provider, queryKey), missKeyPrefix(provider, queryKey)));
+        deletePrefixes(List.of(cacheSearchPrefix(provider, queryKey), cacheMissPrefix(provider, queryKey)));
     }
 
     /** 按前缀清理同一 queryKey 下主语言与别名两轮的 search/miss 键。 */
@@ -500,6 +582,8 @@ final class MetadataCache {
             candidate.score = dto.score;
             candidate.titleSimilarity = dto.titleSimilarity;
             candidate.indexHit = dto.indexHit;
+            // 旧缓存曾用满分组合表示手动选择，解析时兼容为显式 manual 标记
+            candidate.manual = dto.manual || (dto.indexHit && dto.titleSimilarity >= 1.0 && dto.score >= 100.0);
             candidate.searchDirection = dto.searchDirection == null ? "" : dto.searchDirection;
             candidate.searchKeyword = dto.searchKeyword == null ? "" : dto.searchKeyword;
             return candidate;
@@ -533,6 +617,7 @@ final class MetadataCache {
         dto.score = candidate.score;
         dto.titleSimilarity = candidate.titleSimilarity;
         dto.indexHit = candidate.indexHit;
+        dto.manual = candidate.manual;
         dto.searchDirection = candidate.searchDirection;
         dto.searchKeyword = candidate.searchKeyword;
         return App.gson().toJson(dto);
@@ -634,6 +719,7 @@ final class MetadataCache {
         double score;
         double titleSimilarity;
         boolean indexHit;
+        boolean manual;
         String searchDirection;
         String searchKeyword;
     }

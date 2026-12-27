@@ -248,6 +248,8 @@ final class RequestScheduler {
             }
             Request request = job.request.newBuilder().tag(requestTag(provider, job.key)).build();
             Outcome last = Outcome.failure();
+            int lastCode = 0;
+            Exception lastError = null;
             int attempts = MAX_RETRIES + 1;
             for (int attempt = 0; attempt < attempts; attempt++) {
                 if (job.cancelled) return Outcome.failure();
@@ -278,9 +280,11 @@ final class RequestScheduler {
                         return Outcome.success(body);
                     }
                     last = Outcome.failure();
+                    lastCode = code;
                     if (code == 429) {
                         if (attempt < attempts - 1) {
                             long retryAfter = parseRetryAfter(response.header("Retry-After"));
+                            Log.w(TAG, "请求被限流: provider=" + provider + " host=" + request.url().host() + " code=429");
                             sleepQuietly(retryAfter > 0 ? retryAfter : backoffMillis(attempt));
                             continue;
                         }
@@ -298,10 +302,12 @@ final class RequestScheduler {
                         consecutiveFailures = CIRCUIT_FAILURE_THRESHOLD - 1;
                         break;
                     }
+                    Log.w(TAG, "请求失败: provider=" + provider + " host=" + request.url().host() + " code=" + code + " key=" + job.key);
                     return last;
                 } catch (IOException e) {
                     if (job.cancelled) return Outcome.failure();
                     last = Outcome.failure();
+                    lastError = e;
                     if (attempt < attempts - 1) {
                         sleepQuietly(backoffMillis(attempt));
                         continue;
@@ -324,8 +330,16 @@ final class RequestScheduler {
                 }
             }
             if (job.cancelled) return Outcome.failure();
+            if (lastCode > 0) {
+                Log.w(TAG, "请求失败: provider=" + provider + " host=" + request.url().host() + " code=" + lastCode + " key=" + job.key);
+            } else if (lastError != null) {
+                Log.w(TAG, "请求异常: provider=" + provider + " host=" + request.url().host() + " key=" + job.key, lastError);
+            }
             consecutiveFailures++;
-            if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) circuitOpenUntil = System.currentTimeMillis() + CIRCUIT_OPEN_MS;
+            if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) {
+                circuitOpenUntil = System.currentTimeMillis() + CIRCUIT_OPEN_MS;
+                Log.w(TAG, "来源熔断: provider=" + provider + " " + CIRCUIT_OPEN_MS + "ms");
+            }
             return last;
         }
     }

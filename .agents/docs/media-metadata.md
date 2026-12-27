@@ -40,6 +40,18 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 - 数据层不向 `Vod` 写回网络结果；UI 按 `metadata_override` 合并百科字段与站点字段。
 - 所有改动需通过 `:app:compileMobileDebugJavaWithJavac` 与 `:app:compileLeanbackDebugJavaWithJavac`。
 
+### 职责分层
+
+- `*Api`（`DoubanApi`、`TmdbApi`、`TvMazeApi`、`WikidataApi`）：来源端点拼接、请求头/UA、调度入队与基础 JSON 解析为轻量 DTO，
+  不负责评分、缓存与详情模型；来源 Provider ID 常量集中在对应 API 类。
+- `*Provider`：实现 `MetadataProvider`，把 API 数据映射为候选与详情模型、计算评分、声明能力并实现分季、剧照与异步增强等业务兜底。
+- `TitleDictionary`/`WikidataTitle`/`ImdbDictionary`：译名与 IMDb 解析链，网络与基础解析复用各 `*Api`，自身只保留筛选、回退与缓存策略。
+- `MetadataSearchEngine` 负责双语搜索与轮次口径；`MetadataCandidateEvaluator` 负责准入与选优；`MetadataSourceDiagnostics` 记录来源状态；
+  `MetadataEnrichmentOrchestrator` 管理任务生命周期、优先级、看门狗与回调；`MetadataDetailSession` 统一 `provider.detail` 调用与异常转发；
+  `MediaMetadataAggregator` 只补空合并；`MetadataTranslator` 负责汉化；`MetadataCache` 统一缓存键与条目绑定；`MetadataUtil`/`JsonSupport` 提供共享小工具与 JSON 薄封装。
+- 刮削主流程顺序：查询构造（`VodQuery`/`MediaIdentity`）→ 主来源搜索与候选解析（`MetadataSearchEngine`）→ 详情与异步增强
+  （`MetadataDetailSession`）→ 聚合补位（`MediaMetadataAggregator`）→ 汉化（`MetadataTranslator`）→ 剧照回退。
+
 ### 数据源与匹配
 
 - 主源顺序由 `MetadataEnrichmentPolicy.primaryOrder` 定义：动画 `Bangumi → AniList → TMDB → OMDb → 豆瓣 → Wikidata`；
@@ -47,9 +59,14 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 - 能力声明：TMDB 需 Key，含短评、分集、剧照与 IMDb；OMDb 需 Key，仅 IMDb 与详情；豆瓣含短评、剧照、IMDb 与异步增强；
   TVmaze 含分集、剧照与 IMDb；Bangumi、AniList 仅短评；Wikidata 仅 IMDb。来源不虚报能力。
 - 标题归一化：繁转简、NFKC、去除季/集/画质/语言尾缀，NFD 分解剔除组合音标后 NFC 合成（不分解韩文音节、不做音译）。
+- 类型判定：分类名含“电影/剧场版/短片”或以“片”结尾（如剧情片、喜剧片、纪录片）优先判为电影；
+  副集仅认“电视剧/连续剧/短剧/剧集”或尾字为“剧”的分类，以及综艺、动漫、番、show/series/tv；
+  分类无信号时再按备注（更新至、全 N 集、第 N 集）与多条分集判为剧集，其余按电影处理。
 - 评分由标题相似度（主标题与别名对照候选标题、原名取最高）× 100 加上季号、年份、类型、地区加权；
-  准入规则为主链与面板共用：IMDb 一致直接采用，否则需综合分 ≥ 52 且（`titleSimilarity` ≥ 0.55 或索引命中标记）；
-  别名轮额外要求年份差 ≤ 1 且媒体类型一致（缺失视为不冲突）；手动选择的候选视为可信。
+  候选准入、严格筛选、别名轮兼容与选优统一由 `MetadataCandidateEvaluator` 定义：主链与面板要求 IMDb 一致直接采用，
+  否则综合分 ≥ 52 且（`titleSimilarity` ≥ 0.55 或索引命中标记）；候补/剧照严格准入要求 IMDb 一致或综合分 ≥ 52、
+  年份差 ≤ 1、季号一致且标题相似度 ≥ 0.9 或分数 ≥ 88；别名轮额外要求年份差 ≤ 1 且媒体类型一致（缺失视为不冲突）；
+  手动选择候选带显式 `manual` 标记，绕过标题/年份/类型校验但仍要求有 `externalId`，旧缓存三值组合解析时兼容为手动候选。
 - `VodQuery` 查询键为 `mediaType:归一化标题:年份:地区:季号`，并记录条目身份 `itemKey = siteKey|vodId|cid`
   与 `typeKnown`（`typeName` 非空）。完整 `Vod` 下影视库详情页与播放页得到相同 `queryKey`，共享映射与详情缓存。
 - `MediaIdentity` 在打开详情或播放时准备清洗后的片名、季号、集号、年份，并按主关键词语言预取译名；
@@ -61,7 +78,10 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 - 各来源要点：TMDB `language=zh-CN` 并遵守署名、缓存不超 6 个月；OMDb 有本地每日额度保护（950 次）与无效 Key 短路；
   Bangumi 短评取吐槽箱；AniList 仅动画 GraphQL；TVmaze 仅剧集需按 CC BY-SA 署名；
   Wikidata 取中文维基摘要，放各类型末尾兜底；豆瓣为非官方接口，短评、演职员与剧照走异步增强，图片追加站内 Referer；
-  Bangumi、Wikidata 与 IMDb 解析的 User-Agent 统一为 `clevebitr/TV/<BuildConfig.VERSION_NAME> (Android) (https://github.com/clevebitr/TV)`。
+  豆瓣 suggest 不区分电影/剧集，详情按推导类型请求失败（HTTP 失败或无有效详情字段）时自动换另一类型重试一次，
+  调度键带 `detail:<type>:<externalId>` 避免与首次请求冲突；
+  各来源网络 User-Agent 与移动端/桌面 UA 常量统一由 `MetadataHttp` 提供（版本号取 `BuildConfig.VERSION_NAME`）；
+  汉字判断统一使用 `TitleMatcher.containsCjk`。
 - Provider 的 JSON 取值统一经 `JsonSupport` 薄封装，内部复用 catvod `Json` 解析与字符串读取，
   只补充数值/布尔容错、数组取值、HTML 清理与日期格式化；失败路径统一 `Log.w(TAG, 场景, e)`，可选字段容错不写日志。
 
@@ -73,11 +93,13 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
   整链限时 2.5 秒且全程后台执行，主线程零 I/O；既有公开调用保持正向语义。
 - 别名解析带查询年份与媒体类型：豆瓣 suggest 仅按年份过滤（其 `type` 恒为 movie，不能区分剧集），
   TMDB 按 `media_type` 与首播/上映年份过滤；反向 TMDB 允许首条类型一致且年份差 ≤ 1 的结果，其余需原名相似度 ≥ 0.9。
-- 编排器统一双语搜索：支持 `CHAIN`（主链准入）、`STRICT`（候补聚合与剧照回退的严格筛选）与 `PANEL`（候选面板）三种模式；
+- 双语搜索由 `MetadataSearchEngine` 承接，调用方通过 `SearchRequest` 传入任务、别名解析、来源、查询、优先级、模式与缓存开关；
+  支持 `CHAIN`（主链准入）、`STRICT`（候补聚合与剧照回退的严格筛选）与 `PANEL`（候选面板）三种模式；
   主语言先搜，返回空或按当前模式筛不出可用候选时才用别名回退一次，最多两轮不递归；
-  `STRICT` 使用 `MetadataEnrichmentPolicy.pickStrictCandidate`（IMDb 一致优先，其余按分数、年份差 ≤ 1、季号一致与标题相似度门槛），
+  `STRICT` 使用 `MetadataCandidateEvaluator.pickStrict`（IMDb 一致优先，其余按分数、年份差 ≤ 1、季号一致与标题相似度门槛），
   已缓存候选也须通过严格校验才采用；同一次加载或面板请求共享一份别名解析（成功、空结果、失败仅在操作内复用）；
   主语言命中时不解析别名；两轮全失败才记失败来源，一轮失败另一轮成功按成功处理；取消或丢弃任务不写缓存不回调。
+  保留 `MetadataEnrichmentPolicy.pickStrictCandidate` 作为评估器的薄委托。
 - 候选合并按标题、原名、IMDb 编号与来源条目编号去重，同分保留主语言命中；TVmaze 不再内部解析别名，
   改为按别名搜索标记与索引命中标记兜底提分；OMDb 由 `ImdbDictionary` 使用别名，不再叠加第二轮回退。
 
@@ -85,19 +107,23 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 
 - 请求模式：`AUTO`（自动补全/预取，命中缓存先回调节点）、`REFRESH`（重拉当前来源）、
   `RETRY_FROM_PROVIDER`（指定源优先并按主源顺序回落）；同一 `queryKey` 共享任务，刷新与重试先丢弃旧任务。
-- 缓存与绑定读取顺序：`itemlock:<itemKey>` → `lock:<queryKey>` → `itemmap:<itemKey>` 详情 →
-  各来源 `map:v3` 映射详情；`resolveProvider` 命中有效 `itemmap` 来源时直接拉详情，指定源重试目标忽略绑定强制重搜。
-  `itemmap` 在弱查询（`typeKnown=false`）下允许跨推导类型复用，完整查询类型冲突时忽略，且候选需通过准入校验。
+- 缓存与绑定读取顺序由 `MetadataCache` 助手统一：`itemlock:<itemKey>` → `lock:<queryKey>` → `itemmap:v2:<itemKey>` 详情 →
+  各来源 `map:v4` 映射详情；`resolveProvider` 命中有效 `itemmap` 来源时直接拉详情，指定源重试目标忽略绑定强制重搜。
+  `itemmap` 在弱查询（`typeKnown=false`）下允许跨推导类型复用，完整查询类型冲突时忽略，且候选需通过评估器准入校验。
+  `putManualBinding` 统一 `select` 的锁定/映射写入并删除 `preferred`，`putResolvedMapping` 统一详情成功后的映射与条目映射写入。
 - 主源详情成功后先回调展示，再由 `MediaMetadataAggregator` 补齐缺口：只补空不覆盖，主源字段优先；
   关键缺口含评分、演员少于 3 人、导演/编剧/公司/类型/简介/海报/年份/地区/时长/分集为空，短评缺失也视为缺口。
 - 候补来源按缺口能力优先（缺短评优先评价源、缺剧照优先剧照源），最多尝试 3 个；聚合搜索经编排器传入的
   `SearchInvoker` 以 `STRICT` 双语包装执行，复用所属加载任务的别名解析、搜索/未命中缓存与取消状态；
   候选直接取委托返回的选中候选（不再二次筛选），失败来源按委托失败标记记录；异步增强来源等待 `onEnhancementFinished`；
   操作已取消或丢弃时委托立即回调空结果且不写缓存；聚合 10 秒看门狗兜底。
-- 失败来源按条目有界保存，供来源面板标注「上次失败」；主链无资料、存在关键缺口且来源失败或指定源重试失败时
-  通过 `Callback.onFailed` 通知 UI，旧资料保持不变。
-- 编排器只保留流程控制，加载与搜索纯状态类型（`LoadOperation`、`Listener`、`AliasResolver`、`CacheHit`、`LockHit`、
-  `SearchMode`、`SearchRound`、`SearchOutcome`、`SearchCallback`、`SearchInvoker`）位于同包包内文件，不改线程语义。
+- `MetadataSourceDiagnostics` 按 `queryKey` 有界保存每个来源的最近状态（`OK`、`NO_RESULT`、`SEARCH_FAILED`、
+  `DETAIL_FAILED`、`DISABLED`、`MISSING_KEY` 等）、原因与时间；失败来源面板「上次失败」与任务失败记录共用此状态，
+  来源成功清除对应失败状态；任务内失败集合仅作当前任务临时聚合，不形成第二份持久状态。
+  主链无资料、存在关键缺口且来源失败或指定源重试失败时通过 `Callback.onFailed` 通知 UI，旧资料保持不变。
+- 编排器只保留任务生命周期、模式/顺序、聚合/翻译/增强/剧照回退与回调；详情请求通过 `DetailRequest` 传入上下文，
+  加载与搜索纯状态类型（`LoadOperation`、`Listener`、`AliasResolver`、`CacheHit`、`LockHit`、`SearchRequest`、
+  `DetailRequest`、`SearchMode`、`SearchRound`、`SearchOutcome`、`SearchCallback`、`SearchInvoker`）位于同包包内文件，不改线程语义。
 
 ### 汉化与剧照
 
@@ -114,21 +140,23 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
 - 详情缓存键 `detail:v10:<provider>:<externalId>[:s季号]`；详情默认 TTL 14 天（设置 1~180 天），
   搜索 24 小时，搜索与详情空结果 1 小时，别名与 IMDb 30 天（确认无结果 6 小时），剧照未命中 1 小时。
 - 搜索与未命中键按方向与实际关键词区分：`search:v5:<provider>:<queryKey>:<main|alias>:<hash>`、
-  `miss:v5:...`；`hash` 为归一化关键词 SHA-256 前 8 字节，主语言未命中不影响别名结果；
+  `miss:v6:...`；`hash` 为归一化关键词 SHA-256 前 8 字节，主语言未命中不影响别名结果；
   清理按来源与 `queryKey` 前缀走 Room `deleteByPrefix`，不整表载入。
-- 条目绑定：`itemlock:<itemKey>` 手动锁定永不过期；`itemmap:<itemKey>` 为最近成功映射，TTL 同资料缓存；
+- 条目绑定：`itemlock:<itemKey>` 手动锁定永不过期；`itemmap:v2:<itemKey>` 为最近成功映射，TTL 同资料缓存；
   `select` 写 `lock`、`itemlock`、`itemmap` 并删 `preferred`；`fetchDetail` 成功写 `itemmap`；
   `retryFrom` 开始前删 `itemmap`；清空缓存一并清除，`clearLock` 只清 `lock:<queryKey>`。
-- 内存 L1（128 条）+ Room L2；候选与映射缓存包含 `imdbId`、`titleSimilarity`、`indexHit`、
-  `searchDirection`、`searchKeyword`，旧缓存缺失字段按空串/不可信处理。
+- 内存 L1（128 条）+ Room L2；候选与映射缓存包含 `imdbId`、`titleSimilarity`、`indexHit`、`manual`、
+  `searchDirection`、`searchKeyword`，旧缓存缺失字段按空串/不可信处理，旧三值可信组合解析为 `manual=true`。
 - `RequestScheduler` 每来源独立令牌桶与单并发（TMDB 4 req/s、TVmaze 2 req/s、豆瓣/AniList/OMDb 0.5 req/s，
   其余 1 req/s），全局优先级 当前观看 > 手动刷新 > 预取；连接与读取超时 8 秒，429 遵循 `Retry-After`，
   5xx/超时指数退避最多重试 2 次，连续失败熔断 30 秒，401/403/418/451 直接计入熔断；
-  调度键携带实际关键词（`search:<queryKey>:<normalizedKeyword>`），别名解析用 `alias:<keyword>`；
+  调度键携带实际关键词（`MetadataCache.searchScheduleKey` 生成 `search:<queryKey>:<normalizedKeyword>`，Wikidata 实体查询用
+  `searchEntitiesScheduleKey`），别名解析用 `alias:<keyword>`；
+  HTTP 非 2xx 失败会记录来源、host、状态码与调度键（不输出 URL 参数或 Key），429、来源熔断另记日志；
   执行请求为 OkHttp `Request` 打 tag `metadata:<provider>:<key>`，`Job` 持有在执行 `Call`，提供 `cancel(provider, key)`
   与 `cancelPrefix(provider, keyPrefix)`：在来源 lane 锁内移除排队/在途任务并标记取消，再取消在航 `Call`，
   被取消任务不回调、不重试、不计熔断失败；编排器丢弃旧任务时在释放自身 `lock` 后按 `query.key` 与季级 `detailQuery.key`
-  分别以 `search:<key>:`、`search-entities:<key>:` 前缀取消全部来源搜索与 Wikidata 实体查询（季号不同时两者都取消），
+  分别以 `MetadataCache.searchPrefix`、`searchEntitiesPrefix` 的前缀取消全部来源搜索与 Wikidata 实体查询（季号不同时两者都取消），
   不取消别名缓存（`alias:`/`title-search:`/`title-labels:`）与详情请求。
 - Glide 图片加载全局 8 并发、单 Host 4 并发；未配置 TMDB Key 不发请求；Bangumi 失败不影响其它来源。
 
@@ -143,5 +171,6 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
   短评（默认 2 条可展开）与简介（可折叠），加载中显示骨架，空字段显示统一占位，短评为空时隐藏分区；
   竖屏把线路、画质、选集放在资料区之前；切换视频或换源时按代次丢弃过期回调。
 - 状态行统一收敛加载、刷新、指定源重试、多源补位、剧照预取、未命中与补全失败提示；未匹配时自动弹候选面板一次，
-  资料区提供「选择资料」「刷新」与指定源重试入口；影视库页面复用同一数据层，入口与同步细节见 `library-view.md`。
+  候选面板在全部来源返回前始终保留加载指示器（已有增量为候选也不提前隐藏）；资料区提供「选择资料」「刷新」与
+  指定源重试入口；影视库页面复用同一数据层，采用已有缓存资料不自动重拉的策略，入口与同步细节见 `library-view.md`。
 - 严禁破坏现有播放器触摸、选集、线路、清晰度、收藏、简介展开、Web 播放与自适应布局；TV leanback 不加入这些区块。

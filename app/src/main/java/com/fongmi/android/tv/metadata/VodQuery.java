@@ -65,7 +65,7 @@ final class VodQuery {
         if (season == 0) season = TitleMatcher.parseSeason(remarks);
         boolean anime = isAnime(typeName, title);
         String mediaType = resolveMediaType(typeName, remarks, title, hasMultipleEpisodes(vod));
-        String imdbId = ImdbDictionary.extract(title, remarks, vod == null ? "" : vod.getId());
+        String imdbId = MetadataUtil.extractImdbId(title, remarks, vod == null ? "" : vod.getId());
         if (imdbId.isEmpty() && vod != null) imdbId = MediaIdentity.of(vod).getImdbId();
         return new VodQuery(title, typeName, area, year, mediaType, anime, season, "", false, imdbId, itemKey(vod), !typeName.isEmpty());
     }
@@ -80,7 +80,7 @@ final class VodQuery {
         int season = TitleMatcher.parseSeason(text);
         boolean anime = isAnime(typeName, text);
         String mediaType = resolveMediaType(typeName, remarks, text, hasMultipleEpisodes(vod));
-        String imdbId = ImdbDictionary.extract(text, remarks, vod == null ? "" : vod.getId());
+        String imdbId = MetadataUtil.extractImdbId(text, remarks, vod == null ? "" : vod.getId());
         return new VodQuery(text, typeName, "", year, mediaType, anime, season, "", false, imdbId, itemKey(vod), !typeName.isEmpty());
     }
 
@@ -153,10 +153,14 @@ final class VodQuery {
     }
 
     private static String resolveMediaType(String typeName, String remarks, String title, boolean multipleEpisodes) {
-        String type = typeName == null ? "" : typeName.toLowerCase(Locale.ROOT);
+        String type = typeName == null ? "" : typeName.toLowerCase(Locale.ROOT).trim();
         String titleLower = title == null ? "" : title.toLowerCase(Locale.ROOT);
-        if (type.contains("电影") || type.contains("剧场版") || type.contains("短片") || titleLower.contains("剧场版")) return "movie";
-        if (type.contains("剧") || type.contains("综艺") || type.contains("动漫") || type.contains("动画") || type.contains("番") || type.contains("show") || type.contains("series") || type.contains("tv")) return "tv";
+        // “剧情片/喜剧片/动作片”等电影分类包含“剧”或“片”，先判电影再判剧集，避免误归类
+        if (type.contains("电影") || type.contains("剧场版") || type.contains("短片") || titleLower.contains("剧场版") || type.endsWith("片"))
+            return "movie";
+        if (type.contains("电视剧") || type.contains("连续剧") || type.contains("短剧") || type.contains("剧集") || type.endsWith("剧")
+                || type.contains("综艺") || type.contains("动漫") || type.contains("动画") || type.contains("番")
+                || type.contains("show") || type.contains("series") || type.contains("tv")) return "tv";
         String remark = remarks == null ? "" : remarks;
         if (remark.contains("更新至") || (remark.contains("全") && remark.contains("集")) || remark.matches(".*第\\s*\\d+\\s*集.*")) return "tv";
         if (multipleEpisodes) return "tv";

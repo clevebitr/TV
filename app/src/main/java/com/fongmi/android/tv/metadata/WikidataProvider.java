@@ -2,7 +2,6 @@ package com.fongmi.android.tv.metadata;
 
 import android.util.Log;
 
-import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -23,11 +22,11 @@ import okhttp3.Request;
 /** Wikidata 公开接口 Provider，免 Key，数据为 CC0，适合作为中文影视条目的兜底源。 */
 final class WikidataProvider implements MetadataProvider {
 
-    static final String ID = "wikidata";
+    static final String ID = WikidataApi.ID;
     private static final String TAG = "WikidataProvider";
-    private static final String API_BASE = "https://www.wikidata.org/w/api.php";
     private static final String WIKI_SUMMARY_BASE = "https://zh.wikipedia.org/api/rest_v1/page/summary/";
-    private static final String USER_AGENT = "clevebitr/TV/" + BuildConfig.VERSION_NAME + " (Android) (https://github.com/clevebitr/TV)";
+    private static final String[] LABEL_ORDER = {"zh-cn", "zh", "zh-tw", "zh-hans", "zh-hant", "en", "ja", "mul"};
+    private static final String[] ENGLISH_LABEL_ORDER = {"en"};
     private static final String ATTRIBUTION = "Wikidata / 维基百科 (CC0 / CC BY-SA)";
 
     /** 常见影视类实例（P31）的实体编号，用于在搜索结果中筛出电影与剧集。 */
@@ -63,33 +62,13 @@ final class WikidataProvider implements MetadataProvider {
     @Override
     public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         String keyword = query.searchKeyword();
-        String lang = containsCjk(keyword) ? "zh" : "en";
-        HttpUrl base = HttpUrl.parse(API_BASE);
-        if (base == null) {
-            callback.onResult(Collections.emptyList(), true);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("action", "wbsearchentities")
-                .addQueryParameter("format", "json")
-                .addQueryParameter("search", keyword)
-                .addQueryParameter("language", lang)
-                .addQueryParameter("uselang", "zh")
-                .addQueryParameter("type", "item")
-                .addQueryParameter("limit", "10")
-                .build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        String lang = TitleMatcher.containsCjk(keyword) ? "zh" : "en";
+        WikidataApi.searchEntities(keyword, lang, 10, MetadataCache.searchScheduleKey(query.key, keyword), priority, (ids, ok) -> {
+            if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                List<String> ids = parseSearchIds(body);
                 if (ids.isEmpty()) {
                     callback.onResult(Collections.emptyList(), false);
                     return;
@@ -103,48 +82,18 @@ final class WikidataProvider implements MetadataProvider {
     }
 
     private void fetchSearchEntities(VodQuery query, String keyword, List<String> ids, RequestScheduler.Priority priority, CandidatesCallback callback) {
-        HttpUrl base = HttpUrl.parse(API_BASE);
-        if (base == null) {
-            callback.onResult(Collections.emptyList(), true);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("action", "wbgetentities")
-                .addQueryParameter("format", "json")
-                .addQueryParameter("ids", String.join("|", ids))
-                .addQueryParameter("props", "labels|claims")
-                .addQueryParameter("languages", "zh|zh-cn|en")
-                .build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .build();
-        RequestScheduler.get().enqueue(ID, "search-entities:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        WikidataApi.fetchEntities(ids, "labels|claims", "zh|zh-cn|en", null, MetadataCache.searchEntitiesScheduleKey(query.key, keyword), priority, (root, ok) -> {
+            if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseCandidates(query, body), false);
+                callback.onResult(parseCandidates(query, root), false);
             } catch (Exception e) {
                 Log.w(TAG, "解析搜索实体失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
-    }
-
-    private List<String> parseSearchIds(String body) {
-        JsonObject root = JsonSupport.parseObject(body);
-        JsonArray search = JsonSupport.arr(root, "search");
-        List<String> ids = new ArrayList<>();
-        if (search == null) return ids;
-        for (JsonElement element : search) {
-            if (element == null || !element.isJsonObject()) continue;
-            String id = JsonSupport.str(element.getAsJsonObject(), "id");
-            if (id.startsWith("Q") && !ids.contains(id)) ids.add(id);
-        }
-        return ids;
     }
 
     @Override
@@ -153,31 +102,13 @@ final class WikidataProvider implements MetadataProvider {
             callback.onResult(null, true);
             return;
         }
-        HttpUrl base = HttpUrl.parse(API_BASE);
-        if (base == null) {
-            callback.onResult(null, true);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("action", "wbgetentities")
-                .addQueryParameter("format", "json")
-                .addQueryParameter("ids", externalId)
-                .addQueryParameter("props", "labels|descriptions|claims|sitelinks")
-                .addQueryParameter("languages", "zh|zh-cn|zh-tw|en|ja|mul")
-                .addQueryParameter("sitefilter", "zhwiki")
-                .build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .build();
-        RequestScheduler.get().enqueue(ID, "detail:" + externalId, priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        WikidataApi.fetchEntities(Collections.singletonList(externalId), "labels|descriptions|claims|sitelinks", "zh|zh-cn|zh-tw|en|ja|mul", "zhwiki", "detail:" + externalId, priority, (root, ok) -> {
+            if (!ok) {
                 callback.onResult(null, true);
                 return;
             }
             try {
-                ParsedItem item = parseEntity(query, externalId, body);
+                ParsedItem item = parseEntity(query, externalId, root);
                 if (item == null) {
                     callback.onResult(null, true);
                     return;
@@ -190,8 +121,7 @@ final class WikidataProvider implements MetadataProvider {
         });
     }
 
-    private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {
-        JsonObject root = JsonSupport.parseObject(body);
+    private List<MetadataCandidate> parseCandidates(VodQuery query, JsonObject root) {
         JsonObject entities = JsonSupport.obj(root, "entities");
         if (entities == null) return Collections.emptyList();
         List<MetadataCandidate> candidates = new ArrayList<>();
@@ -202,7 +132,7 @@ final class WikidataProvider implements MetadataProvider {
             if (claims == null) continue;
             String mediaType = resolveMediaType(claimItems(claims, "P31"));
             if (mediaType.isEmpty()) continue;
-            String title = pickLabel(JsonSupport.obj(entity, "labels"));
+            String title = WikidataApi.pickLabel(JsonSupport.obj(entity, "labels"), LABEL_ORDER);
             if (title.isEmpty()) continue;
             int year = TitleMatcher.parseYear(claimTime(claims, "P577"));
             MetadataCandidate candidate = new MetadataCandidate();
@@ -211,7 +141,7 @@ final class WikidataProvider implements MetadataProvider {
             candidate.mediaType = mediaType;
             candidate.title = title;
             candidate.originalTitle = "";
-            candidate.imdbId = ImdbDictionary.normalizeId(claimString(claims, "P345"));
+            candidate.imdbId = MetadataUtil.normalizeImdbId(claimString(claims, "P345"));
             candidate.year = year;
             candidate.area = "";
             candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, "");
@@ -223,8 +153,7 @@ final class WikidataProvider implements MetadataProvider {
         return candidates;
     }
 
-    private ParsedItem parseEntity(VodQuery query, String qid, String body) {
-        JsonObject root = JsonSupport.parseObject(body);
+    private ParsedItem parseEntity(VodQuery query, String qid, JsonObject root) {
         JsonObject entities = JsonSupport.obj(root, "entities");
         JsonObject entity = JsonSupport.obj(entities, qid);
         if (entity == null) return null;
@@ -233,8 +162,8 @@ final class WikidataProvider implements MetadataProvider {
 
         ParsedItem item = new ParsedItem();
         item.externalId = qid;
-        item.title = pickLabel(JsonSupport.obj(entity, "labels"));
-        item.englishTitle = entityLabel(JsonSupport.obj(entity, "labels"), "en");
+        item.title = WikidataApi.pickLabel(JsonSupport.obj(entity, "labels"), LABEL_ORDER);
+        item.englishTitle = WikidataApi.pickLabel(JsonSupport.obj(entity, "labels"), ENGLISH_LABEL_ORDER);
         if (item.title.isEmpty()) item.title = item.englishTitle;
         if (item.title.isEmpty()) item.title = query.title;
         if (item.englishTitle.isEmpty()) item.englishTitle = item.title;
@@ -246,7 +175,7 @@ final class WikidataProvider implements MetadataProvider {
         item.year = TitleMatcher.parseYear(claimTime(claims, "P577"));
         item.runtime = parseQuantity(claimQuantity(claims, "P2047"));
         item.poster = imageUrl(claimString(claims, "P18"));
-        item.imdbId = ImdbDictionary.normalizeId(claimString(claims, "P345"));
+        item.imdbId = MetadataUtil.normalizeImdbId(claimString(claims, "P345"));
 
         item.directorIds.addAll(claimItems(claims, "P57"));
         item.writerIds.addAll(claimItems(claims, "P58"));
@@ -273,26 +202,9 @@ final class WikidataProvider implements MetadataProvider {
             loadSummary(qid, item, query, priority, callback);
             return;
         }
-        HttpUrl base = HttpUrl.parse(API_BASE);
-        if (base == null) {
-            loadSummary(qid, item, query, priority, callback);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("action", "wbgetentities")
-                .addQueryParameter("format", "json")
-                .addQueryParameter("ids", String.join("|", ids))
-                .addQueryParameter("props", "labels")
-                .addQueryParameter("languages", "zh|zh-cn|en|ja")
-                .build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .build();
-        RequestScheduler.get().enqueue(ID, "labels:" + qid, priority, request, (body, failed) -> {
+        WikidataApi.fetchEntities(new ArrayList<>(ids), "labels", "zh|zh-cn|en|ja", null, "labels:" + qid, priority, (root, ok) -> {
             try {
-                if (!failed && body != null) applyLabels(item, body);
+                if (ok && root != null) applyLabels(item, root);
             } catch (Exception e) {
                 Log.w(TAG, "应用标签失败: " + qid, e);
             }
@@ -300,14 +212,13 @@ final class WikidataProvider implements MetadataProvider {
         });
     }
 
-    private void applyLabels(ParsedItem item, String body) {
-        JsonObject root = JsonSupport.parseObject(body);
+    private void applyLabels(ParsedItem item, JsonObject root) {
         JsonObject entities = JsonSupport.obj(root, "entities");
         if (entities == null) return;
         Map<String, String> labels = new HashMap<>();
         for (Map.Entry<String, JsonElement> entry : entities.entrySet()) {
             if (entry.getValue() == null || !entry.getValue().isJsonObject()) continue;
-            String label = pickLabel(JsonSupport.obj(entry.getValue().getAsJsonObject(), "labels"));
+            String label = WikidataApi.pickLabel(JsonSupport.obj(entry.getValue().getAsJsonObject(), "labels"), LABEL_ORDER);
             if (!label.isEmpty()) labels.put(entry.getKey(), label);
         }
         for (String id : item.directorIds) addMapped(item.directors, labels.get(id));
@@ -331,7 +242,7 @@ final class WikidataProvider implements MetadataProvider {
         HttpUrl url = base.newBuilder().addPathSegment(item.wikiTitle).build();
         Request request = new Request.Builder()
                 .url(url)
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", MetadataHttp.USER_AGENT)
                 .header("Accept", "application/json")
                 .build();
         RequestScheduler.get().enqueue(ID, "summary:" + qid, priority, request, (body, failed) -> {
@@ -392,19 +303,6 @@ final class WikidataProvider implements MetadataProvider {
             if (TV_TYPES.contains(id)) return "tv";
         }
         return "";
-    }
-
-    private static String pickLabel(JsonObject labels) {
-        for (String lang : new String[]{"zh-cn", "zh", "zh-tw", "zh-hans", "zh-hant", "en", "ja", "mul"}) {
-            String value = entityLabel(labels, lang);
-            if (!value.isEmpty()) return value;
-        }
-        return "";
-    }
-
-    private static String entityLabel(JsonObject labels, String lang) {
-        JsonObject entry = JsonSupport.obj(labels, lang);
-        return JsonSupport.str(entry, "value");
     }
 
     private static List<String> claimItems(JsonObject claims, String property) {
@@ -491,15 +389,6 @@ final class WikidataProvider implements MetadataProvider {
             Log.w(TAG, "解析时长数量失败: " + amount, e);
             return 0;
         }
-    }
-
-    private static boolean containsCjk(String text) {
-        if (text == null) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) return true;
-        }
-        return false;
     }
 
     private static void addMapped(List<String> target, String value) {

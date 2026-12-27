@@ -3,10 +3,8 @@ package com.fongmi.android.tv.metadata;
 import android.util.Log;
 
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -14,9 +12,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-
-import okhttp3.HttpUrl;
-import okhttp3.Request;
 
 /** 中英译名双向解析：正向中文→外文沿用豆瓣为主、Wikidata 与 TMDB 兜底，反向非汉字→中文按 Wikidata、TMDB、豆瓣顺序，结果按方向缓存在本地。 */
 public final class TitleDictionary {
@@ -44,9 +39,6 @@ public final class TitleDictionary {
         }
     }
 
-    private static final String DOUBAN_URL = "https://movie.douban.com/j/subject_suggest";
-    private static final String TMDB_URL = "https://api.themoviedb.org/3/search/multi";
-    private static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
     /** 豆瓣条目名与查询标题的最低相似度，避免把衍生剧当成别名。 */
     private static final double DOUBAN_ALIAS_THRESHOLD = 0.9;
     /** 译名链整体超时，避免某个源不可达拖慢搜索。 */
@@ -105,13 +97,13 @@ public final class TitleDictionary {
             if (callback != null) callback.onResult("");
             return;
         }
-        resolve(keyword, containsCjk(keyword) ? Direction.FORWARD : Direction.REVERSE, year, mediaType, priority, callback);
+        resolve(keyword, TitleMatcher.containsCjk(keyword) ? Direction.FORWARD : Direction.REVERSE, year, mediaType, priority, callback);
     }
 
     private static void resolve(String title, Direction direction, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
         String keyword = title == null ? "" : title.trim();
         boolean forward = direction == Direction.FORWARD;
-        if (keyword.isEmpty() || TitleMatcher.normalize(keyword).isEmpty() || (forward ? !containsCjk(keyword) : containsCjk(keyword))) {
+        if (keyword.isEmpty() || TitleMatcher.normalize(keyword).isEmpty() || (forward ? !TitleMatcher.containsCjk(keyword) : TitleMatcher.containsCjk(keyword))) {
             if (callback != null) callback.onResult("");
             return;
         }
@@ -219,25 +211,13 @@ public final class TitleDictionary {
     }
 
     private static void resolveDouban(String keyword, boolean reverse, int year, RequestScheduler.Priority priority, AliasSource source) {
-        HttpUrl base = HttpUrl.parse(DOUBAN_URL);
-        if (base == null) {
-            source.onResult("", false);
-            return;
-        }
-        HttpUrl url = base.newBuilder().addQueryParameter("q", keyword).build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", MOBILE_UA)
-                .header("Referer", "https://movie.douban.com/")
-                .header("Accept", "application/json")
-                .build();
-        RequestScheduler.get().enqueue("douban", "alias:" + keyword, priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        DoubanApi.suggest(keyword, "alias:" + keyword, priority, (items, ok) -> {
+            if (!ok) {
                 source.onResult("", false);
                 return;
             }
             try {
-                source.onResult(reverse ? pickDoubanChineseAlias(keyword, body, year) : pickDoubanAlias(keyword, body, year), true);
+                source.onResult(reverse ? pickDoubanChineseAlias(keyword, items, year) : pickDoubanAlias(keyword, items, year), true);
             } catch (Exception e) {
                 Log.w(TAG, "解析豆瓣译名失败: " + keyword, e);
                 source.onResult("", false);
@@ -246,20 +226,16 @@ public final class TitleDictionary {
     }
 
     /** 只接受与查询标题高度一致且年份不冲突的豆瓣条目，取其 sub_title 作为英文原名；suggest 的 type 恒为 movie，不能用于区分剧集。 */
-    private static String pickDoubanAlias(String keyword, String body, int queryYear) {
-        JsonArray root = JsonSupport.parseArray(body);
-        if (root == null) return "";
+    private static String pickDoubanAlias(String keyword, List<DoubanApi.SuggestItem> items, int queryYear) {
         String normalized = TitleMatcher.normalize(keyword);
         String bestAlias = "";
         double bestScore = DOUBAN_ALIAS_THRESHOLD;
-        for (JsonElement element : root) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject item = element.getAsJsonObject();
-            String alias = JsonSupport.str(item, "sub_title");
-            if (alias.isEmpty() || !hasAliasScript(alias)) continue;
-            int itemYear = TitleMatcher.parseYear(JsonSupport.str(item, "year"));
+        for (DoubanApi.SuggestItem item : items) {
+            String alias = item.subTitle;
+            if (alias.isEmpty() || !MetadataUtil.hasAliasScript(alias)) continue;
+            int itemYear = TitleMatcher.parseYear(item.year);
             if (yearConflict(queryYear, itemYear)) continue;
-            double score = TitleMatcher.similarity(normalized, TitleMatcher.normalize(JsonSupport.str(item, "title")));
+            double score = TitleMatcher.similarity(normalized, TitleMatcher.normalize(item.title));
             if (score < bestScore) continue;
             bestScore = score;
             bestAlias = alias;
@@ -268,20 +244,16 @@ public final class TitleDictionary {
     }
 
     /** 反向取豆瓣条目中文标题：需与查询外文名的原名或标题高度一致，并过滤纯外文与年份不符条目；suggest 的 type 不参与过滤。 */
-    private static String pickDoubanChineseAlias(String keyword, String body, int queryYear) {
-        JsonArray root = JsonSupport.parseArray(body);
-        if (root == null) return "";
+    private static String pickDoubanChineseAlias(String keyword, List<DoubanApi.SuggestItem> items, int queryYear) {
         String normalized = TitleMatcher.normalize(keyword);
         String bestAlias = "";
         double bestScore = DOUBAN_ALIAS_THRESHOLD;
-        for (JsonElement element : root) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject item = element.getAsJsonObject();
-            String title = JsonSupport.str(item, "title");
+        for (DoubanApi.SuggestItem item : items) {
+            String title = item.title;
             if (!isPureChineseAlias(title)) continue;
-            int itemYear = TitleMatcher.parseYear(JsonSupport.str(item, "year"));
+            int itemYear = TitleMatcher.parseYear(item.year);
             if (yearConflict(queryYear, itemYear)) continue;
-            String subTitle = JsonSupport.str(item, "sub_title");
+            String subTitle = item.subTitle;
             double score = Math.max(
                     TitleMatcher.similarity(normalized, TitleMatcher.normalize(subTitle)),
                     TitleMatcher.similarity(normalized, TitleMatcher.normalize(title))
@@ -299,24 +271,13 @@ public final class TitleDictionary {
             source.onResult("", false);
             return;
         }
-        HttpUrl base = HttpUrl.parse(TMDB_URL);
-        if (base == null) {
-            source.onResult("", false);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("api_key", apiKey)
-                .addQueryParameter("language", "zh-CN")
-                .addQueryParameter("query", keyword)
-                .build();
-        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
-        RequestScheduler.get().enqueue("tmdb", "alias:" + keyword, priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        TmdbApi.search("multi", keyword, apiKey, "alias:" + keyword, priority, (items, ok) -> {
+            if (!ok) {
                 source.onResult("", false);
                 return;
             }
             try {
-                source.onResult(reverse ? pickTmdbChineseAlias(keyword, year, mediaType, body) : pickTmdbAlias(year, mediaType, body), true);
+                source.onResult(reverse ? pickTmdbChineseAlias(keyword, year, mediaType, items) : pickTmdbAlias(year, mediaType, items), true);
             } catch (Exception e) {
                 Log.w(TAG, "解析 TMDB 译名失败: " + keyword, e);
                 source.onResult("", false);
@@ -324,48 +285,30 @@ public final class TitleDictionary {
         });
     }
 
-    private static String pickTmdbAlias(int queryYear, String queryMediaType, String body) {
-        JsonObject root = JsonSupport.parseObject(body);
-        JsonArray results = JsonSupport.arr(root, "results");
-        if (results == null) return "";
-        for (JsonElement element : results) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject item = element.getAsJsonObject();
-            String type = JsonSupport.str(item, "media_type");
-            if (!"movie".equals(type) && !"tv".equals(type)) continue;
-            if (!matchesMediaType(queryMediaType, type)) continue;
-            boolean tv = "tv".equals(type);
-            String date = tv ? JsonSupport.str(item, "first_air_date") : JsonSupport.str(item, "release_date");
-            if (yearConflict(queryYear, TitleMatcher.parseYear(date))) continue;
-            String alias = tv ? JsonSupport.str(item, "original_name") : JsonSupport.str(item, "original_title");
-            if (!alias.isEmpty() && hasAliasScript(alias)) return alias;
+    private static String pickTmdbAlias(int queryYear, String queryMediaType, List<TmdbApi.SearchItem> items) {
+        for (TmdbApi.SearchItem item : items) {
+            if (!matchesMediaType(queryMediaType, item.mediaType)) continue;
+            if (yearConflict(queryYear, item.year)) continue;
+            String alias = item.originalTitle;
+            if (!alias.isEmpty() && MetadataUtil.hasAliasScript(alias)) return alias;
         }
         return "";
     }
 
     /** 反向取 TMDB zh-CN 结果里的中文片名：按类型与年份过滤，首条兼容结果可直接采用，其余需原名高度一致。 */
-    private static String pickTmdbChineseAlias(String keyword, int queryYear, String queryMediaType, String body) {
-        JsonObject root = JsonSupport.parseObject(body);
-        JsonArray results = JsonSupport.arr(root, "results");
-        if (results == null) return "";
+    private static String pickTmdbChineseAlias(String keyword, int queryYear, String queryMediaType, List<TmdbApi.SearchItem> items) {
         String normalized = TitleMatcher.normalize(keyword);
         if (normalized.isEmpty()) return "";
         boolean firstCompatible = true;
-        for (JsonElement element : results) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject item = element.getAsJsonObject();
-            String type = JsonSupport.str(item, "media_type");
-            if (!"movie".equals(type) && !"tv".equals(type)) continue;
-            if (!matchesMediaType(queryMediaType, type)) continue;
-            boolean tv = "tv".equals(type);
-            String date = tv ? JsonSupport.str(item, "first_air_date") : JsonSupport.str(item, "release_date");
-            if (yearConflict(queryYear, TitleMatcher.parseYear(date))) continue;
+        for (TmdbApi.SearchItem item : items) {
+            if (!matchesMediaType(queryMediaType, item.mediaType)) continue;
+            if (yearConflict(queryYear, item.year)) continue;
             boolean first = firstCompatible;
             firstCompatible = false;
-            String title = tv ? JsonSupport.str(item, "name") : JsonSupport.str(item, "title");
+            String title = item.title;
             if (!isPureChineseAlias(title)) continue;
             if (first) return title;
-            String original = tv ? JsonSupport.str(item, "original_name") : JsonSupport.str(item, "original_title");
+            String original = item.originalTitle;
             String comparable = original.isEmpty() ? title : original;
             double score = TitleMatcher.similarity(normalized, TitleMatcher.normalize(comparable));
             if (score >= DOUBAN_ALIAS_THRESHOLD) return title;
@@ -411,35 +354,4 @@ public final class TitleDictionary {
         return han;
     }
 
-    static boolean containsCjk(String text) {
-        if (text == null) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) return true;
-        }
-        return false;
-    }
-
-    /** 正向别名需包含拉丁、韩文、假名、西里尔等可检索文字，纯中文译名不当作别名。 */
-    private static boolean hasAliasScript(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return true;
-            if (c >= 0xAC00 && c <= 0xD7A3) return true;
-            if (c >= 0x1100 && c <= 0x11FF) return true;
-            if (c >= 0x3040 && c <= 0x30FF) return true;
-            if (c >= 0x0400 && c <= 0x04FF) return true;
-            if (c >= 0x0370 && c <= 0x03FF) return true;
-            if (c >= 0x0E00 && c <= 0x0E7F) return true;
-        }
-        return false;
-    }
-
-    private static boolean hasLatin(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return true;
-        }
-        return false;
-    }
 }

@@ -2,6 +2,8 @@ package com.fongmi.android.tv.metadata;
 
 import android.util.Log;
 
+import androidx.annotation.Nullable;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -144,6 +146,16 @@ final class TitleMatcher {
         }
     }
 
+    /** 文本是否包含基本汉字区字符，译名方向与 Wikidata 搜索语言共用。 */
+    static boolean containsCjk(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= 0x4E00 && c <= 0x9FFF) return true;
+        }
+        return false;
+    }
+
     static int parseYear(String text) {
         if (text == null) return 0;
         String value = text.trim();
@@ -249,6 +261,26 @@ final class TitleMatcher {
         String candidateRegion = regionKey(candidateArea);
         if (!queryRegion.isEmpty() && !candidateRegion.isEmpty()) score += queryRegion.equals(candidateRegion) ? 4 : -3;
 
+        return score;
+    }
+
+    /** IMDb 解析链候选评分：标题/原名相似度取最高 × 100，再加类型与年份加减分；TVmaze 等无类型来源传空类型。 */
+    static double lookupScore(String normalizedKeyword, String candidateTitle, String candidateOriginalTitle, int candidateYear, String candidateType, @Nullable String queryMediaType, int queryYear) {
+        String normalized = normalizedKeyword == null ? "" : normalizedKeyword;
+        double titleSim = similarity(normalized, normalize(candidateTitle));
+        if (candidateOriginalTitle != null && !candidateOriginalTitle.isEmpty()) {
+            titleSim = Math.max(titleSim, similarity(normalized, normalize(candidateOriginalTitle)));
+        }
+        double score = titleSim * 100.0;
+        if (queryMediaType != null && !queryMediaType.isEmpty() && candidateType != null && !candidateType.isEmpty()) {
+            score += candidateType.equals(queryMediaType) ? 6 : -6;
+        }
+        if (queryYear > 0 && candidateYear > 0) {
+            int diff = Math.abs(queryYear - candidateYear);
+            if (diff == 0) score += 8;
+            else if (diff == 1) score += 2;
+            else score -= Math.min(42, (diff - 1) * 7);
+        }
         return score;
     }
 

@@ -4,8 +4,6 @@ import android.util.Log;
 
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.github.catvod.utils.Prefers;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.time.LocalDate;
@@ -247,8 +245,8 @@ final class OmdbProvider implements MetadataProvider {
 
         Double rating = parseRating(field(root, "imdbRating"));
         int ratingCount = parseVotes(field(root, "imdbVotes"));
-        String imdbId = ImdbDictionary.normalizeId(field(root, "imdbID"));
-        if (imdbId.isEmpty()) imdbId = ImdbDictionary.normalizeId(externalId);
+        String imdbId = MetadataUtil.normalizeImdbId(field(root, "imdbID"));
+        if (imdbId.isEmpty()) imdbId = MetadataUtil.normalizeImdbId(externalId);
 
         return MediaMetadata.builder()
                 .title(title)
@@ -268,7 +266,7 @@ final class OmdbProvider implements MetadataProvider {
                 .ratingCount(ratingCount)
                 .ratingSource(rating == null ? "" : "IMDb")
                 .contentRating(field(root, "Rated"))
-                .runtimeMinutes(parseMinutes(field(root, "Runtime")))
+                .runtimeMinutes(MetadataUtil.parseMinutes(field(root, "Runtime")))
                 .season(query.season)
                 .provider(ID)
                 .externalId(externalId)
@@ -368,23 +366,6 @@ final class OmdbProvider implements MetadataProvider {
             return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, votes));
         } catch (Exception e) {
             Log.w(TAG, "解析投票数失败: " + value, e);
-            return 0;
-        }
-    }
-
-    private static int parseMinutes(String value) {
-        if (value == null || value.isEmpty()) return 0;
-        StringBuilder digits = new StringBuilder();
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c >= '0' && c <= '9') digits.append(c);
-            else if (digits.length() > 0) break;
-        }
-        if (digits.length() == 0) return 0;
-        try {
-            return Math.max(0, Integer.parseInt(digits.toString()));
-        } catch (Exception e) {
-            Log.w(TAG, "解析时长失败: " + value, e);
             return 0;
         }
     }

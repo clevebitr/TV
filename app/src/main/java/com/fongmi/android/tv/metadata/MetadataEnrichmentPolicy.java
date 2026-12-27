@@ -21,10 +21,6 @@ final class MetadataEnrichmentPolicy {
     static final long STILLS_TIMEOUT_MS = 12_000L;
     /** 主源异步增强最长等待：来源漏回调时也要收尾，避免任务一直挂在运行表中。 */
     static final long ENHANCEMENT_TIMEOUT_MS = 30_000L;
-    /** 候补候选标题相似度下限，防止把衍生剧资料并进主条目。 */
-    static final double TITLE_SIMILARITY_FLOOR = 0.9;
-    /** 提供方按别名搜索时会给首位候选兜底提分，达到该分数同样视为可信命中。 */
-    static final double ALIAS_SCORE_FLOOR = 88.0;
 
     private MetadataEnrichmentPolicy() {
     }
@@ -135,28 +131,10 @@ final class MetadataEnrichmentPolicy {
         return false;
     }
 
-    /** 严格筛选候补候选：年份与季号相近、标题或原名高度一致（或别名提分命中），避免误并入衍生剧。 */
+    /** 严格筛选候补候选：委托统一候选评估器，保留旧调用入口。 */
     @Nullable
     static MetadataCandidate pickStrictCandidate(VodQuery query, @Nullable List<MetadataCandidate> candidates) {
-        if (candidates == null) return null;
-        MetadataCandidate best = null;
-        for (MetadataCandidate candidate : candidates) {
-            if (!isStrictCandidateValid(query, candidate)) continue;
-            if (best == null || candidate.score > best.score) best = candidate;
-        }
-        return best;
-    }
-
-    private static boolean isStrictCandidateValid(VodQuery query, @Nullable MetadataCandidate candidate) {
-        if (candidate == null || candidate.externalId == null || candidate.externalId.isEmpty()) return false;
-        String queryImdb = query.imdbId == null ? "" : query.imdbId;
-        String candidateImdb = candidate.imdbId == null ? "" : candidate.imdbId;
-        if (!queryImdb.isEmpty() && !candidateImdb.isEmpty()) return queryImdb.equals(candidateImdb);
-        if (candidate.score < TitleMatcher.MATCH_THRESHOLD) return false;
-        if (query.year > 0 && candidate.year > 0 && Math.abs(query.year - candidate.year) > 1) return false;
-        if (query.season > 0 && candidate.season > 0 && candidate.season != query.season) return false;
-        double similarity = TitleMatcher.titleSimilarity(query, candidate.title, candidate.originalTitle);
-        return similarity >= TITLE_SIMILARITY_FLOOR || candidate.score >= ALIAS_SCORE_FLOOR;
+        return MetadataCandidateEvaluator.pickStrict(query, candidates);
     }
 
     private static void addAvailable(List<MetadataProvider> result, @Nullable MetadataProvider provider) {

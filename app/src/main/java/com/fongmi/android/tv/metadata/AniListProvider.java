@@ -123,7 +123,7 @@ final class AniListProvider implements MetadataProvider {
             callback.onResult(Collections.emptyList(), true);
             return;
         }
-        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
+        RequestScheduler.get().enqueue(ID, MetadataCache.searchScheduleKey(query.key, keyword), priority, request, (body, failed) -> {
             if (failed || body == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -234,7 +234,7 @@ final class AniListProvider implements MetadataProvider {
         JsonArray genreArray = JsonSupport.arr(media, "genres");
         if (genreArray != null) {
             for (JsonElement element : genreArray) {
-                if (element != null && element.isJsonPrimitive()) addUnique(genres, element.getAsString());
+                if (element != null && element.isJsonPrimitive()) MetadataUtil.addUnique(genres, element.getAsString());
                 if (genres.size() >= 12) break;
             }
         }
@@ -244,7 +244,7 @@ final class AniListProvider implements MetadataProvider {
         JsonArray studioNodes = JsonSupport.arr(studios, "nodes");
         if (studioNodes != null) {
             for (JsonElement element : studioNodes) {
-                if (element != null && element.isJsonObject()) addUnique(companies, JsonSupport.str(element.getAsJsonObject(), "name"));
+                if (element != null && element.isJsonObject()) MetadataUtil.addUnique(companies, JsonSupport.str(element.getAsJsonObject(), "name"));
             }
         }
 
@@ -261,8 +261,8 @@ final class AniListProvider implements MetadataProvider {
                 JsonObject name = JsonSupport.obj(node, "name");
                 String person = JsonSupport.str(name, "full");
                 if (person.isEmpty() || role.contains("assistant") || role.contains("助")) continue;
-                if (role.contains("director") || role.contains("監督") || role.contains("监督")) addUnique(directors, person);
-                if (role.contains("original creator") || role.contains("series composition") || role.contains("script") || role.contains("story")) addUnique(writers, person);
+                if (role.contains("director") || role.contains("監督") || role.contains("监督")) MetadataUtil.addUnique(directors, person);
+                if (role.contains("original creator") || role.contains("series composition") || role.contains("script") || role.contains("story")) MetadataUtil.addUnique(writers, person);
             }
         }
 
@@ -347,15 +347,15 @@ final class AniListProvider implements MetadataProvider {
         List<String> titles = new ArrayList<>();
         JsonObject titleObject = JsonSupport.obj(media, "title");
         if (titleObject != null) {
-            addUnique(titles, JsonSupport.str(titleObject, "english"));
-            addUnique(titles, JsonSupport.str(titleObject, "romaji"));
-            addUnique(titles, JsonSupport.str(titleObject, "native"));
+            MetadataUtil.addUnique(titles, JsonSupport.str(titleObject, "english"));
+            MetadataUtil.addUnique(titles, JsonSupport.str(titleObject, "romaji"));
+            MetadataUtil.addUnique(titles, JsonSupport.str(titleObject, "native"));
         }
         JsonArray synonyms = JsonSupport.arr(media, "synonyms");
         if (synonyms != null) {
             for (JsonElement element : synonyms) {
                 if (element == null || element.isJsonNull()) continue;
-                if (element.isJsonPrimitive()) addUnique(titles, element.getAsString());
+                if (element.isJsonPrimitive()) MetadataUtil.addUnique(titles, element.getAsString());
             }
         }
         return titles;
@@ -388,9 +388,4 @@ final class AniListProvider implements MetadataProvider {
         return best;
     }
 
-    private static void addUnique(java.util.Collection<String> collection, String value) {
-        if (value == null) return;
-        String text = value.trim();
-        if (!text.isEmpty()) collection.add(text);
-    }
 }

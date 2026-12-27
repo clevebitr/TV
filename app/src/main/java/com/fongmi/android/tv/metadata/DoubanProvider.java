@@ -25,11 +25,10 @@ import okhttp3.Request;
 /** 豆瓣非官方公开接口 Provider，免 Key，中文资料覆盖最广；接口无官方保障，失败时由后续源兜底。 */
 final class DoubanProvider implements MetadataProvider {
 
-    static final String ID = "douban";
+    static final String ID = DoubanApi.ID;
     private static final String TAG = "DoubanProvider";
-    private static final String SUGGEST_BASE = "https://movie.douban.com/j/subject_suggest";
     private static final String DETAIL_BASE = "https://m.douban.com/rexxar/api/v2/";
-    static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
+    static final String MOBILE_UA = MetadataHttp.MOBILE_UA;
     private static final String ATTRIBUTION = "豆瓣电影（非官方接口）";
     private static final int COMMENT_LIMIT = 5;
     private static final int CAST_LIMIT = 20;
@@ -62,28 +61,14 @@ final class DoubanProvider implements MetadataProvider {
 
     @Override
     public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
-        HttpUrl base = HttpUrl.parse(SUGGEST_BASE);
-        if (base == null) {
-            callback.onResult(Collections.emptyList(), true);
-            return;
-        }
         String keyword = query.searchKeyword();
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("q", keyword)
-                .build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", MOBILE_UA)
-                .header("Referer", "https://movie.douban.com/")
-                .header("Accept", "application/json")
-                .build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        DoubanApi.suggest(keyword, MetadataCache.searchScheduleKey(query.key, keyword), priority, (items, ok) -> {
+            if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseCandidates(query, body), false);
+                callback.onResult(parseCandidates(query, items), false);
             } catch (Exception e) {
                 Log.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
@@ -94,6 +79,11 @@ final class DoubanProvider implements MetadataProvider {
     @Override
     public void detail(VodQuery query, String externalId, RequestScheduler.Priority priority, DetailCallback callback) {
         String type = "tv".equals(query.mediaType) ? "tv" : "movie";
+        requestDetail(query, externalId, type, priority, true, callback);
+    }
+
+    /** 豆瓣 suggest 搜索接口不区分电影/剧集，详情按推导类型请求失败时回退另一种类型重试一次。 */
+    private void requestDetail(VodQuery query, String externalId, String type, RequestScheduler.Priority priority, boolean allowAlternate, DetailCallback callback) {
         HttpUrl base = HttpUrl.parse(DETAIL_BASE + type + "/" + externalId);
         if (base == null) {
             callback.onResult(null, true);
@@ -106,22 +96,26 @@ final class DoubanProvider implements MetadataProvider {
                 .header("Referer", "https://m.douban.com/" + type + "/subject/" + externalId + "/")
                 .header("Accept", "application/json")
                 .build();
-        RequestScheduler.get().enqueue(ID, "detail:" + externalId, priority, request, (body, failed) -> {
+        // 调度键带类型，回退重试不会与首次请求的 key 冲突
+        RequestScheduler.get().enqueue(ID, "detail:" + type + ":" + externalId, priority, request, (body, failed) -> {
             JsonObject root = failed || body == null ? null : JsonSupport.parseObject(body);
-            if (root == null) {
-                callback.onResult(null, true);
-                return;
+            MediaMetadata baseMetadata = null;
+            if (root != null && looksLikeDetail(root)) {
+                try {
+                    MediaMetadata.Builder builder = parseDetail(query, externalId, root, Collections.emptyList());
+                    if (builder != null) baseMetadata = builder.build();
+                } catch (Exception e) {
+                    Log.w(TAG, "解析详情失败: " + type + "/" + externalId, e);
+                }
             }
-            MediaMetadata baseMetadata;
-            try {
-                MediaMetadata.Builder builder = parseDetail(query, externalId, root, Collections.emptyList());
-                if (builder == null) {
-                    callback.onResult(null, true);
+            if (baseMetadata == null) {
+                if (allowAlternate) {
+                    String alternate = "tv".equals(type) ? "movie" : "tv";
+                    Log.w(TAG, "详情请求失败，改用 " + alternate + " 重试: " + externalId);
+                    requestDetail(query, externalId, alternate, priority, false, callback);
                     return;
                 }
-                baseMetadata = builder.build();
-            } catch (Exception e) {
-                Log.w(TAG, "解析详情失败: " + externalId, e);
+                Log.w(TAG, "详情请求失败: " + type + "/" + externalId + " failed=" + failed);
                 callback.onResult(null, true);
                 return;
             }
@@ -129,6 +123,13 @@ final class DoubanProvider implements MetadataProvider {
             callback.onResult(baseMetadata, false);
             attachEnhancements(type, externalId, root, baseMetadata, priority, callback);
         });
+    }
+
+    /** 详情响应至少包含标题/演员/海报/简介之一，避免错误路径返回的提示 JSON 被当作有效详情。 */
+    private static boolean looksLikeDetail(JsonObject root) {
+        if (root == null) return false;
+        return !JsonSupport.str(root, "title").isEmpty() || !JsonSupport.str(root, "intro").isEmpty()
+                || root.has("actors") || root.has("pic");
     }
 
     /** 依次拉取短评、演职员与剧照；任一增强请求失败或为空都安静忽略，只回传有新数据的增强结果。 */
@@ -376,7 +377,7 @@ final class DoubanProvider implements MetadataProvider {
     /** 中文名配拉丁原名；原生英文名或缺少原名时不重复显示。 */
     private static String originalName(String name, String latinName) {
         String latin = latinName == null ? "" : latinName.trim();
-        if (latin.isEmpty() || !containsHan(name) || !containsLatin(latin)) return "";
+        if (latin.isEmpty() || !TitleMatcher.containsCjk(name) || !MetadataUtil.containsLatin(latin)) return "";
         return latin.equalsIgnoreCase(name.trim()) ? "" : latin;
     }
 
@@ -385,24 +386,6 @@ final class DoubanProvider implements MetadataProvider {
         if (role.startsWith("饰")) role = role.substring(1).trim();
         if (role.equalsIgnoreCase("演员") || role.equalsIgnoreCase("actor")) return "";
         return role;
-    }
-
-    private static boolean containsHan(String text) {
-        if (text == null) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) return true;
-        }
-        return false;
-    }
-
-    private static boolean containsLatin(String text) {
-        if (text == null) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return true;
-        }
-        return false;
     }
 
     private interface CelebrityCallback {
@@ -466,26 +449,23 @@ final class DoubanProvider implements MetadataProvider {
         return comments;
     }
 
-    private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {
-        JsonArray root = JsonSupport.parseArray(body);
-        if (root == null) return Collections.emptyList();
+    private List<MetadataCandidate> parseCandidates(VodQuery query, List<DoubanApi.SuggestItem> items) {
+        if (items == null || items.isEmpty()) return Collections.emptyList();
         List<MetadataCandidate> candidates = new ArrayList<>();
-        for (JsonElement element : root) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject item = element.getAsJsonObject();
-            String id = JsonSupport.str(item, "id");
-            String title = JsonSupport.str(item, "title");
-            String type = JsonSupport.str(item, "type").toLowerCase(Locale.ROOT);
+        for (DoubanApi.SuggestItem item : items) {
+            String id = item.id;
+            String title = item.title;
+            String type = item.type.toLowerCase(Locale.ROOT);
             if (id.isEmpty() || title.isEmpty()) continue;
             if (!type.equals("movie") && !type.equals("tv")) continue;
-            int year = TitleMatcher.parseYear(JsonSupport.str(item, "year"));
+            int year = TitleMatcher.parseYear(item.year);
             MetadataCandidate candidate = new MetadataCandidate();
             candidate.provider = ID;
             candidate.externalId = id;
             // 详情接口按查询类型请求，候选类型保持与详情路径一致，只在评分时参考接口返回的类型。
             candidate.mediaType = query.mediaType;
             candidate.title = title;
-            candidate.originalTitle = JsonSupport.str(item, "sub_title");
+            candidate.originalTitle = item.subTitle;
             candidate.year = year;
             candidate.area = "";
             // 把已解析的 sub_title 当英文原名一并参与评分，英文片名也能命中
@@ -519,7 +499,7 @@ final class DoubanProvider implements MetadataProvider {
         JsonArray genreArray = JsonSupport.arr(root, "genres");
         if (genreArray != null) {
             for (JsonElement element : genreArray) {
-                if (element != null && element.isJsonPrimitive()) addUnique(genres, element.getAsString());
+                if (element != null && element.isJsonPrimitive()) MetadataUtil.addUnique(genres, element.getAsString());
             }
         }
 
@@ -527,7 +507,7 @@ final class DoubanProvider implements MetadataProvider {
         JsonArray countryArray = JsonSupport.arr(root, "countries");
         if (countryArray != null) {
             for (JsonElement element : countryArray) {
-                if (element != null && element.isJsonPrimitive()) addUnique(countries, element.getAsString());
+                if (element != null && element.isJsonPrimitive()) MetadataUtil.addUnique(countries, element.getAsString());
             }
         }
 
@@ -536,7 +516,7 @@ final class DoubanProvider implements MetadataProvider {
         if (directorArray != null) {
             for (JsonElement element : directorArray) {
                 if (element == null || !element.isJsonObject()) continue;
-                addUnique(directors, JsonSupport.str(element.getAsJsonObject(), "name"));
+                MetadataUtil.addUnique(directors, JsonSupport.str(element.getAsJsonObject(), "name"));
             }
         }
 
@@ -556,7 +536,7 @@ final class DoubanProvider implements MetadataProvider {
         if (durations != null) {
             for (JsonElement element : durations) {
                 if (element == null || element.isJsonNull()) continue;
-                runtime = parseMinutes(element.getAsString());
+                runtime = MetadataUtil.parseMinutes(element.getAsString());
                 if (runtime > 0) break;
             }
         }
@@ -565,7 +545,7 @@ final class DoubanProvider implements MetadataProvider {
         double average = JsonSupport.dbl(ratingObject, "value");
         int count = JsonSupport.integer(ratingObject, "count");
         Double rating = count > 0 && average > 0 ? average : null;
-        String imdbId = ImdbDictionary.extract(JsonSupport.str(root, "imdb_id"), JsonSupport.str(root, "imdb"), JsonSupport.str(root, "imdbId"), JsonSupport.str(root, "info"));
+        String imdbId = MetadataUtil.extractImdbId(JsonSupport.str(root, "imdb_id"), JsonSupport.str(root, "imdb"), JsonSupport.str(root, "imdbId"), JsonSupport.str(root, "info"));
 
         return MediaMetadata.builder()
                 .title(title)
@@ -596,29 +576,6 @@ final class DoubanProvider implements MetadataProvider {
     /** 短评抓取回调，失败时返回空列表。 */
     private interface CommentCallback {
         void onResult(List<MediaComment> comments);
-    }
-
-    private static int parseMinutes(String text) {
-        if (text == null || text.isEmpty()) return 0;
-        StringBuilder digits = new StringBuilder();
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= '0' && c <= '9') digits.append(c);
-            else if (digits.length() > 0) break;
-        }
-        if (digits.length() == 0) return 0;
-        try {
-            return Integer.parseInt(digits.toString());
-        } catch (Exception e) {
-            Log.w(TAG, "解析时长失败: " + text, e);
-            return 0;
-        }
-    }
-
-    private static void addUnique(java.util.Collection<String> collection, String value) {
-        if (value == null) return;
-        String text = value.trim();
-        if (!text.isEmpty()) collection.add(text);
     }
 
     private static String join(List<String> values, String separator) {

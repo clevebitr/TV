@@ -2,7 +2,6 @@ package com.fongmi.android.tv.metadata;
 
 import android.util.Log;
 
-import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -16,8 +15,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import okhttp3.HttpUrl;
 import okhttp3.Request;
@@ -38,15 +35,6 @@ final class ImdbDictionary {
 
     private static final String TAG = "ImdbDictionary";
     private static final String OMDB_BASE = "https://www.omdbapi.com/";
-    private static final String WIKIDATA_API = "https://www.wikidata.org/w/api.php";
-    private static final String TMDB_API = "https://api.themoviedb.org/3/";
-    private static final String TVMAZE_API = "https://api.tvmaze.com";
-    private static final String DOUBAN_SUGGEST = "https://movie.douban.com/j/subject_suggest";
-    private static final String DOUBAN_SUBJECT = "https://movie.douban.com/subject/";
-    private static final String USER_AGENT = "clevebitr/TV/" + BuildConfig.VERSION_NAME + " (Android) (https://github.com/clevebitr/TV)";
-    private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
-    private static final Pattern IMDB_PATTERN = Pattern.compile("(?i)(?<![a-z0-9])tt\\d{6,10}(?![a-z0-9])");
-    private static final Pattern IMDB_EXACT = Pattern.compile("(?i)^tt\\d{6,10}$");
     /** 豆瓣/中文标题与候选标题的最低匹配分，低于该值不采用，避免误写 IMDb 编号。 */
     private static final double LOOKUP_THRESHOLD = 72.0;
 
@@ -68,24 +56,6 @@ final class ImdbDictionary {
     private ImdbDictionary() {
     }
 
-    /** 从标题、备注或站点编号中提取内嵌的 IMDb 编号。 */
-    static String extract(String... texts) {
-        if (texts == null) return "";
-        for (String text : texts) {
-            if (text == null || text.isEmpty()) continue;
-            Matcher matcher = IMDB_PATTERN.matcher(text);
-            if (matcher.find()) return matcher.group().toLowerCase(Locale.ROOT);
-        }
-        return "";
-    }
-
-    /** 校验并归一化 IMDb 编号，非法值返回空串。 */
-    static String normalizeId(String value) {
-        if (value == null) return "";
-        String id = value.trim().toLowerCase(Locale.ROOT);
-        return IMDB_EXACT.matcher(id).matches() ? id : "";
-    }
-
     /** 清空进程内 IMDb 解析记忆，供清空缓存后重新解析。 */
     static void clearMemory() {
         synchronized (LOCK) {
@@ -95,7 +65,7 @@ final class ImdbDictionary {
 
     /** 回写详情里拿到的 IMDb 编号，供后续页面与 fetcher 复用；同一键重复写入只保留首次。 */
     static void remember(String title, int year, String imdbId) {
-        String id = normalizeId(imdbId);
+        String id = MetadataUtil.normalizeImdbId(imdbId);
         if (id.isEmpty()) return;
         String key = MetadataCache.imdbKey(title, year);
         if (key == null) return;
@@ -116,8 +86,8 @@ final class ImdbDictionary {
 
     static void resolve(String title, String english, int year, String mediaType, String directId, RequestScheduler.Priority priority, Callback callback) {
         if (callback == null) return;
-        String direct = normalizeId(directId);
-        if (direct.isEmpty()) direct = extract(title, english);
+        String direct = MetadataUtil.normalizeImdbId(directId);
+        if (direct.isEmpty()) direct = MetadataUtil.extractImdbId(title, english);
         if (!direct.isEmpty()) {
             callback.onResult(direct, false);
             return;
@@ -156,7 +126,7 @@ final class ImdbDictionary {
             }
             String preferred = english == null ? "" : english.trim();
             String keyword = preferred.isEmpty() ? (TitleMatcher.searchTitle(title).isEmpty() ? title : TitleMatcher.searchTitle(title)) : preferred;
-            if (!keyword.isEmpty() && containsCjk(keyword)) {
+            if (!keyword.isEmpty() && TitleMatcher.containsCjk(keyword)) {
                 TitleDictionary.resolve(keyword, priority, resolved -> {
                     String searchKeyword = resolved == null || resolved.isEmpty() ? keyword : resolved;
                     resolveNetwork(key, title, searchKeyword, year, mediaType, priority);
@@ -267,38 +237,26 @@ final class ImdbDictionary {
             callback.onResult("", true);
             return;
         }
-        String query = containsCjk(title) ? TitleMatcher.searchTitle(title) : keyword;
+        String query = TitleMatcher.containsCjk(title) ? TitleMatcher.searchTitle(title) : keyword;
         if (query == null || query.trim().isEmpty()) query = keyword;
         if (query == null || query.trim().isEmpty()) {
             callback.onResult("", true);
             return;
         }
-        HttpUrl base = HttpUrl.parse(DOUBAN_SUGGEST);
-        if (base == null) {
-            callback.onResult("", true);
-            return;
-        }
-        HttpUrl url = base.newBuilder().addQueryParameter("q", query).build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", DoubanProvider.MOBILE_UA)
-                .header("Referer", "https://movie.douban.com/")
-                .header("Accept", "application/json")
-                .build();
         String searchKey = "imdb-suggest:" + TitleMatcher.normalize(query);
         String finalQuery = query;
-        RequestScheduler.get().enqueue(DoubanProvider.ID, searchKey, priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        DoubanApi.suggest(finalQuery, searchKey, priority, (items, ok) -> {
+            if (!ok) {
                 callback.onResult("", false);
                 return;
             }
             try {
-                String subjectId = pickDoubanSubject(body, finalQuery, year, mediaType);
+                String subjectId = pickDoubanSubject(items, finalQuery, year, mediaType);
                 if (subjectId.isEmpty()) {
                     callback.onResult("", true);
                     return;
                 }
-                fetchDoubanSubjectPage(subjectId, priority, callback);
+                DoubanApi.subjectImdb(subjectId, "imdb-page:" + subjectId, priority, (imdbId, imdbOk) -> callback.onResult(imdbId, imdbOk));
             } catch (Exception e) {
                 Log.w(TAG, "解析豆瓣 IMDb 候选失败: " + finalQuery, e);
                 callback.onResult("", false);
@@ -306,77 +264,23 @@ final class ImdbDictionary {
         });
     }
 
-    private static String pickDoubanSubject(String body, String keyword, int year, String mediaType) {
-        JsonArray root = JsonSupport.parseArray(body);
-        if (root == null) return "";
+    private static String pickDoubanSubject(List<DoubanApi.SuggestItem> items, String keyword, int year, String mediaType) {
         String normalized = TitleMatcher.normalize(keyword);
         String bestId = "";
         double bestScore = LOOKUP_THRESHOLD;
-        for (JsonElement element : root) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject item = element.getAsJsonObject();
-            String id = JsonSupport.str(item, "id");
-            String title = JsonSupport.str(item, "title");
-            String subTitle = JsonSupport.str(item, "sub_title");
-            String type = JsonSupport.str(item, "type").toLowerCase(Locale.ROOT);
+        for (DoubanApi.SuggestItem item : items) {
+            String id = item.id;
+            String title = item.title;
+            String subTitle = item.subTitle;
+            String type = item.type.toLowerCase(Locale.ROOT);
             if (id.isEmpty() || title.isEmpty() || (!type.equals("movie") && !type.equals("tv"))) continue;
-            double similarity = TitleMatcher.similarity(normalized, TitleMatcher.normalize(title));
-            if (!subTitle.isEmpty()) similarity = Math.max(similarity, TitleMatcher.similarity(normalized, TitleMatcher.normalize(subTitle)));
-            double score = similarity * 100.0;
-            if (mediaType != null && !mediaType.isEmpty()) score += type.equals(mediaType) ? 6 : -6;
-            int candidateYear = TitleMatcher.parseYear(JsonSupport.str(item, "year"));
-            if (year > 0 && candidateYear > 0) {
-                int diff = Math.abs(year - candidateYear);
-                if (diff == 0) score += 8;
-                else if (diff == 1) score += 2;
-                else score -= Math.min(42, (diff - 1) * 7);
-            }
+            int candidateYear = TitleMatcher.parseYear(item.year);
+            double score = TitleMatcher.lookupScore(normalized, title, subTitle, candidateYear, type, mediaType, year);
             if (score <= bestScore) continue;
             bestScore = score;
             bestId = id;
         }
         return bestId;
-    }
-
-    private static void fetchDoubanSubjectPage(String subjectId, RequestScheduler.Priority priority, LookupCallback callback) {
-        if (!subjectId.matches("\\d+")) {
-            callback.onResult("", true);
-            return;
-        }
-        HttpUrl base = HttpUrl.parse(DOUBAN_SUBJECT + subjectId + "/");
-        if (base == null) {
-            callback.onResult("", true);
-            return;
-        }
-        Request request = new Request.Builder()
-                .url(base)
-                .header("User-Agent", DESKTOP_UA)
-                .header("Referer", "https://movie.douban.com/")
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .build();
-        RequestScheduler.get().enqueue(DoubanProvider.ID, "imdb-page:" + subjectId, priority, request, (body, failed) -> {
-            if (failed || body == null) {
-                callback.onResult("", false);
-                return;
-            }
-            try {
-                callback.onResult(extractImdbFromPage(body), true);
-            } catch (Exception e) {
-                Log.w(TAG, "解析豆瓣条目页 IMDb 失败: " + subjectId, e);
-                callback.onResult("", false);
-            }
-        });
-    }
-
-    private static String extractImdbFromPage(String body) {
-        if (body == null || body.isEmpty()) return "";
-        int index = body.toLowerCase(Locale.ROOT).indexOf("imdb");
-        if (index >= 0) {
-            int end = Math.min(body.length(), index + 400);
-            String near = extract(body.substring(index, end));
-            if (!near.isEmpty()) return near;
-        }
-        return extract(body);
     }
 
     /** TMDB：搜索条目后请求详情 external_ids.imdb_id。 */
@@ -387,29 +291,19 @@ final class ImdbDictionary {
             return;
         }
         String type = "tv".equals(mediaType) ? "tv" : ("movie".equals(mediaType) ? "movie" : "multi");
-        HttpUrl base = HttpUrl.parse(TMDB_API + "search/" + type);
-        if (base == null) {
-            callback.onResult("", true);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("api_key", apiKey)
-                .addQueryParameter("language", "zh-CN")
-                .addQueryParameter("query", keyword)
-                .build();
-        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
-        RequestScheduler.get().enqueue(TmdbProvider.ID, "imdb-search:" + type + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        String searchKey = "imdb-search:" + type + ":" + TitleMatcher.normalize(keyword);
+        TmdbApi.search(type, keyword, apiKey, searchKey, priority, (items, ok) -> {
+            if (!ok) {
                 callback.onResult("", false);
                 return;
             }
             try {
-                TmdbHit hit = pickTmdbHit(body, keyword, year, mediaType);
+                TmdbHit hit = pickTmdbHit(items, keyword, year, mediaType);
                 if (hit == null) {
                     callback.onResult("", true);
                     return;
                 }
-                fetchTmdbExternalIds(apiKey, hit, priority, callback);
+                TmdbApi.externalImdbId(hit.type, hit.id, apiKey, "imdb-detail:" + hit.type + ":" + hit.id, priority, (imdbId, imdbOk) -> callback.onResult(imdbId, imdbOk));
             } catch (Exception e) {
                 Log.w(TAG, "解析 TMDB IMDb 候选失败: " + keyword, e);
                 callback.onResult("", false);
@@ -417,72 +311,17 @@ final class ImdbDictionary {
         });
     }
 
-    private static void fetchTmdbExternalIds(String apiKey, TmdbHit hit, RequestScheduler.Priority priority, LookupCallback callback) {
-        HttpUrl base = HttpUrl.parse(TMDB_API + hit.type + "/" + hit.id);
-        if (base == null) {
-            callback.onResult("", true);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("api_key", apiKey)
-                .addQueryParameter("language", "zh-CN")
-                .addQueryParameter("append_to_response", "external_ids")
-                .build();
-        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
-        RequestScheduler.get().enqueue(TmdbProvider.ID, "imdb-detail:" + hit.type + ":" + hit.id, priority, request, (body, failed) -> {
-            if (failed || body == null) {
-                callback.onResult("", false);
-                return;
-            }
-            try {
-                JsonObject root = JsonSupport.parseObject(body);
-                if (root == null) {
-                    callback.onResult("", false);
-                    return;
-                }
-                JsonObject externalIds = JsonSupport.obj(root, "external_ids");
-                String imdbId = normalizeId(JsonSupport.str(externalIds, "imdb_id"));
-                if (imdbId.isEmpty()) imdbId = normalizeId(JsonSupport.str(root, "imdb_id"));
-                callback.onResult(imdbId, true);
-            } catch (Exception e) {
-                Log.w(TAG, "解析 TMDB 外部编号失败: " + hit.type + ":" + hit.id, e);
-                callback.onResult("", false);
-            }
-        });
-    }
-
-    private static TmdbHit pickTmdbHit(String body, String keyword, int year, String mediaType) {
-        JsonObject root = JsonSupport.parseObject(body);
-        JsonArray results = JsonSupport.arr(root, "results");
-        if (results == null) return null;
+    private static TmdbHit pickTmdbHit(List<TmdbApi.SearchItem> items, String keyword, int year, String mediaType) {
         String normalized = TitleMatcher.normalize(keyword);
         TmdbHit best = null;
         double bestScore = TitleMatcher.MATCH_THRESHOLD;
-        for (JsonElement element : results) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject item = element.getAsJsonObject();
-            String itemType = JsonSupport.str(item, "media_type");
-            if (itemType.isEmpty()) itemType = "tv".equals(mediaType) || "movie".equals(mediaType) ? mediaType : "";
-            if (!"tv".equals(itemType) && !"movie".equals(itemType)) continue;
-            String id = JsonSupport.str(item, "id");
-            if (id.isEmpty()) continue;
-            String title = "tv".equals(itemType) ? JsonSupport.str(item, "name") : JsonSupport.str(item, "title");
-            String original = "tv".equals(itemType) ? JsonSupport.str(item, "original_name") : JsonSupport.str(item, "original_title");
-            double similarity = TitleMatcher.similarity(normalized, TitleMatcher.normalize(title));
-            if (!original.isEmpty()) similarity = Math.max(similarity, TitleMatcher.similarity(normalized, TitleMatcher.normalize(original)));
-            double score = similarity * 100.0;
-            if (mediaType != null && !mediaType.isEmpty()) score += itemType.equals(mediaType) ? 6 : -6;
-            String date = "tv".equals(itemType) ? JsonSupport.str(item, "first_air_date") : JsonSupport.str(item, "release_date");
-            int candidateYear = TitleMatcher.parseYear(date);
-            if (year > 0 && candidateYear > 0) {
-                int diff = Math.abs(year - candidateYear);
-                if (diff == 0) score += 8;
-                else if (diff == 1) score += 2;
-                else score -= Math.min(42, (diff - 1) * 7);
-            }
+        for (TmdbApi.SearchItem item : items) {
+            if (!"tv".equals(item.mediaType) && !"movie".equals(item.mediaType)) continue;
+            if (item.id.isEmpty()) continue;
+            double score = TitleMatcher.lookupScore(normalized, item.title, item.originalTitle, item.year, item.mediaType, mediaType, year);
             if (score <= bestScore) continue;
             bestScore = score;
-            best = new TmdbHit(itemType, id);
+            best = new TmdbHit(item.mediaType, item.id);
         }
         return best;
     }
@@ -493,25 +332,19 @@ final class ImdbDictionary {
             callback.onResult("", true);
             return;
         }
-        HttpUrl base = HttpUrl.parse(TVMAZE_API + "/search/shows");
-        if (base == null) {
-            callback.onResult("", true);
-            return;
-        }
-        HttpUrl url = base.newBuilder().addQueryParameter("q", keyword).build();
-        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
-        RequestScheduler.get().enqueue(TvMazeProvider.ID, "imdb-search:" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        String searchKey = "imdb-search:" + TitleMatcher.normalize(keyword);
+        TvMazeApi.searchShows(keyword, searchKey, priority, (shows, ok) -> {
+            if (!ok) {
                 callback.onResult("", false);
                 return;
             }
             try {
-                String showId = pickTvmazeShowId(body, keyword, year);
+                String showId = pickTvmazeShowId(shows, keyword, year);
                 if (showId.isEmpty()) {
                     callback.onResult("", true);
                     return;
                 }
-                fetchTvmazeExternal(showId, priority, callback);
+                TvMazeApi.showExternalImdb(showId, "imdb-detail:" + showId, priority, (imdbId, imdbOk) -> callback.onResult(imdbId, imdbOk));
             } catch (Exception e) {
                 Log.w(TAG, "解析 TVmaze IMDb 候选失败: " + keyword, e);
                 callback.onResult("", false);
@@ -519,57 +352,16 @@ final class ImdbDictionary {
         });
     }
 
-    private static void fetchTvmazeExternal(String showId, RequestScheduler.Priority priority, LookupCallback callback) {
-        HttpUrl base = HttpUrl.parse(TVMAZE_API + "/shows/" + showId);
-        if (base == null) {
-            callback.onResult("", true);
-            return;
-        }
-        Request request = new Request.Builder().url(base).header("Accept", "application/json").build();
-        RequestScheduler.get().enqueue(TvMazeProvider.ID, "imdb-detail:" + showId, priority, request, (body, failed) -> {
-            if (failed || body == null) {
-                callback.onResult("", false);
-                return;
-            }
-            try {
-                JsonObject root = JsonSupport.parseObject(body);
-                if (root == null) {
-                    callback.onResult("", false);
-                    return;
-                }
-                JsonObject externals = JsonSupport.obj(root, "externals");
-                callback.onResult(normalizeId(JsonSupport.str(externals, "imdb")), true);
-            } catch (Exception e) {
-                Log.w(TAG, "解析 TVmaze 外部编号失败: " + showId, e);
-                callback.onResult("", false);
-            }
-        });
-    }
-
-    private static String pickTvmazeShowId(String body, String keyword, int year) {
-        JsonArray root = JsonSupport.parseArray(body);
-        if (root == null) return "";
+    private static String pickTvmazeShowId(List<TvMazeApi.ShowItem> shows, String keyword, int year) {
         String normalized = TitleMatcher.normalize(keyword);
         String bestId = "";
         double bestScore = TitleMatcher.MATCH_THRESHOLD;
-        for (JsonElement element : root) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject show = JsonSupport.obj(element.getAsJsonObject(), "show");
-            if (show == null) continue;
-            String id = JsonSupport.str(show, "id");
-            String name = JsonSupport.str(show, "name");
-            if (id.isEmpty() || name.isEmpty()) continue;
-            double score = TitleMatcher.similarity(normalized, TitleMatcher.normalize(name)) * 100.0;
-            int candidateYear = TitleMatcher.parseYear(JsonSupport.str(show, "premiered"));
-            if (year > 0 && candidateYear > 0) {
-                int diff = Math.abs(year - candidateYear);
-                if (diff == 0) score += 8;
-                else if (diff == 1) score += 2;
-                else score -= Math.min(42, (diff - 1) * 7);
-            }
+        for (TvMazeApi.ShowItem show : shows) {
+            if (show.id.isEmpty() || show.name.isEmpty()) continue;
+            double score = TitleMatcher.lookupScore(normalized, show.name, "", show.year, "", "", year);
             if (score <= bestScore) continue;
             bestScore = score;
-            bestId = id;
+            bestId = show.id;
         }
         return bestId;
     }
@@ -628,20 +420,13 @@ final class ImdbDictionary {
         for (JsonElement element : search) {
             if (element == null || !element.isJsonObject()) continue;
             JsonObject item = element.getAsJsonObject();
-            String id = normalizeId(field(item, "imdbID"));
+            String id = MetadataUtil.normalizeImdbId(field(item, "imdbID"));
             if (id.isEmpty()) continue;
             String title = field(item, "Title");
             String type = field(item, "Type");
             String candidateType = "series".equalsIgnoreCase(type) ? "tv" : "movie";
             int candidateYear = TitleMatcher.parseYear(field(item, "Year"));
-            double score = TitleMatcher.similarity(normalizedKeyword, TitleMatcher.normalize(title)) * 100.0;
-            if (mediaType != null && !mediaType.isEmpty()) score += candidateType.equals(mediaType) ? 6 : -6;
-            if (year > 0 && candidateYear > 0) {
-                int diff = Math.abs(year - candidateYear);
-                if (diff == 0) score += 8;
-                else if (diff == 1) score += 2;
-                else score -= Math.min(42, (diff - 1) * 7);
-            }
+            double score = TitleMatcher.lookupScore(normalizedKeyword, title, "", candidateYear, candidateType, mediaType, year);
             if (score <= bestScore) continue;
             bestScore = score;
             bestId = id;
@@ -654,32 +439,12 @@ final class ImdbDictionary {
             callback.onResult("", true);
             return;
         }
-        HttpUrl base = HttpUrl.parse(WIKIDATA_API);
-        if (base == null) {
-            callback.onResult("", true);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("action", "wbsearchentities")
-                .addQueryParameter("format", "json")
-                .addQueryParameter("search", keyword)
-                .addQueryParameter("language", containsCjk(keyword) ? "zh" : "en")
-                .addQueryParameter("uselang", "zh")
-                .addQueryParameter("type", "item")
-                .addQueryParameter("limit", "5")
-                .build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .build();
-        RequestScheduler.get().enqueue("wikidata", "imdb-search:" + keyword, priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        WikidataApi.searchEntities(keyword, TitleMatcher.containsCjk(keyword) ? "zh" : "en", 5, "imdb-search:" + keyword, priority, (ids, ok) -> {
+            if (!ok) {
                 callback.onResult("", false);
                 return;
             }
             try {
-                List<String> ids = parseSearchIds(body);
                 if (ids.isEmpty()) {
                     callback.onResult("", true);
                     return;
@@ -693,29 +458,13 @@ final class ImdbDictionary {
     }
 
     private static void fetchWikidataId(String keyword, List<String> ids, RequestScheduler.Priority priority, LookupCallback callback) {
-        HttpUrl base = HttpUrl.parse(WIKIDATA_API);
-        if (base == null) {
-            callback.onResult("", true);
-            return;
-        }
-        HttpUrl url = base.newBuilder()
-                .addQueryParameter("action", "wbgetentities")
-                .addQueryParameter("format", "json")
-                .addQueryParameter("ids", String.join("|", ids))
-                .addQueryParameter("props", "claims")
-                .build();
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/json")
-                .build();
-        RequestScheduler.get().enqueue("wikidata", "imdb-claims:" + keyword, priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        WikidataApi.fetchEntities(ids, "claims", null, null, "imdb-claims:" + keyword, priority, (root, ok) -> {
+            if (!ok) {
                 callback.onResult("", false);
                 return;
             }
             try {
-                callback.onResult(parseWikidataId(body, ids), true);
+                callback.onResult(parseWikidataId(root, ids), true);
             } catch (Exception e) {
                 Log.w(TAG, "解析 Wikidata IMDb 编号失败: " + keyword, e);
                 callback.onResult("", false);
@@ -723,21 +472,7 @@ final class ImdbDictionary {
         });
     }
 
-    private static List<String> parseSearchIds(String body) {
-        JsonObject root = JsonSupport.parseObject(body);
-        JsonArray search = JsonSupport.arr(root, "search");
-        List<String> ids = new ArrayList<>();
-        if (search == null) return ids;
-        for (JsonElement element : search) {
-            if (element == null || !element.isJsonObject()) continue;
-            String id = JsonSupport.str(element.getAsJsonObject(), "id");
-            if (id.startsWith("Q") && !ids.contains(id)) ids.add(id);
-        }
-        return ids;
-    }
-
-    private static String parseWikidataId(String body, List<String> ids) {
-        JsonObject root = JsonSupport.parseObject(body);
+    private static String parseWikidataId(JsonObject root, List<String> ids) {
         JsonObject entities = JsonSupport.obj(root, "entities");
         if (entities == null) return "";
         for (String id : ids) {
@@ -754,7 +489,7 @@ final class ImdbDictionary {
                 if (dataValue == null) continue;
                 JsonElement value = dataValue.get("value");
                 if (value == null || !value.isJsonPrimitive()) continue;
-                String imdbId = normalizeId(value.getAsString());
+                String imdbId = MetadataUtil.normalizeImdbId(value.getAsString());
                 if (!imdbId.isEmpty()) return imdbId;
             }
         }
@@ -764,15 +499,6 @@ final class ImdbDictionary {
     private static String field(JsonObject root, String key) {
         String value = JsonSupport.str(root, key);
         return value.equalsIgnoreCase("N/A") ? "" : value;
-    }
-
-    private static boolean containsCjk(String text) {
-        if (text == null) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) return true;
-        }
-        return false;
     }
 
     private static final class TmdbHit {

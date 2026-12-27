@@ -21,9 +21,9 @@ import okhttp3.Request;
 /** TVmaze Provider，免 Key，覆盖电视剧与综艺。 */
 final class TvMazeProvider implements MetadataProvider {
 
-    static final String ID = "tvmaze";
+    static final String ID = TvMazeApi.ID;
     private static final String TAG = "TvMazeProvider";
-    private static final String BASE = "https://api.tvmaze.com";
+    private static final String BASE = TvMazeApi.BASE;
     private static final String ATTRIBUTION = "TV show data provided by TVmaze.com (CC BY-SA)";
     /** 国内直连 static.tvmaze.com 极慢，剧照统一经 wsrv.nl 图片代理切到 320 宽。 */
     private static final String IMAGE_PROXY = "https://wsrv.nl/?url=";
@@ -62,24 +62,14 @@ final class TvMazeProvider implements MetadataProvider {
             return;
         }
         // 别名解析与回退统一由编排器完成，Provider 只按当前查询关键词搜索一次
-        requestShows(query, query.searchKeyword(), priority, callback);
-    }
-
-    private void requestShows(VodQuery query, String keyword, RequestScheduler.Priority priority, CandidatesCallback callback) {
-        HttpUrl base = HttpUrl.parse(BASE + "/search/shows");
-        if (base == null) {
-            callback.onResult(Collections.emptyList(), true);
-            return;
-        }
-        HttpUrl url = base.newBuilder().addQueryParameter("q", keyword).build();
-        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
-            if (failed || body == null) {
+        String keyword = query.searchKeyword();
+        TvMazeApi.searchShows(keyword, MetadataCache.searchScheduleKey(query.key, keyword), priority, (items, ok) -> {
+            if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
             }
             try {
-                callback.onResult(parseCandidates(query, body), false);
+                callback.onResult(parseCandidates(query, items), false);
             } catch (Exception e) {
                 Log.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
@@ -194,18 +184,6 @@ final class TvMazeProvider implements MetadataProvider {
         });
     }
 
-    /** 韩文/日文假名/西里尔等非拉丁文字，TVmaze 按原名命中后无法用标题相似度评分。 */
-    private static boolean hasHangulKana(String text) {
-        if (text == null) return false;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= 0xAC00 && c <= 0xD7A3) return true;
-            if (c >= 0x3040 && c <= 0x30FF) return true;
-            if (c >= 0x0400 && c <= 0x04FF) return true;
-        }
-        return false;
-    }
-
     /** 未明确季号时，响应里只有一个正季号才自动采用（多数韩剧/迷你剧为单季）。 */
     private int singleSeasonNumber(String body) {
         JsonObject root = JsonSupport.parseObject(body);
@@ -318,23 +296,16 @@ final class TvMazeProvider implements MetadataProvider {
         void onResult(@Nullable SeasonData data);
     }
 
-    private List<MetadataCandidate> parseCandidates(VodQuery query, String body) {
-        JsonArray root = JsonSupport.parseArray(body);
-        if (root == null) return Collections.emptyList();
+    private List<MetadataCandidate> parseCandidates(VodQuery query, List<TvMazeApi.ShowItem> items) {
+        if (items == null || items.isEmpty()) return Collections.emptyList();
         List<MetadataCandidate> candidates = new ArrayList<>();
-        for (JsonElement element : root) {
-            if (element == null || !element.isJsonObject()) continue;
-            JsonObject entry = element.getAsJsonObject();
-            JsonObject show = JsonSupport.obj(entry, "show");
-            if (show == null) continue;
-            String id = JsonSupport.str(show, "id");
-            String title = JsonSupport.str(show, "name");
-            if (id.isEmpty() || title.isEmpty()) continue;
-            int year = TitleMatcher.parseYear(JsonSupport.str(show, "premiered"));
-            String area = area(show);
+        for (TvMazeApi.ShowItem item : items) {
+            String title = item.name;
+            int year = item.year;
+            String area = item.area;
             MetadataCandidate candidate = new MetadataCandidate();
             candidate.provider = ID;
-            candidate.externalId = id;
+            candidate.externalId = item.id;
             candidate.mediaType = "tv";
             candidate.title = title;
             candidate.originalTitle = "";
@@ -346,7 +317,7 @@ final class TvMazeProvider implements MetadataProvider {
             // 仅当输入显式标记为按别名搜索，或主/别名关键词本身是非拉丁文字时，首位候选在年份一致时兜底提分
             String alias = query.alias;
             boolean aliasSearch = query.isAliasSearch();
-            boolean nonLatinAlias = aliasSearch ? hasHangulKana(alias) : hasHangulKana(query.searchKeyword());
+            boolean nonLatinAlias = aliasSearch ? MetadataUtil.hasHangulKana(alias) : MetadataUtil.hasHangulKana(query.searchKeyword());
             if (candidates.isEmpty() && (aliasSearch || nonLatinAlias)) {
                 boolean yearMatch = query.year > 0 && year > 0 && Math.abs(year - query.year) <= 1;
                 if (yearMatch || nonLatinAlias) {
@@ -379,7 +350,7 @@ final class TvMazeProvider implements MetadataProvider {
         JsonArray genreArray = JsonSupport.arr(root, "genres");
         if (genreArray != null) {
             for (JsonElement element : genreArray) {
-                if (element != null && element.isJsonPrimitive()) addUnique(genres, element.getAsString());
+                if (element != null && element.isJsonPrimitive()) MetadataUtil.addUnique(genres, element.getAsString());
             }
         }
 
@@ -405,8 +376,7 @@ final class TvMazeProvider implements MetadataProvider {
         JsonObject ratingObject = JsonSupport.obj(root, "rating");
         double average = JsonSupport.dbl(ratingObject, "average");
         Double rating = average > 0 ? average : null;
-        JsonObject externals = JsonSupport.obj(root, "externals");
-        String imdbId = ImdbDictionary.normalizeId(JsonSupport.str(externals, "imdb"));
+        String imdbId = TvMazeApi.imdbId(root);
 
         return MediaMetadata.builder()
                 .title(title)
@@ -415,7 +385,7 @@ final class TvMazeProvider implements MetadataProvider {
                 .posterUrl(poster)
                 .backdropUrl(null)
                 .year(yearText)
-                .area(area(root))
+                .area(TvMazeApi.area(root))
                 .genres(genres)
                 .directors(new ArrayList<>())
                 .writers(new ArrayList<>())
@@ -434,20 +404,4 @@ final class TvMazeProvider implements MetadataProvider {
                 .fetchedAt(System.currentTimeMillis());
     }
 
-    /** 优先取电视台所属国家，其次取网络平台所属国家。 */
-    private static String area(JsonObject show) {
-        JsonObject network = JsonSupport.obj(show, "network");
-        if (network == null) network = JsonSupport.obj(show, "webChannel");
-        JsonObject country = JsonSupport.obj(network, "country");
-        String name = JsonSupport.str(country, "name");
-        if (!name.isEmpty()) return TitleMatcher.countryName(name);
-        String code = JsonSupport.str(country, "code");
-        return code.isEmpty() ? "" : TitleMatcher.countryName(code);
-    }
-
-    private static void addUnique(java.util.Collection<String> collection, String value) {
-        if (value == null) return;
-        String text = value.trim();
-        if (!text.isEmpty()) collection.add(text);
-    }
 }

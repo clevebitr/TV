@@ -39,3 +39,29 @@ interface SearchCallback {
 interface SearchInvoker {
     void search(MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchCallback callback);
 }
+
+/** 单次双语搜索请求上下文：替代长参数列表，operation 为空表示面板搜索等无任务请求。 */
+final class SearchRequest {
+
+    final LoadOperation operation;
+    final AliasResolver aliasResolver;
+    final MetadataProvider provider;
+    final VodQuery query;
+    final RequestScheduler.Priority priority;
+    final SearchMode mode;
+    final boolean readCache;
+    final boolean writeCache;
+    final SearchCallback callback;
+
+    SearchRequest(LoadOperation operation, AliasResolver aliasResolver, MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchMode mode, boolean readCache, boolean writeCache, SearchCallback callback) {
+        this.operation = operation;
+        this.aliasResolver = aliasResolver;
+        this.provider = provider;
+        this.query = query;
+        this.priority = priority;
+        this.mode = mode;
+        this.readCache = readCache;
+        this.writeCache = writeCache;
+        this.callback = callback;
+    }
+}

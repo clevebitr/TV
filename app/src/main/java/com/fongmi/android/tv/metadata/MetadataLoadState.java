@@ -139,6 +139,10 @@ final class LoadOperation {
     void cancelAll() {
         for (Listener listener : listeners) listener.cancelled = true;
     }
+
+    boolean isAborted() {
+        return cancelled || completed;
+    }
 }
 
 /** 命中的详情缓存条目：来源、映射、详情与是否仍在 TTL 内。 */
@@ -155,4 +159,34 @@ final class LockHit {
 
     MetadataProvider provider;
     MetadataCandidate candidate;
+}
+
+/** 单次来源详情请求上下文：替代 fetchDetail 长参数列表，标志位与回退索引语义保持不变。 */
+final class DetailRequest {
+
+    final LoadOperation operation;
+    final MetadataProvider provider;
+    final MetadataCandidate mapping;
+    final List<MetadataProvider> providers;
+    final int index;
+    final RequestScheduler.Priority priority;
+    final boolean forceNetwork;
+    final boolean hadCached;
+    final boolean locked;
+    @Nullable final MetadataProvider freshProvider;
+    @Nullable final SearchRound round;
+
+    DetailRequest(LoadOperation operation, MetadataProvider provider, MetadataCandidate mapping, List<MetadataProvider> providers, int index, RequestScheduler.Priority priority, boolean forceNetwork, boolean hadCached, boolean locked, @Nullable MetadataProvider freshProvider, @Nullable SearchRound round) {
+        this.operation = operation;
+        this.provider = provider;
+        this.mapping = mapping;
+        this.providers = providers;
+        this.index = index;
+        this.priority = priority;
+        this.forceNetwork = forceNetwork;
+        this.hadCached = hadCached;
+        this.locked = locked;
+        this.freshProvider = freshProvider;
+        this.round = round;
+    }
 }
