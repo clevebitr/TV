@@ -197,7 +197,7 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
 
             @Override
             public void onComplete() {
-                mRequestedMetadata.remove(item.getKey());
+                // 保留本次视图生命周期内的已请求标记，避免未命中或失败条目在重绑/返回时持续重试浪费接口
             }
         }, mMetadataTag);
     }

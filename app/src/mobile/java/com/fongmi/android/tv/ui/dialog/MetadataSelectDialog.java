@@ -125,14 +125,14 @@ public final class MetadataSelectDialog extends BaseAlertDialog implements Metad
         });
     }
 
-    /** 增量渲染：某个源先回来就先展示，其余源回来后整体替换为最新合并结果。 */
+    /** 增量渲染：某个源先回来就先展示，但所有来源返回前保留加载指示器。 */
     private void render(List<MediaCandidate> candidates) {
         if (binding == null) return;
         adapter.addAll(candidates);
         if (adapter.isEmpty()) return;
-        binding.progress.setVisibility(View.GONE);
         binding.empty.setVisibility(View.GONE);
         binding.recycler.setVisibility(View.VISIBLE);
+        // progress 由 onComplete 统一隐藏，避免部分来源未返回时误导用户以为已加载完
     }
 
     /** 把请求失败的来源列在面板里，避免与「该来源确实没有此条目」混淆。 */

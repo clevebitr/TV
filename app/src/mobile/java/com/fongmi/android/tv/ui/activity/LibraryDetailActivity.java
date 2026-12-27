@@ -327,9 +327,9 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
         }
         renderAll();
         renderEpisodes();
-        // 首次站点详情返回后加载一次元数据：成功用完整 Vod，失败或无有效 Vod 时由 buildMetadataVod 回退弱 Vod；
-        // 即使已有缓存资料也发一次 AUTO 请求，由数据层决定命中缓存或后台刷新过期详情
-        if (!mMetadataManuallySelected && !mMetadataRequested && MediaMetadataSetting.isEnrichEnabled()) loadMetadata(false);
+        // 已有缓存资料时不再自动请求，避免重复调用接口与封面刷新；未命中时站点详情返回后用完整 Vod 加载一次，
+        // 失败或无有效 Vod 时由 buildMetadataVod 回退弱 Vod
+        if (mMetadata == null && !mMetadataManuallySelected && !mMetadataRequested && MediaMetadataSetting.isEnrichEnabled()) loadMetadata(false);
         restoreScrollIfNeeded();
     }
 

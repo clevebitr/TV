@@ -125,7 +125,14 @@ public class ImgUtil {
         }
         if (!vod) view.setVisibility(View.VISIBLE);
         // 同一组候选已经成功显示时直接复用，避免重绑或布局切换重复请求导致封面回退。
-        if (signature.equals(view.getTag(R.id.imageResolvedTag)) && view.getDrawable() != null) {
+        String resolvedSignature = view.getDrawable() != null ? (String) view.getTag(R.id.imageResolvedTag) : null;
+        if (signature.equals(resolvedSignature)) {
+            if (onLoaded != null) onLoaded.run();
+            return;
+        }
+        // 新候选只是在已显示候选后追加次级海报时保留当前封面，避免元数据补入时重建同一主图导致闪烁。
+        if (resolvedSignature != null && !resolvedSignature.isEmpty() && signature.startsWith(resolvedSignature + "|")) {
+            view.setTag(R.id.imageResolvedTag, signature);
             if (onLoaded != null) onLoaded.run();
             return;
         }
