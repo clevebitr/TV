@@ -128,6 +128,7 @@ import com.fongmi.android.tv.ui.dialog.DanmakuDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeGridDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeListDialog;
 import com.fongmi.android.tv.ui.dialog.InfoDialog;
+import com.fongmi.android.tv.ui.dialog.MetadataRetryDialog;
 import com.fongmi.android.tv.ui.dialog.MetadataSelectDialog;
 import com.fongmi.android.tv.ui.dialog.ParseDialog;
 import com.fongmi.android.tv.ui.dialog.ReceiveDialog;
@@ -157,7 +158,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
-public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, MetadataSelectDialog.Listener, SyncPlayManager.Listener {
+public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, MetadataSelectDialog.Listener, MetadataRetryDialog.Listener, SyncPlayManager.Listener {
 
     private ActivityVideoBinding mBinding;
     private VideoViewModel mViewModel;
@@ -194,6 +195,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private boolean metadataSupplementing;
     private boolean metadataStillsLoading;
     private boolean metadataNotFound;
+    private boolean metadataFailed;
+    private boolean metadataFinalized = true;
+    private CharSequence metadataFailedText = "";
+    private String metadataRetrySource = "";
+    private ValueAnimator skeletonAnimator;
     private int stillsBatch;
     private int stillsPending;
     private String stillsKey = "";
@@ -700,6 +706,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.more.setOnClickListener(view -> onMore());
         mBinding.metadata.actor.setOnClickListener(view -> onActor());
         mBinding.metadata.statusRow.setOnClickListener(view -> onMetadataStatusClick());
+        mBinding.metadata.retrySource.setOnClickListener(view -> showMetadataRetry());
         mBinding.metadata.refresh.setOnClickListener(view -> refreshMetadata());
         mBinding.metadata.commentsToggle.setOnClickListener(view -> {
             mCommentsExpanded = !mCommentsExpanded;
@@ -1233,6 +1240,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mCurrentMetadata = null;
         mCommentsExpanded = false;
         mMetadataSelectShown = false;
+        metadataFinalized = false;
         stillsKey = "";
         MediaIdentity.of(item).prepare();
         renderDetailContent(item, null);
@@ -1514,7 +1522,34 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
                 metadataSupplementing = false;
                 updateMetadataStatus();
             }
+
+            @Override
+            public void onFailed(List<String> sources) {
+                if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
+                if (mCurrentVod != target) return;
+                // 失败只更新状态与重试入口，已展示的资料保持不变
+                metadataLoading = false;
+                metadataNotFound = false;
+                metadataFailed = true;
+                metadataFailedText = failedStatusText(sources);
+                updateMetadataStatus();
+            }
+
+            @Override
+            public void onComplete() {
+                if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
+                if (mCurrentVod != target) return;
+                metadataFinalized = true;
+                renderDetailContent(target, mCurrentMetadata);
+                updateMetadataStatus();
+            }
         };
+    }
+
+    /** 失败来源非空时列出具体来源，否则只提示补全失败。 */
+    private CharSequence failedStatusText(@Nullable List<String> sources) {
+        if (sources == null || sources.isEmpty()) return getText(R.string.metadata_status_retry_failed);
+        return getString(R.string.metadata_status_failed_sources, TextUtils.join("、", sources));
     }
 
     /** 首次进入详情时展示加载提示；百科关闭时不提示。 */
@@ -1534,6 +1569,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         metadataLoadingText = loadingText;
         metadataSupplementing = false;
         metadataNotFound = false;
+        metadataFailed = false;
+        metadataFinalized = false;
+        metadataFailedText = "";
+        metadataRetrySource = "";
         cancelStillsLoading();
         updateMetadataStatus();
     }
@@ -1543,6 +1582,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         metadataLoadingText = 0;
         metadataSupplementing = false;
         metadataNotFound = false;
+        metadataFailed = false;
+        metadataFailedText = "";
+        metadataRetrySource = "";
         cancelStillsLoading();
     }
 
@@ -1641,6 +1683,26 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         MetadataSelectDialog.create().vod(mCurrentVod).show(this);
     }
 
+    /** 打开指定源重试面板，只在失败或确实找不到资料时由状态行按钮触发。 */
+    private void showMetadataRetry() {
+        if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
+        MetadataRetryDialog.create().vod(mCurrentVod).show(this);
+    }
+
+    /** 指定源重试：只刷新所选来源的资料，失败保留当前展示并允许继续换来源重试。 */
+    @Override
+    public void onMetadataRetryFrom(String providerId) {
+        if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
+        if (TextUtils.isEmpty(providerId)) return;
+        final int token = ++metadataRequestToken;
+        final Vod target = mCurrentVod;
+        mMetadataSelectShown = false;
+        beginMetadataRequest(R.string.metadata_status_retrying_source);
+        metadataRetrySource = MediaMetadataService.get().sourceName(providerId);
+        updateMetadataStatus();
+        MediaMetadataService.get().retryFrom(target, providerId, metadataCallback(token, target));
+    }
+
     @Override
     public void openSubtitleSettings() {
         SubtitleSettingDialog.create().show(this);
@@ -1668,35 +1730,51 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void updateMetadataStatus() {
         if (metadataLoading) {
-            showMetadataStatus(metadataLoadingText, true, false);
+            showMetadataStatus(loadingStatusText(), true, false, false);
             return;
         }
         if (metadataSupplementing) {
-            showMetadataStatus(R.string.metadata_status_supplementing, true, false);
+            showMetadataStatus(getText(R.string.metadata_status_supplementing), true, false, false);
             return;
         }
         if (metadataStillsLoading) {
-            showMetadataStatus(R.string.metadata_status_stills_loading, true, false);
+            showMetadataStatus(getText(R.string.metadata_status_stills_loading), true, false, false);
             return;
         }
         if (metadataNotFound) {
-            showMetadataStatus(R.string.metadata_status_not_found_retry, false, true);
+            showMetadataStatus(getText(R.string.metadata_status_not_found_retry), false, true, true);
             return;
         }
-        showMetadataStatus(0, false, false);
+        if (metadataFailed) {
+            showMetadataStatus(metadataFailedText, false, true, true);
+            return;
+        }
+        showMetadataStatus(null, false, false, false);
     }
 
-    private void showMetadataStatus(int textRes, boolean loading, boolean clickable) {
-        if (textRes == 0 && !loading) {
+    /** 指定源重试的加载文案带上来源名，其余沿用固定文案。 */
+    private CharSequence loadingStatusText() {
+        if (metadataLoadingText == 0) return "";
+        if (metadataLoadingText == R.string.metadata_status_retrying_source && !TextUtils.isEmpty(metadataRetrySource)) {
+            return getString(metadataLoadingText, metadataRetrySource);
+        }
+        return getText(metadataLoadingText);
+    }
+
+    /** 状态行只有失败/无可展示资料时才显示指定源重试按钮，正常加载与正常结果都隐藏。 */
+    private void showMetadataStatus(@Nullable CharSequence text, boolean loading, boolean clickable, boolean retryVisible) {
+        if (text == null && !loading) {
             mBinding.metadata.statusRow.setVisibility(View.GONE);
             mBinding.metadata.statusRow.setClickable(false);
             // 进度圈必须一并隐藏，否则 refreshMetadata 的 guard 会一直拦掉刷新点击
             mBinding.metadata.statusProgress.setVisibility(View.GONE);
+            mBinding.metadata.retrySource.setVisibility(View.GONE);
             return;
         }
         mBinding.metadata.statusRow.setVisibility(View.VISIBLE);
         mBinding.metadata.statusProgress.setVisibility(loading ? View.VISIBLE : View.GONE);
-        mBinding.metadata.statusText.setText(textRes);
+        mBinding.metadata.statusText.setText(text);
+        mBinding.metadata.retrySource.setVisibility(retryVisible ? View.VISIBLE : View.GONE);
         mBinding.metadata.statusRow.setClickable(clickable);
     }
 
@@ -1731,7 +1809,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         // 站点演员字段可能是纯年份垃圾值，回退前先清洗
         String siteActor = sanitizeActor(item.getActor());
         boolean useCast = metadata != null && !metadata.getCast().isEmpty() && (override || TextUtils.isEmpty(siteActor));
+        boolean loading = enrich && !metadataFinalized;
         if (mCastAdapter != null) {
+            mBinding.metadata.castSkeleton.setVisibility(View.GONE);
             if (useCast) {
                 mBinding.metadata.actor.setText("");
                 mBinding.metadata.actor.setVisibility(View.GONE);
@@ -1744,6 +1824,14 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
                 mCastAdapter.addAll(castItems);
                 mBinding.metadata.castList.setVisibility(View.VISIBLE);
                 mBinding.metadata.castEmpty.setVisibility(View.GONE);
+                mBinding.metadata.castSection.setVisibility(View.VISIBLE);
+            } else if (loading) {
+                mBinding.metadata.actor.setText("");
+                mBinding.metadata.actor.setVisibility(View.GONE);
+                mCastAdapter.addAll(null);
+                mBinding.metadata.castList.setVisibility(View.GONE);
+                mBinding.metadata.castEmpty.setVisibility(View.GONE);
+                mBinding.metadata.castSkeleton.setVisibility(View.VISIBLE);
                 mBinding.metadata.castSection.setVisibility(View.VISIBLE);
             } else if (!siteActor.isEmpty()) {
                 mBinding.metadata.castSection.setVisibility(View.GONE);
@@ -1783,16 +1871,25 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.metadata.footerRow.setVisibility(metadata != null ? View.VISIBLE : View.GONE);
         String poster = metadata == null || metadata.getPosterUrl() == null ? "" : metadata.getPosterUrl();
         poster = pick(item.getPic(), poster, override);
+        if (poster.isEmpty() && metadata != null && metadata.getBackdropUrl() != null) poster = metadata.getBackdropUrl();
         if (!poster.isEmpty()) renderArtwork(poster);
         renderContent(item, metadata);
+        updateSkeletonAnimation();
     }
 
     private void renderRating(@Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
         Double rating = metadata == null ? null : metadata.getRating();
         int placeholderColor = placeholderColor();
+        boolean enrich = MediaMetadataSetting.isEnrichEnabled();
         if (rating == null) {
-            if (!MediaMetadataSetting.isEnrichEnabled()) {
-                mBinding.metadata.ratingCard.setVisibility(View.GONE);
+            mBinding.metadata.ratingCard.setVisibility(View.GONE);
+            if (enrich && !metadataFinalized) {
+                mBinding.metadata.ratingSkeleton.setVisibility(View.VISIBLE);
+                updateMetadataHead();
+                return;
+            }
+            mBinding.metadata.ratingSkeleton.setVisibility(View.GONE);
+            if (!enrich) {
                 updateMetadataHead();
                 return;
             }
@@ -1805,10 +1902,15 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             updateMetadataHead();
             return;
         }
+        mBinding.metadata.ratingSkeleton.setVisibility(View.GONE);
         mBinding.metadata.ratingValue.setText(String.format(Locale.US, "%.1f", rating));
         mBinding.metadata.ratingValue.setTextColor(Color.WHITE);
         String source = metadata.getRatingSource();
         if (TextUtils.isEmpty(source)) source = metadata.getProvider();
+        if (metadata.getRatingCount() > 0) {
+            String count = getString(R.string.detail_rating_count, java.text.NumberFormat.getIntegerInstance().format(metadata.getRatingCount()));
+            source = TextUtils.isEmpty(source) ? count : source + " · " + count;
+        }
         mBinding.metadata.ratingSource.setText(source);
         mBinding.metadata.ratingSource.setTextColor(ContextCompat.getColor(this, R.color.white_90));
         mBinding.metadata.ratingSource.setVisibility(TextUtils.isEmpty(source) ? View.GONE : View.VISIBLE);
@@ -1816,33 +1918,64 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         updateMetadataHead();
     }
 
-    /** 短评默认只显示前几条，其余由展开按钮切换；补全开启时无短评展示占位。 */
+    /** 短评默认只显示前几条；加载中显示闪动占位卡片，加载结束无数据则隐藏短评分区。 */
     private void renderComments(@Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
         if (mCommentAdapter == null) return;
         List<MediaComment> comments = metadata == null ? null : metadata.getComments();
         mCommentAdapter.addAll(comments);
         boolean hasComments = !mCommentAdapter.isEmpty();
-        boolean showSection = hasComments || MediaMetadataSetting.isEnrichEnabled();
-        mBinding.metadata.commentsSection.setVisibility(showSection ? View.VISIBLE : View.GONE);
-        mBinding.metadata.comments.setVisibility(hasComments ? View.VISIBLE : View.GONE);
-        mBinding.metadata.commentsEmpty.setVisibility(showSection && !hasComments ? View.VISIBLE : View.GONE);
-        if (!hasComments) {
-            mBinding.metadata.commentsToggle.setVisibility(View.GONE);
+        boolean loading = MediaMetadataSetting.isEnrichEnabled() && !metadataFinalized;
+        if (hasComments) {
+            mBinding.metadata.commentsSection.setVisibility(View.VISIBLE);
+            mBinding.metadata.comments.setVisibility(View.VISIBLE);
+            mBinding.metadata.commentsSkeleton.setVisibility(View.GONE);
+            mBinding.metadata.commentsEmpty.setVisibility(View.GONE);
+            boolean collapsible = mCommentAdapter.total() > COMMENT_PREVIEW;
+            if (!collapsible) mCommentsExpanded = false;
+            mCommentAdapter.setLimit(mCommentsExpanded ? 0 : COMMENT_PREVIEW);
+            mBinding.metadata.commentsToggle.setVisibility(collapsible ? View.VISIBLE : View.GONE);
+            mBinding.metadata.commentsToggle.setText(mCommentsExpanded ? R.string.detail_comments_collapse : R.string.detail_comments_expand);
             return;
         }
-        boolean collapsible = mCommentAdapter.total() > COMMENT_PREVIEW;
-        if (!collapsible) mCommentsExpanded = false;
-        mCommentAdapter.setLimit(mCommentsExpanded ? 0 : COMMENT_PREVIEW);
-        mBinding.metadata.commentsToggle.setVisibility(collapsible ? View.VISIBLE : View.GONE);
-        mBinding.metadata.commentsToggle.setText(mCommentsExpanded ? R.string.detail_comments_collapse : R.string.detail_comments_expand);
+        mBinding.metadata.comments.setVisibility(View.GONE);
+        mBinding.metadata.commentsEmpty.setVisibility(View.GONE);
+        mBinding.metadata.commentsToggle.setVisibility(View.GONE);
+        mBinding.metadata.commentsSkeleton.setVisibility(loading ? View.VISIBLE : View.GONE);
+        mBinding.metadata.commentsSection.setVisibility(loading ? View.VISIBLE : View.GONE);
     }
 
     /** 评分卡与类型标签共处一行，整行随两者（含占位）可见性切换。 */
     private void updateMetadataHead() {
-        boolean rating = mBinding.metadata.ratingCard.getVisibility() == View.VISIBLE;
+        boolean rating = mBinding.metadata.ratingCard.getVisibility() == View.VISIBLE
+                || mBinding.metadata.ratingSkeleton.getVisibility() == View.VISIBLE;
         boolean genres = mBinding.metadata.genres.getVisibility() == View.VISIBLE
                 || mBinding.metadata.genresEmpty.getVisibility() == View.VISIBLE;
         mBinding.metadata.headRow.setVisibility(rating || genres ? View.VISIBLE : View.GONE);
+    }
+
+    /** 加载中的评分、演员与短评占位统一做呼吸式闪动，离开加载态即停止动画。 */
+    private void updateSkeletonAnimation() {
+        boolean visible = mBinding.metadata.ratingSkeleton.getVisibility() == View.VISIBLE
+                || mBinding.metadata.castSkeleton.getVisibility() == View.VISIBLE
+                || mBinding.metadata.commentsSkeleton.getVisibility() == View.VISIBLE;
+        if (!visible) {
+            if (skeletonAnimator != null) skeletonAnimator.cancel();
+            return;
+        }
+        if (skeletonAnimator == null) {
+            skeletonAnimator = ValueAnimator.ofFloat(0.35f, 0.9f);
+            skeletonAnimator.setDuration(850);
+            skeletonAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            skeletonAnimator.setRepeatMode(ValueAnimator.REVERSE);
+            skeletonAnimator.setInterpolator(new DecelerateInterpolator());
+            skeletonAnimator.addUpdateListener(animation -> {
+                float alpha = (float) animation.getAnimatedValue();
+                mBinding.metadata.ratingSkeleton.setAlpha(alpha);
+                mBinding.metadata.castSkeleton.setAlpha(alpha);
+                mBinding.metadata.commentsSkeleton.setAlpha(alpha);
+            });
+        }
+        if (!skeletonAnimator.isRunning()) skeletonAnimator.start();
     }
 
     /** 导演/编剧/公司/演员全为空时整块字段区隐藏，避免占据空白。 */
@@ -1953,11 +2086,16 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private void setOther(TextView view, Vod item, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata, boolean override) {
         String year = pick(item.getYear(), metadata == null ? "" : metadata.getYear(), override);
         String area = pick(item.getArea(), metadata == null ? "" : metadata.getArea(), override);
-        String type = pick(item.getTypeName(), join(metadata == null ? null : metadata.getGenres()), override);
+        boolean hasGenreBadges = metadata != null && !metadata.getGenres().isEmpty();
+        String type = hasGenreBadges ? "" : pick(item.getTypeName(), join(metadata == null ? null : metadata.getGenres()), override);
+        String runtime = metadata != null && metadata.getRuntimeMinutes() > 0 ? getString(R.string.detail_runtime, metadata.getRuntimeMinutes()) : "";
+        String rated = metadata == null || metadata.getContentRating().isEmpty() ? "" : getString(R.string.detail_rated, metadata.getContentRating());
         StringBuilder sb = new StringBuilder();
         if (!year.isEmpty()) sb.append(getString(R.string.detail_year, year)).append("  ");
         if (!area.isEmpty()) sb.append(getString(R.string.detail_area, area)).append("  ");
         if (!type.isEmpty()) sb.append(getString(R.string.detail_type, type)).append("  ");
+        if (!runtime.isEmpty()) sb.append(runtime).append("  ");
+        if (!rated.isEmpty()) sb.append(rated).append("  ");
         view.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
         view.setText(sb.length() == 0 ? "" : substring(sb.toString(), 2));
     }
@@ -3263,6 +3401,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             danmakuPlayer = null;
         }
         if (mVod != null) mVod.releaseNativeSkip();
+        if (skeletonAnimator != null) skeletonAnimator.cancel();
         mClock.release();
         saveHistory(true);
         Timer.get().reset(getPlaybackControlId());

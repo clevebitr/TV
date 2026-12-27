@@ -27,12 +27,29 @@
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/statusText"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
+            android:layout_weight="1"
             android:textColor="@color/white_60"
             android:textSize="12sp"
             tools:text="正在加载影视资料…" />
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/retrySource"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:gravity="center"
+            android:minHeight="32dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/metadata_retry_source"
+            android:textColor="@color/white_90"
+            android:textSize="12sp"
+            android:visibility="gone"
+            tools:visibility="visible" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
     <androidx.appcompat.widget.LinearLayoutCompat
@@ -40,6 +57,42 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/ratingSkeleton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_detail_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <View
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_detail_skeleton_circle" />
+
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <View
+                    android:layout_width="76dp"
+                    android:layout_height="12dp"
+                    android:background="@drawable/bg_detail_skeleton" />
+
+                <View
+                    android:layout_width="116dp"
+                    android:layout_height="14dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_detail_skeleton" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
+        </androidx.appcompat.widget.LinearLayoutCompat>
 
         <androidx.appcompat.widget.LinearLayoutCompat
             android:id="@+id/ratingCard"
@@ -184,6 +237,20 @@
             android:textColor="@color/white"
             android:textSize="16sp" />
 
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/castSkeleton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <include layout="@layout/view_detail_cast_skeleton_item" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                    <include layout="@layout/view_detail_cast_skeleton_item" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                    <include layout="@layout/view_detail_cast_skeleton_item" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                    <include layout="@layout/view_detail_cast_skeleton_item" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/castList"
             android:layout_width="match_parent"
@@ -221,6 +288,18 @@
             android:text="@string/detail_comments"
             android:textColor="@color/white"
             android:textSize="16sp" />
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/commentsSkeleton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <include layout="@layout/view_detail_comment_skeleton" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    <include layout="@layout/view_detail_comment_skeleton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/comments"
