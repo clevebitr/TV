@@ -31,7 +31,7 @@ Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽
   分隔线（`bg_panel_right`），各区块以 `flagSection`、`qualitySection`、`episodeSection`、
   `quickSection` 包住，区块之间带 1dp 分隔线，区块为空时连同分隔线一起隐藏。
 - 平板横屏线路用 `FlexboxLayoutManager` 自动换行排列（手机保持单行横向滚动），选集用
-  `GridLayoutManager` 网格（手机保持横向滚动），换源区新增「换源」标题，标题与网格随内容显隐。
+  `GridLayoutManager` 网格（手机保持横向滚动），换源区带「换源」标题，标题与网格随内容显隐。
   选集列数按右侧面板宽度动态折算（目标单元格约 96dp，范围 3~6 列），选集按钮使用
   `shape_episode_item` 减少水平内边距并开启 11~14sp 自动字号，避免「第 xxx 集」过长被截断。
 - 横屏选集使用 `MaxHeightRecyclerView` 限制最多 4 行高度（约 188dp），超出后在网格内部滚动，
@@ -40,9 +40,9 @@ Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽
   保存在偏好 `video_panel_ratio`（默认 0.7）；全屏或画中画时手柄随右侧面板一起隐藏。
 - 平板/宽屏下简介 `content` 默认折叠行数为 6（手机仍为 3），点击展开时按各自默认行数切换。
 - 展开选集面板（`EpisodeGridDialog`）按最长集名决定基础列数，`EpisodeFragment` 按弹窗内
-  RecyclerView 实测宽度换算列数，不再使用整窗宽度，避免底部面板较窄时按钮被压窄；
+  RecyclerView 实测宽度换算列数，避免底部面板较窄时按钮被压窄；
   选集按钮使用 11~14sp 自动字号，过长标题不会滚动截断。
-- 详情页沉浸状态栏：`statusBar` 占位视图改为透明，视频区从屏幕顶端开始（状态栏图标叠在视频上），
+- 详情页沉浸状态栏：`statusBar` 占位视图透明，视频区从屏幕顶端开始（状态栏图标叠在视频上），
   横屏右侧面板铺满窗口高度，其内容与左侧信息区通过 `applyPanelInsets` 预留状态栏/导航栏内边距。
 - 信息区保留全部字段（标题、简介、站源、年份、导演、演员），可纵向滚动，点击与长按行为不变。
 - 新版影视资料区（`view_detail_metadata`）按窗口形态切换布局：
@@ -53,7 +53,7 @@ Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽
   - 平板横屏双栏：`layout-w600dp-land/view_detail_metadata.xml`，更紧凑的间距与 13sp 字段字号，
     演员为 4 列网格（最多 2 行共 8 人）。
 - 评分卡与类型标签共处 `headRow`，两者均不可见时整行隐藏；演员列表的网格上限与网格间距
-  依据 `GridLayoutManager` 的 `spanCount` 在代码中计算，不再依赖手机布局的固定横向间距。
+  依据 `GridLayoutManager` 的 `spanCount` 在代码中计算，不依赖手机布局的固定间距。
 - 资料状态提示位于 `view_detail_metadata` 顶部 `statusRow`：加载中显示进度圈与
   `metadata_status_loading`，无结果时显示 `metadata_status_not_found_retry` 并支持点击重新拉取；
   导演/编剧/公司/演员全为空时隐藏整块 `fieldsRow`。
@@ -63,7 +63,7 @@ Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽
   平板端 item 文字通过 `layout-w600dp/` 下的 `adapter_vod*.xml` 放大。
 - 收藏页的搜索结果为横向卡片，`CollectFragment` 以 320dp 为目标列宽折算列数，
   `layout-w600dp/adapter_search.xml` 增大卡片高度与文字。
-- 播放器保持 `app:surface_type="surface_view"`：本版用官方 AndroidX Media3，`none` 不会创建任何输出画面，只在有声音时黑屏。
+- 播放器使用 `app:surface_type="surface_view"`，避免 `none` 不创建输出画面导致只有声音没有画面。
 
 ### 尺寸计算
 
@@ -82,7 +82,7 @@ Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽
 - 表单类（设置页及设置子页、搜索页、模块页、字幕服务页）：内容列最大宽度约 840dp 并居中；
   使用声明式 `ConstraintLayout` 约束或 `ResUtil.capContentWidth`，窗口变窄时自动恢复全宽。
 
-`ResUtil.capContentWidth` 以当前窗口宽度判断，不再读取 `ResUtil.isPad()` 或整屏尺寸。
+`ResUtil.capContentWidth` 以当前窗口宽度判断，不读取整屏尺寸。
 
 ### 全屏与画中画
 
@@ -96,15 +96,14 @@ Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽
 Compact 显示底部导航，Medium/Expanded 显示 `NavigationRailView`。两套导航共用 `menu_nav`。
 
 目的地只有一份状态（`HomeActivity#current`）：`change()` 先切 fragment，再由 `renderNav()` 把菜单项可见性与
-选中项一次写给两个导航栏，两者之间不再互相复制选中态。重建或主题切换后以 fragment manager 的主 fragment 为准
-重算当前目的地，避免出现「内容在设置页、导航高亮在影视」这类错位。`renderNav()` 通过 `applying` 标志位
-屏蔽自身的监听回调，取代原先「摘掉监听再装回」的写法。
+选中项一次写给两个导航栏；重建或主题切换后以 fragment manager 的主 fragment 为准重算当前目的地，
+避免「内容在设置页、导航高亮在影视」这类错位。`renderNav()` 通过 `applying` 标志位屏蔽自身监听回调。
 
 目的地与回退关系由 `MENU_IDS`、`PARENTS` 两张表描述：设置子页（2~5）高亮「设置」，返回键按 `PARENTS` 上溯，
-`onBackInvoked` 不再依赖魔法数字与 `isVisible(n)` 判断。
+`onBackInvoked` 按两张表判断。
 
 搜索页不带全局导航：搜索是独立的模态页，`activity_search.xml` 只保留一个 `FragmentContainerView`，
-侧边栏随窗口一起滑入的问题因此消失，离开搜索页仍可走返回键或系统返回。搜索内容列最大宽度约 840dp。
+离开搜索页仍可走返回键或系统返回。搜索内容列最大宽度约 840dp。
 
 ### 横竖屏切换
 

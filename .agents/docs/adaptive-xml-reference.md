@@ -28,9 +28,9 @@ Material Components for Android 的 Views 实现已进入维护模式，当前�
 | 依赖或 API | 当前状态 | 职责 |
 | --- | --- | --- |
 | `com.google.android.material:material:1.14.0` | 已引入（`gradle/libs.versions.toml`、`app/build.gradle`） | `NavigationBarView`、`BottomNavigationView`、`NavigationRailView`、`NavigationView`、Material 主题与控件 |
-| `androidx.window:window` | 待引入 | 运行时读取当前窗口尺寸：`WindowMetricsCalculator` 与 `WindowSizeClass`（`window-core` 随其传递引入） |
-| `androidx.slidingpanelayout:slidingpanelayout` | 待引入 | List-Detail 双栏与滑出面板，处理拖拽、测量与面板开合状态 |
-| `androidx.constraintlayout:constraintlayout` | 待引入 | 双栏百分比、可见性切换与 `ConstraintSet` 约束调整 |
+| `androidx.window:window` / `window-core` | 已引入（`mobileImplementation`，1.5.0） | 运行时读取当前窗口尺寸：`WindowMetricsCalculator` 与 `WindowSizeClass` |
+| `androidx.slidingpanelayout:slidingpanelayout` | 已引入（`mobileImplementation`，1.2.0） | List-Detail 双栏与滑出面板，处理拖拽、测量与面板开合状态 |
+| `androidx.constraintlayout:constraintlayout` | 已引入（`mobileImplementation`，2.2.1） | 双栏百分比、可见性切换与 `ConstraintSet` 约束调整 |
 | `androidx.recyclerview:recyclerview:1.4.0` | 已引入 | Feed、网格与列表；`GridLayoutManager` 跨度按窗口宽度计算 |
 | `WindowInsetsCompat`（`androidx.core:core`） | 已可用 | 系统栏、刘海与手势区的边到边适配；`VideoActivity` 已有实例 |
 | `NavigationUI` | 当前依赖未声明 AndroidX Navigation | 仅在未来引入 `androidx.navigation:navigation-ui` 时用于同步菜单选中态；当前优先沿用统一菜单资源与单一状态源 |
@@ -134,8 +134,7 @@ XML 不能直接复用）；第三方 Stance（Android 0.1.0 未正式发布且�
 
 ### 已知教训
 
-播放页曾由 `layout-sw600dp-land/activity_video.xml` 承载平板横屏双栏布局，在切换官方 Media3 后因残留
-`app:surface_type="none"` 导致只有声音、画面黑屏；现已迁移为按当前窗口宽度生效的
-`app/src/mobile/res/layout-w600dp-land/activity_video.xml`，双栏布局与默认
-`app/src/mobile/res/layout/activity_video.xml` 均使用 `surface_view`。
+播放页双栏布局使用按当前窗口宽度生效的 `app/src/mobile/res/layout-w600dp-land/activity_video.xml`，
+与默认 `app/src/mobile/res/layout/activity_video.xml` 一样必须使用 `surface_type="surface_view"`；
+残留 `surface_type="none"` 会导致只有声音没有画面。
 后续不应再维护此类独立平板横屏布局副本，以免播放器属性与主布局失配。

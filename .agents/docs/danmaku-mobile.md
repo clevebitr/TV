@@ -40,7 +40,7 @@
 
 ### 界面入口
 
-- 设置页入口：`SettingFragment` 的播放分组新增弹幕设置，对应 `HomeActivity` 位置 3 的
+- 设置页入口：`SettingFragment` 的播放分组包含弹幕设置，对应 `HomeActivity` 位置 3 的
   `SettingDanmakuFragment`；页面含总开关、搜索接口、自动搜索、爬虫优先与播放页弹幕设置面板入口。
 - 播放页控制条：底部操作条的「弹幕」打开 `DanmakuDialog`，左侧小图标切换显示开关；
   仅移动端布局添加 `DanmakuView` 覆盖层，TV 布局不包含该视图。
