@@ -1,6 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
+import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Flag;
+import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Vod;
 
 import java.util.Locale;
@@ -24,8 +26,12 @@ final class VodQuery {
     final boolean aliasSearch;
     final String imdbId;
     final String key;
+    /** 站点条目身份（siteKey|vodId|cid），任一缺失为空；用于条目级锁定与映射绑定。 */
+    final String itemKey;
+    /** 类型名是否非空：区分完整 Vod 查询与历史记录弱查询。 */
+    final boolean typeKnown;
 
-    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias, boolean aliasSearch, String imdbId) {
+    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias, boolean aliasSearch, String imdbId, String itemKey, boolean typeKnown) {
         this.title = title;
         this.normalizedTitle = TitleMatcher.normalize(title);
         this.searchTitle = TitleMatcher.searchTitle(title);
@@ -40,6 +46,8 @@ final class VodQuery {
         this.aliasSearch = aliasSearch;
         this.imdbId = imdbId == null ? "" : imdbId.trim().toLowerCase(Locale.ROOT);
         this.key = mediaType + ":" + normalizedTitle + ":" + year + ":" + TitleMatcher.regionKey(area) + ":" + season;
+        this.itemKey = itemKey == null ? "" : itemKey;
+        this.typeKnown = typeKnown;
     }
 
     static VodQuery from(Vod vod) {
@@ -55,7 +63,7 @@ final class VodQuery {
         String mediaType = resolveMediaType(typeName, remarks, title, hasMultipleEpisodes(vod));
         String imdbId = ImdbDictionary.extract(title, remarks, vod == null ? "" : vod.getId());
         if (imdbId.isEmpty() && vod != null) imdbId = MediaIdentity.of(vod).getImdbId();
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, "", false, imdbId);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, "", false, imdbId, itemKey(vod), !typeName.isEmpty());
     }
 
     /** 用用户输入的关键词搜索：类型与动画标记沿用原条目，年份与季号取关键词中的值，不限制地区。 */
@@ -69,27 +77,27 @@ final class VodQuery {
         boolean anime = isAnime(typeName, text);
         String mediaType = resolveMediaType(typeName, remarks, text, hasMultipleEpisodes(vod));
         String imdbId = ImdbDictionary.extract(text, remarks, vod == null ? "" : vod.getId());
-        return new VodQuery(text, typeName, "", year, mediaType, anime, season, "", false, imdbId);
+        return new VodQuery(text, typeName, "", year, mediaType, anime, season, "", false, imdbId, itemKey(vod), !typeName.isEmpty());
     }
 
     /** 带上别名并标记为别名回退轮，供来源按别名关键词搜索与评分。 */
     VodQuery withAlias(String value) {
         String text = value == null ? "" : value.trim();
         if (text.isEmpty() || (aliasSearch && text.equals(alias))) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, text, true, imdbId);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, text, true, imdbId, itemKey, typeKnown);
     }
 
     /** 换成本次命中的季号，供详情请求按季拉取。 */
     VodQuery withSeason(int value) {
         if (value <= 0 || value == season) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias, aliasSearch, imdbId);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias, aliasSearch, imdbId, itemKey, typeKnown);
     }
 
     /** 带上预处理得到的 IMDb 编号，供依赖 IMDb 的 fetcher 直接请求详情。 */
     VodQuery withImdbId(String value) {
         String id = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
         if (id.isEmpty() || id.equals(imdbId)) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, alias, aliasSearch, id);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, alias, aliasSearch, id, itemKey, typeKnown);
     }
 
     /** 主语言关键词：清洗后的片名，清洗为空时回退原始标题。 */
@@ -108,6 +116,17 @@ final class VodQuery {
 
     boolean isValid() {
         return !title.isEmpty() && !normalizedTitle.isEmpty();
+    }
+
+    /** 由站点键、条目 ID 与当前配置 ID 组成条目身份，任一缺失视为无条目身份。 */
+    private static String itemKey(Vod vod) {
+        if (vod == null) return "";
+        Site site = vod.getSite();
+        String siteKey = site == null ? "" : site.getKey();
+        String vodId = vod.getId();
+        int cid = VodConfig.getCid();
+        if (siteKey.isEmpty() || vodId.isEmpty() || cid <= 0) return "";
+        return siteKey + "|" + vodId + "|" + cid;
     }
 
     private static boolean isAnime(String typeName, String title) {

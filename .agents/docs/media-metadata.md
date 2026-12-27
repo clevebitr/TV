@@ -57,7 +57,8 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
     网络刷新后再回调一次；回调在主线程；无数据时回调 null；相同 `vod` 重复请求需 single-flight 去重。
   - `public void refresh(Vod vod, Callback callback)`：优先重拉当前主源的详情并重新聚合补位，不换源（换源用「选择资料」）：
     已手动锁定时只重拉锁定条目的详情；否则先用 `findCachedDetail` 找当前已有的映射与详情，找到就直接强制拉网络并聚合；
-    只有找不到当前主源时才清掉该条目的搜索、映射与未命中缓存后重新匹配（`prepareRefresh` 只清 map/search/miss，不再排除旧候选）。
+    只有找不到当前主源时才清掉该条目的搜索、映射与未命中缓存后重新匹配（`prepareRefresh` 只清 map/search/miss，不再排除旧候选）；
+    刷新不清条目级映射 `itemmap`，保证当前来源与锁定条目可用。
     同 key 操作正在进行时先丢弃旧操作再重建，不复用旧结果。
   - `public void prefetch(Vod vod, Callback callback)`：预取，以最低优先级 `PREFETCH` 发起。
   - `public void candidates(Vod vod, CandidatesCallback callback)` / `candidates(Vod vod, String keyword, CandidatesCallback callback)`：
@@ -68,10 +69,12 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
     传入关键词时按 `VodQuery.fromKeyword` 构造查询（沿用类型与动画标记，年份与季号取关键词中的值，不限制地区）；
     `CandidatesCallback.onFailedSources` 随增量回调提供请求失败的来源名，面板据此提示「部分来源请求失败」，
     与来源正常返回但无结果区分开。
-  - `public void select(Vod vod, MediaCandidate candidate, Callback callback)`：写入手动锁定与映射后拉详情。
+  - `public void select(Vod vod, MediaCandidate candidate, Callback callback)`：写入手动锁定与映射（同时写条目级
+    `itemlock`/`itemmap`，`itemKey` 为空时跳过条目级写入）后拉详情。
   - `public void retryFrom(Vod vod, String providerId, Callback callback)`：指定源重试，只刷新该来源的搜索、映射、
-    未命中缓存与对应详情，其它来源缓存不受影响；该来源优先且失败可回落其它来源，成功后写入随详情 TTL 过期的主源偏好，
-    不做永久锁定；没有任何结果时不回调 null（UI 保留当前展示），只通过 `Callback.onFailed` 回报失败。
+    未命中缓存与对应详情，其它来源缓存不受影响；开始前删除该条目的 `itemmap`（保留 `itemlock`），成功后由详情写回；
+    该来源优先且失败可回落其它来源，成功后写入随详情 TTL 过期的主源偏好，不做永久锁定；
+    没有任何结果时不回调 null（UI 保留当前展示），只通过 `Callback.onFailed` 回报失败。
   - `public List<MetadataProviderInfo> providers(Vod vod)` / `public String sourceName(String providerId)`：
     供指定源重试面板与重试加载提示使用。
   - `public void cancel(Object tag)`（可选实现，供页面销毁释放回调）。
@@ -193,6 +196,9 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
   中文字幕类字样排在「中字」之前剔除，避免残留单字；hd/bd/1080p/720p/480p/2160p/4k/8k/tc/ts 等拉丁缩写
   按词边界剔除，不会把 The Witcher、Watchmen 这类单词从中间切开；
   评分加权标题相似度（同时看标题与英文原名）、年份差、类型与地区；命中后缓存 `provider + externalId` 映射，后续直接拉详情。
+- 条目身份与查询键：`VodQuery` 记录由 `Vod.getSite().getKey()`、`Vod.getId()` 与 `VodConfig.getCid()` 组成的
+  `itemKey`（`siteKey|vodId|cid`，任一缺失为空）与表示类型名非空的 `typeKnown`，`withAlias`/`withSeason`/`withImdbId`
+  保留两字段；`query.key` 口径不变，完整 `Vod` 下影视库详情页与播放页得到相同 `queryKey`。
 - 匹配可信度与准入：各 Provider 在算分处写入 `MetadataCandidate.titleSimilarity`（主标题与别名分别对照候选标题、原名的最高归一化相似度，
   AniList 取全部标题最大值，OMDb 按查询词写入），TVmaze 在别名/非拉丁兜底提分时另记 `indexHit`；
   准入规则为主链 `pickCandidate` 与候选面板 `hasCandidateAtThreshold` 共用：IMDb 编号一致直接采用，否则需综合分 ≥ `MATCH_THRESHOLD`（52）
@@ -349,14 +355,28 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
   `keywordHash` 取实际发送关键词归一化结果的 SHA-256 前 8 字节十六进制，主语言未命中不误伤别名结果；
   `clearProviderQuery` 与刷新准备按来源与 `queryKey` 前缀同时清理两种方向的 search/miss 键，由 Room `deleteByPrefix` 直接按前缀删除，
   不把整表读入内存。
+- 条目级绑定键按 `itemKey` 复用 `CandidateDto` 解码：`itemlock:<itemKey>`（`kind=item_lock`，手动选择锁定，
+  永不过期，只在重新选择或清空缓存时变化）与 `itemmap:<itemKey>`（`kind=item_map`，最近一次成功拉取详情的当前映射，
+  已补齐季号、IMDb 编号与 `searchDirection/searchKeyword`，TTL 取 `MediaMetadataSetting.getCacheTtlMillis()` 且不超过
+  `MAX_DETAIL_TTL_MS`）。`select` 同时写 `lock:<queryKey>`、`itemlock`、`itemmap` 并删 `preferred`；
+  `fetchDetail` 详情成功写 `itemmap`、失败不写不删；`retryFrom` 开始前删 `itemmap`（保留 `itemlock`），成功后由详情重写；
+  `clearLock` 仍只清单个 `queryKey` 的 `lock`，`clearQuery`/`clearProviderQuery` 不主动删 `itemmap`，清空缓存随 Room 全量删除。
+- 绑定读取顺序：`runLoad`/`findLockHit` 先查 `itemlock`（来源可用即按锁定处理），再查 `lock:<queryKey>`；
+  `peekCached` 依次检查 `itemlock`、`lock`、`itemmap` 与原映射详情；`findCachedDetail` 在逐 Provider 查 `map:v3` 前
+  先尝试可用 `itemmap` 并读取 `detail` 缓存；`resolveProvider` 非 `fresh` 来源若正是有效 `itemmap` 来源，直接以绑定
+  候选调用 `fetchDetail` 跳过搜索，详情失败再走原回退顺序，指定源重试目标（`fresh`）不使用绑定、强制重搜。
+  `itemmap` 可用性：弱查询（`typeKnown=false`）允许跨推导类型复用；完整查询（`typeKnown=true`）若绑定与查询的
+  `mediaType` 双方非空且不一致则忽略绑定；两种情况下候选仍需通过 `isCandidateAdmissible`，手动锁定不适用该限制。
+  候选面板按当前 `Vod` 搜索，不读写条目绑定。
 - 缓存策略：内存 L1（按 key 的短时 Map）+ Room L2；详情 TTL 默认 14 天（可在设置中调整，最大 180 天），
   搜索结果 TTL 24 小时，搜索与详情的空结果缓存 1 小时（`miss:` 键）；译名别名缓存 30 天，
   仅在各源 HTTP 成功且确认无译名时写 6 小时空结果；IMDb 编号缓存 `imdb:v1` 30 天，
   仅在所有已尝试来源成功且确认无编号时写 6 小时空结果，详情解析到的编号实时回填；支持过期后先返回旧值再后台刷新（stale-while-revalidate）。
 - 归一化后片名为空的别名键不写缓存（`aliasKey` 返回 null），同名不同年使用不同的 `alias:v4:<direction>:<normalized>:<year>` 键；
   单次操作内的别名解析共享结果不改变跨操作的别名缓存规则，取消/丢弃任务后回退结果不再回调也不写任务缓存。
-- 手动锁定：`kind=lock`、键 `lock:<queryKey>`，不过期；自动匹配、刷新均优先使用锁定条目且不回退其它源，
-  直到用户重新选择或清空缓存。
+- 手动锁定：`kind=lock`、键 `lock:<queryKey>` 与 `kind=item_lock`、键 `itemlock:<itemKey>`，均不过期；条目锁优先于
+  按键锁，`itemlock` 存在且来源可用即按锁定处理，因此任一页面手动改选后另一页面即使 `queryKey` 不同也沿用同一条目；
+  自动匹配、刷新均优先使用锁定条目且不回退其它源，直到用户重新选择或清空缓存。
 - 请求调度：指定源重试、聚合补位与剧照回退的全部请求都经同一 `RequestScheduler`，不得绕过；每个 Provider 独立令牌桶与单并发（TMDB 4 req/s、TVmaze 2 req/s、Douban/AniList/OMDb 0.5 req/s），
   全局队列优先级为当前观看 > 手动刷新 > 预取（`MediaIdentity.prepare()` 预取对应方向译名走最低的 `PREFETCH`）；
   请求连接/读取超时 8 秒；429 遵循 `Retry-After`，

@@ -148,7 +148,8 @@ public final class LibraryItem {
         vod.setId(getVodId());
         vod.setName(getTitle());
         vod.setPic(getHistoryPic());
-        vod.setRemarks(getEpisode());
+        // 查询语义使用历史原始备注，保留「更新至」「全 N 集」等剧集信号；展示集名仍由 getEpisode() 清洗
+        vod.setRemarks(empty(history.getVodRemarks()));
         vod.setSite(VodConfig.get().getSite(getSiteKey()));
         return vod;
     }

@@ -27,6 +27,9 @@ final class MetadataCache {
     static final String KIND_PREFERRED = "preferred";
     /** 分集剧照回退的短期未命中记录，不影响该来源在常规匹配中的缓存。 */
     static final String KIND_STILLS_MISS = "stills_miss";
+    /** 条目级手动锁定与最近一次详情映射，跨 queryKey 复用，避免影视库与播放页重复匹配。 */
+    static final String KIND_ITEM_LOCK = "item_lock";
+    static final String KIND_ITEM_MAP = "item_map";
 
     static final long SEARCH_TTL_MS = 24L * 60L * 60L * 1000L;
     static final long MISS_TTL_MS = 60L * 60L * 1000L;
@@ -170,6 +173,55 @@ final class MetadataCache {
 
     static MetadataCandidate getLock(String queryKey) {
         return parseCandidate(get(lockKey(queryKey)));
+    }
+
+    static String itemLockKey(String itemKey) {
+        return itemKey == null || itemKey.isEmpty() ? "" : "itemlock:" + itemKey;
+    }
+
+    static String itemMapKey(String itemKey) {
+        return itemKey == null || itemKey.isEmpty() ? "" : "itemmap:" + itemKey;
+    }
+
+    /** 条目级手动锁定：跨 queryKey 生效且永不过期，只在重新选择或清空缓存时变化。 */
+    static void putItemLock(String itemKey, MetadataCandidate candidate) {
+        String key = itemLockKey(itemKey);
+        if (key.isEmpty() || candidate == null) return;
+        long now = System.currentTimeMillis();
+        put(key, candidate.provider, candidate.externalId, KIND_ITEM_LOCK, encodeCandidate(candidate), now, Long.MAX_VALUE);
+    }
+
+    static MetadataCandidate getItemLock(String itemKey) {
+        String key = itemLockKey(itemKey);
+        if (key.isEmpty()) return null;
+        return parseCandidate(get(key));
+    }
+
+    static void deleteItemLock(String itemKey) {
+        String key = itemLockKey(itemKey);
+        if (!key.isEmpty()) delete(key);
+    }
+
+    /** 条目级最近一次成功详情映射：TTL 取资料缓存设置并受详情 TTL 上限约束。 */
+    static void putItemMap(String itemKey, MetadataCandidate candidate, long ttlMillis) {
+        String key = itemMapKey(itemKey);
+        if (key.isEmpty() || candidate == null) return;
+        long now = System.currentTimeMillis();
+        long ttl = Math.max(0, Math.min(ttlMillis, MAX_DETAIL_TTL_MS));
+        put(key, candidate.provider, candidate.externalId, KIND_ITEM_MAP, encodeCandidate(candidate), now, now + ttl);
+    }
+
+    static MetadataCandidate getItemMap(String itemKey) {
+        String key = itemMapKey(itemKey);
+        if (key.isEmpty()) return null;
+        CacheEntry entry = get(key);
+        if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
+        return parseCandidate(entry);
+    }
+
+    static void deleteItemMap(String itemKey) {
+        String key = itemMapKey(itemKey);
+        if (!key.isEmpty()) delete(key);
     }
 
     /** 清掉某个条目的搜索、映射与未命中结果，供重新匹配使用；详情与手动锁定不受影响。 */

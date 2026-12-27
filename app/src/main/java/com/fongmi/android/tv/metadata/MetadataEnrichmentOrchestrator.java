@@ -82,6 +82,9 @@ final class MetadataEnrichmentOrchestrator {
 
     /** 指定来源重试：只刷新该来源的搜索、映射、未命中与详情，失败保留旧资料并回报失败。 */
     void retryFrom(Vod vod, String providerId, MediaMetadataService.Callback callback) {
+        VodQuery query = VodQuery.from(vod);
+        // 指定源重试开始前清掉条目映射，避免旧绑定继续命中；保留手动条目锁定，成功后由详情写回新映射
+        if (query.isValid() && MediaMetadataSetting.isEnrichEnabled() && !query.itemKey.isEmpty()) MetadataCache.deleteItemMap(query.itemKey);
         start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.RETRY_FROM_PROVIDER, providerId);
     }
 
@@ -105,7 +108,12 @@ final class MetadataEnrichmentOrchestrator {
         // 查询自带季号时以查询为准，保证写入与读取的详情缓存键一致
         mapping.season = query.season > 0 ? query.season : candidate.getSeason();
         MetadataCache.putLock(query.key, mapping);
-        MetadataCache.putMapping(mapping.provider, query.key, mapping, MediaMetadataSetting.getCacheTtlMillis());
+        long ttl = MediaMetadataSetting.getCacheTtlMillis();
+        if (!query.itemKey.isEmpty()) {
+            MetadataCache.putItemLock(query.itemKey, mapping);
+            MetadataCache.putItemMap(query.itemKey, mapping, ttl);
+        }
+        MetadataCache.putMapping(mapping.provider, query.key, mapping, ttl);
         MetadataCache.delete(MetadataCache.preferredKey(query.key));
         discardOperation(query.key);
         start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.AUTO, null);
@@ -287,7 +295,14 @@ final class MetadataEnrichmentOrchestrator {
     }
 
     private LockHit findLockHit(VodQuery query, List<MetadataProvider> providers) {
-        MetadataCandidate candidate = MetadataCache.getLock(query.key);
+        // 条目级手动锁定优先于按 queryKey 的锁定，跨 queryKey 沿用同一条目；来源不可用时再回退
+        LockHit hit = lockHitFor(MetadataCache.getItemLock(query.itemKey), providers);
+        if (hit != null) return hit;
+        return lockHitFor(MetadataCache.getLock(query.key), providers);
+    }
+
+    @Nullable
+    private LockHit lockHitFor(@Nullable MetadataCandidate candidate, List<MetadataProvider> providers) {
         if (candidate == null || candidate.provider == null || candidate.externalId == null) return null;
         for (MetadataProvider provider : providers) {
             if (!provider.id().equals(candidate.provider)) continue;
@@ -358,6 +373,12 @@ final class MetadataEnrichmentOrchestrator {
         // 指定源重试的目标来源跳过自身缓存直接重搜，其它来源仍按缓存规则走
         boolean fresh = provider == freshProvider;
         if (!fresh) {
+            // 当前来源正是有效条目映射来源时跳过搜索缓存与网络搜索，详情失败仍走原回退顺序
+            MetadataCandidate binding = itemMapBinding(operation.query);
+            if (binding != null && provider.id().equals(binding.provider)) {
+                fetchDetail(operation, provider, binding, providers, index, priority, false, false, false, freshProvider, roundFromMapping(binding, operation.query));
+                return;
+            }
             long now = System.currentTimeMillis();
             MetadataCache.CacheEntry mappingEntry = MetadataCache.get(MetadataCache.mappingKey(provider.id(), operation.query.key));
             MetadataCandidate mapping = MetadataCache.parseCandidate(mappingEntry);
@@ -765,7 +786,9 @@ final class MetadataEnrichmentOrchestrator {
                     mapping.searchDirection = ctx.direction;
                     mapping.searchKeyword = ctx.keyword;
                 }
+                mapping.season = season;
                 MetadataCache.putMapping(provider.id(), operation.query.key, mapping, ttl);
+                if (!operation.query.itemKey.isEmpty()) MetadataCache.putItemMap(operation.query.itemKey, mapping, ttl);
                 clearFailure(operation, provider);
                 latestRef.set(metadata);
                 recordPrimaryContext(operation, detailQuery, provider, providers);
@@ -1424,24 +1447,34 @@ final class MetadataEnrichmentOrchestrator {
         return keys;
     }
 
-    /** 只读缓存：优先手动锁定条目，其次按主源顺序查找已缓存详情，不发起网络请求。 */
+    /** 只读缓存：依次检查条目锁定、按键锁定、条目映射与原映射详情，不发起网络请求。 */
     @Nullable
     MediaMetadata peekCached(Vod vod) {
         if (vod == null || !MediaMetadataSetting.isEnrichEnabled()) return null;
         VodQuery query = VodQuery.from(vod);
         if (!query.isValid()) return null;
-        MetadataCandidate lock = MetadataCache.getLock(query.key);
+        MetadataCandidate lock = MetadataCache.getItemLock(query.itemKey);
+        if (lock == null) lock = MetadataCache.getLock(query.key);
         if (lock != null && lock.provider != null && lock.externalId != null) {
             MetadataCache.CacheEntry entry = MetadataCache.get(MetadataCache.detailKey(lock.provider, lock.externalId, effectiveSeason(query, lock)));
             MediaMetadata cached = MetadataCache.parseDetail(entry);
             if (cached != null) return cached;
         }
         List<MetadataProvider> providers = MetadataEnrichmentPolicy.primaryOrder(query, allProviders(), MetadataCache.getPreferredProvider(query.key));
-        CacheHit hit = findCachedDetail(query, providers);
+        CacheHit itemHit = findItemMapHit(query, providers);
+        if (itemHit != null) return itemHit.metadata;
+        CacheHit hit = findMappingDetail(query, providers);
         return hit == null ? null : hit.metadata;
     }
 
+    /** 详情查找：先尝试可用的条目级映射，再按主源顺序查各来源的 queryKey 映射。 */
     private CacheHit findCachedDetail(VodQuery query, List<MetadataProvider> providers) {
+        CacheHit itemHit = findItemMapHit(query, providers);
+        if (itemHit != null) return itemHit;
+        return findMappingDetail(query, providers);
+    }
+
+    private CacheHit findMappingDetail(VodQuery query, List<MetadataProvider> providers) {
         long now = System.currentTimeMillis();
         for (MetadataProvider provider : providers) {
             MetadataCache.CacheEntry mappingEntry = MetadataCache.get(MetadataCache.mappingKey(provider.id(), query.key));
@@ -1458,6 +1491,47 @@ final class MetadataEnrichmentOrchestrator {
             return hit;
         }
         return null;
+    }
+
+    /** 条目映射可用性：弱查询允许跨类型复用；完整查询类型冲突时忽略，且候选仍须通过准入校验。 */
+    @Nullable
+    private MetadataCandidate itemMapBinding(VodQuery query) {
+        if (query == null || query.itemKey.isEmpty()) return null;
+        MetadataCandidate binding = MetadataCache.getItemMap(query.itemKey);
+        if (binding == null || binding.provider == null || binding.provider.isEmpty() || binding.externalId == null || binding.externalId.isEmpty()) return null;
+        if (query.typeKnown) {
+            String queryType = normalizeMediaType(query.mediaType);
+            String bindingType = normalizeMediaType(binding.mediaType);
+            if (!queryType.isEmpty() && !bindingType.isEmpty() && !queryType.equals(bindingType)) return null;
+        }
+        return isCandidateAdmissible(query, binding) ? binding : null;
+    }
+
+    private static String normalizeMediaType(@Nullable String mediaType) {
+        return mediaType == null ? "" : mediaType.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    @Nullable
+    private CacheHit findItemMapHit(VodQuery query, List<MetadataProvider> providers) {
+        MetadataCandidate binding = itemMapBinding(query);
+        if (binding == null) return null;
+        MetadataProvider provider = null;
+        for (MetadataProvider item : providers) {
+            if (item.id().equals(binding.provider)) {
+                provider = item;
+                break;
+            }
+        }
+        if (provider == null) return null;
+        MetadataCache.CacheEntry detailEntry = MetadataCache.get(MetadataCache.detailKey(provider.id(), binding.externalId, effectiveSeason(query, binding)));
+        MediaMetadata metadata = MetadataCache.parseDetail(detailEntry);
+        if (metadata == null) return null;
+        CacheHit hit = new CacheHit();
+        hit.provider = provider;
+        hit.mapping = binding;
+        hit.metadata = metadata;
+        hit.fresh = detailEntry.isFresh(System.currentTimeMillis());
+        return hit;
     }
 
     /** 搜索包装模式：主链按阈值与 IMDb 一致性选候选，面板只判主语言是否有可用候选。 */

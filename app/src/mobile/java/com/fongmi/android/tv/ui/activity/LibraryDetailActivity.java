@@ -91,6 +91,8 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
     private boolean mMetadataFailed;
     /** 用户在本页发起过手动改选，站点分集晚到时不再触发自动补全覆盖选择结果。 */
     private boolean mMetadataManuallySelected;
+    /** 是否已为本站点详情发起过元数据请求，避免站点结果与手动刷新各自触发重复加载。 */
+    private boolean mMetadataRequested;
     @Nullable
     private List<String> mMetadataFailedSources;
     private int mMetadataToken;
@@ -161,10 +163,11 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
         mViewModel.getResult().observe(this, this::onSiteResult);
         mMetadata = LibraryRepository.peekMetadata(getHistoryKey(), buildMetadataVod());
         mDetailLoading = true;
+        // 站点详情返回前不发元数据请求，仅置加载态等待完整 Vod 后再加载，保证与播放页同口径
+        mMetadataLoading = mMetadata == null && MediaMetadataSetting.isEnrichEnabled();
         renderAll();
         renderEpisodes();
         mViewModel.detailContent(mSiteKey, mVodId);
-        loadMetadata(false);
     }
 
     private void setRecyclerViews() {
@@ -308,26 +311,25 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
         if (result == null || result.getList().isEmpty()) {
             mDetailFailed = true;
             mDetailVod = null;
-            renderAll();
-            renderEpisodes();
-            restoreScrollIfNeeded();
-            return;
-        }
-        Vod vod = result.getVod();
-        if (vod == null || vod.getId().isEmpty()) {
-            mDetailFailed = true;
-            mDetailVod = null;
         } else {
-            try {
-                if (vod.getFlags().isEmpty()) vod.setFlags();
-            } catch (Throwable ignored) {
+            Vod vod = result.getVod();
+            if (vod == null || vod.getId().isEmpty()) {
+                mDetailFailed = true;
+                mDetailVod = null;
+            } else {
+                try {
+                    if (vod.getFlags().isEmpty()) vod.setFlags();
+                } catch (Throwable ignored) {
+                }
+                mDetailVod = vod;
+                mDetailFailed = false;
             }
-            mDetailVod = vod;
-            mDetailFailed = false;
         }
         renderAll();
         renderEpisodes();
-        if (mMetadata == null && !mMetadataLoading && !mMetadataManuallySelected && MediaMetadataSetting.isEnrichEnabled()) loadMetadata(false);
+        // 首次站点详情返回后加载一次元数据：成功用完整 Vod，失败或无有效 Vod 时由 buildMetadataVod 回退弱 Vod；
+        // 即使已有缓存资料也发一次 AUTO 请求，由数据层决定命中缓存或后台刷新过期详情
+        if (!mMetadataManuallySelected && !mMetadataRequested && MediaMetadataSetting.isEnrichEnabled()) loadMetadata(false);
         restoreScrollIfNeeded();
     }
 
@@ -345,6 +347,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
             return;
         }
         final int token = ++mMetadataToken;
+        mMetadataRequested = true;
         mMetadataLoading = true;
         mMetadataSupplementing = false;
         mMetadataFailed = false;
@@ -402,18 +405,20 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
     }
 
     private Vod buildMetadataVod() {
+        // 元数据查询备注使用历史原始内容，保留剧集信号；展示层仍用 cleanEpisode 清洗后的集名
+        String historyRemarks = mHistory == null ? "" : text(mHistory.getVodRemarks());
         if (mDetailVod != null && !mDetailVod.getId().isEmpty()) {
             if (mDetailVod.getSite() == null) mDetailVod.setSite(VodConfig.get().getSite(mSiteKey));
             if (mDetailVod.getName().isEmpty()) mDetailVod.setName(getDisplayTitle());
             if (mDetailVod.getPic().isEmpty()) mDetailVod.setPic(getPlaybackPic());
-            if (mDetailVod.getRemarks().isEmpty() && mHistory != null) mDetailVod.setRemarks(LibraryItem.cleanEpisode(mHistory.getVodRemarks()));
+            if (mDetailVod.getRemarks().isEmpty() && !historyRemarks.isEmpty()) mDetailVod.setRemarks(historyRemarks);
             return mDetailVod;
         }
         Vod vod = new Vod();
         vod.setId(mVodId);
         vod.setName(getDisplayTitle());
         vod.setPic(getPlaybackPic());
-        if (mHistory != null) vod.setRemarks(LibraryItem.cleanEpisode(mHistory.getVodRemarks()));
+        if (!historyRemarks.isEmpty()) vod.setRemarks(historyRemarks);
         vod.setSite(VodConfig.get().getSite(mSiteKey));
         return vod;
     }
@@ -435,6 +440,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
         final int token = ++mMetadataToken;
         MediaMetadataService.get().cancel(mMetadataTag);
         mMetadataManuallySelected = true;
+        mMetadataRequested = true;
         mMetadataLoading = true;
         mMetadataSupplementing = false;
         mMetadataFailed = false;
