@@ -1,5 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
+import com.fongmi.android.tv.BuildConfig;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -17,8 +20,9 @@ final class WikidataTitle {
         void onResult(String englishTitle, boolean ok);
     }
 
+    private static final String TAG = "WikidataTitle";
     private static final String API_BASE = "https://www.wikidata.org/w/api.php";
-    private static final String USER_AGENT = "clevebitr/TV/5.9.8 (Android) (https://github.com/clevebitr/TV)";
+    private static final String USER_AGENT = "clevebitr/TV/" + BuildConfig.VERSION_NAME + " (Android) (https://github.com/clevebitr/TV)";
     private static final String PROVIDER = "wikidata";
 
     private WikidataTitle() {
@@ -57,7 +61,8 @@ final class WikidataTitle {
                     return;
                 }
                 fetchLabels(keyword, ids, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 Wikidata 标题搜索结果失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -100,7 +105,8 @@ final class WikidataTitle {
                     return;
                 }
                 fetchChineseLabels(keyword, ids, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 Wikidata 反向标题搜索结果失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -131,7 +137,8 @@ final class WikidataTitle {
             }
             try {
                 callback.onResult(pickChinese(body, ids), true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 Wikidata 中文标签失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -162,7 +169,8 @@ final class WikidataTitle {
             }
             try {
                 callback.onResult(pickEnglish(body, ids), true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 Wikidata 英文标签失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });

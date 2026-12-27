@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -21,6 +23,7 @@ import okhttp3.RequestBody;
 final class AniListProvider implements MetadataProvider {
 
     static final String ID = "anilist";
+    private static final String TAG = "AniListProvider";
     private static final String ENDPOINT = "https://graphql.anilist.co";
     private static final String ATTRIBUTION = "AniList (anilist.co)";
     private static final int REVIEW_LIMIT = 5;
@@ -127,7 +130,8 @@ final class AniListProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseCandidates(query, body), false);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -138,7 +142,8 @@ final class AniListProvider implements MetadataProvider {
         JsonObject variables = new JsonObject();
         try {
             variables.addProperty("id", Integer.parseInt(externalId));
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "非法条目编号: " + externalId, e);
             callback.onResult(null, true);
             return;
         }
@@ -155,7 +160,8 @@ final class AniListProvider implements MetadataProvider {
             try {
                 MediaMetadata metadata = parseDetail(query, externalId, body);
                 callback.onResult(metadata, metadata == null);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });

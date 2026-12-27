@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import androidx.annotation.Nullable;
 
 import com.github.catvod.net.OkHttp;
@@ -37,6 +39,7 @@ final class RequestScheduler {
         void onResult(@Nullable String body, boolean failed);
     }
 
+    private static final String TAG = "RequestScheduler";
     private static final long CONNECT_TIMEOUT_MS = 8000L;
     private static final int MAX_RETRIES = 2;
     private static final int CIRCUIT_FAILURE_THRESHOLD = 3;
@@ -87,7 +90,8 @@ final class RequestScheduler {
             ZonedDateTime target = ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME);
             long millis = target.toInstant().toEpochMilli() - System.currentTimeMillis();
             return Math.max(0, Math.min(60_000L, millis));
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "解析 Retry-After 时间失败: " + text, e);
             return 0;
         }
     }
@@ -151,7 +155,8 @@ final class RequestScheduler {
                     Outcome outcome;
                     try {
                         outcome = executeWithRetry(job.request);
-                    } catch (Throwable ignored) {
+                    } catch (Exception e) {
+                        Log.w(TAG, "调度任务执行异常: " + job.key, e);
                         outcome = Outcome.failure();
                     }
                     List<Callback> callbacks;
@@ -162,13 +167,15 @@ final class RequestScheduler {
                     for (Callback callback : callbacks) {
                         try {
                             callback.onResult(outcome.body, !outcome.success);
-                        } catch (Throwable ignored) {
+                        } catch (Exception e) {
+                            Log.w(TAG, "调度回调执行异常: " + job.key, e);
                         }
                     }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
-                } catch (Throwable ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "调度线程循环异常: " + provider, e);
                 }
             }
         }
@@ -230,14 +237,16 @@ final class RequestScheduler {
                         continue;
                     }
                     break;
-                } catch (Throwable ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "请求执行异常: " + provider + " " + request.url().host(), e);
                     last = Outcome.failure();
                     break;
                 } finally {
                     if (response != null) {
                         try {
                             response.close();
-                        } catch (Throwable ignored) {
+                        } catch (Exception e) {
+                            Log.w(TAG, "关闭响应失败: " + provider, e);
                         }
                     }
                 }

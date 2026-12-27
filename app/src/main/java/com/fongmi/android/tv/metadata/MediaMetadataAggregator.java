@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
@@ -23,6 +25,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * 候补源顺序、能力缺口与尝试上限由 {@link MetadataEnrichmentPolicy} 给出。
  */
 final class MediaMetadataAggregator {
+
+    private static final String TAG = "MediaMetadataAggregator";
 
     interface Callback {
         void onResult(Result result);
@@ -88,7 +92,8 @@ final class MediaMetadataAggregator {
         watchdog.set(WATCHDOG.schedule(finish, MetadataEnrichmentPolicy.AGGREGATE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
         try {
             tryNext(query, primaryProvider, secondaries, 0, priority, best, failed, attempted, finished, finish);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "启动聚合补位异常: " + primaryProvider.id(), e);
             finish.run();
         }
     }
@@ -144,7 +149,8 @@ final class MediaMetadataAggregator {
                             MediaMetadata merged = merge(before, detail, provider);
                             if (merged != before) best.set(merged);
                             tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
-                        } catch (Throwable ignored) {
+                        } catch (Exception e) {
+                            Log.w(TAG, "处理补位详情结果异常: " + provider.id(), e);
                             tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
                         }
                     };
@@ -174,11 +180,13 @@ final class MediaMetadataAggregator {
                             advance.run();
                         }
                     });
-                } catch (Throwable ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "补位来源详情请求异常: " + provider.id(), e);
                     tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
                 }
             });
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "补位来源搜索异常: " + provider.id(), e);
             tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
         }
     }

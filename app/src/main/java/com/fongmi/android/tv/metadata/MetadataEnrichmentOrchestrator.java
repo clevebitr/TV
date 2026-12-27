@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.App;
@@ -40,6 +42,7 @@ final class MetadataEnrichmentOrchestrator {
         RETRY_FROM_PROVIDER
     }
 
+    private static final String TAG = "MetadataEnrichmentOrchestrator";
     private static final int CANDIDATE_LIMIT = 30;
     private static final int FAILED_QUERY_LIMIT = 64;
 
@@ -276,7 +279,8 @@ final class MetadataEnrichmentOrchestrator {
             }
             if (mode == Mode.REFRESH) prepareRefresh(operation);
             resolveProvider(operation, providers, 0, priority, null);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "启动资料加载任务异常: " + operation.query.key, e);
             finishMain(operation);
         }
     }
@@ -404,7 +408,8 @@ final class MetadataEnrichmentOrchestrator {
                 MetadataCache.putMapping(provider.id(), operation.query.key, candidate, ttl);
                 fetchDetail(operation, provider, candidate, providers, index, priority, fresh, false, false, freshProvider, round);
             });
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "调用来源搜索异常: " + provider.id() + " " + operation.query.key, e);
             recordFailure(operation, provider);
             resolveProvider(operation, providers, index + 1, priority, freshProvider);
         }
@@ -439,7 +444,8 @@ final class MetadataEnrichmentOrchestrator {
                     if (operation != null && isAborted(operation)) return;
                     onSingleRoundSearched(provider, query, mode, writeCache, mainRound, copyCandidates(candidates), failed, callback);
                 });
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "单轮来源搜索异常: " + provider.id() + " " + query.key, e);
                 if (operation != null && isAborted(operation)) return;
                 onSingleRoundSearched(provider, query, mode, writeCache, mainRound, Collections.emptyList(), true, callback);
             }
@@ -469,7 +475,8 @@ final class MetadataEnrichmentOrchestrator {
                 if (operation != null && isAborted(operation)) return;
                 onMainSearched(operation, aliasResolver, provider, query, priority, mode, readCache, writeCache, mainRound, copyCandidates(candidates), failed, callback);
             });
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "主语言搜索异常: " + provider.id() + " " + query.key, e);
             if (!mainHandled.compareAndSet(false, true)) return;
             if (operation != null && isAborted(operation)) return;
             onMainSearched(operation, aliasResolver, provider, query, priority, mode, readCache, writeCache, mainRound, Collections.emptyList(), true, callback);
@@ -570,13 +577,15 @@ final class MetadataEnrichmentOrchestrator {
                         if (operation != null && isAborted(operation)) return;
                         onAliasSearched(provider, query, aliasQuery, writeCache, aliasRound, mainCandidates, mainFailed, copyCandidates(candidates), failed, callback);
                     });
-                } catch (Throwable ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "别名搜索异常: " + provider.id() + " " + aliasQuery.key, e);
                     if (!aliasHandled.compareAndSet(false, true)) return;
                     if (operation != null && isAborted(operation)) return;
                     onAliasSearched(provider, query, aliasQuery, writeCache, aliasRound, mainCandidates, mainFailed, Collections.emptyList(), true, callback);
                 }
             });
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "别名回退流程异常: " + provider.id() + " " + query.key, e);
             finishAliasOutcome(mainRound, mainCandidates, mainFailed, callback);
         }
     }
@@ -800,7 +809,8 @@ final class MetadataEnrichmentOrchestrator {
                 deliverNetwork(operation, metadata);
                 try {
                     MediaMetadataAggregator.aggregate(detailQuery, provider, metadata, providers, allProviders(), priority, result -> onAggregated(operation, detailQuery, metadata, latestRef, ttl, supplementing, result));
-                } catch (Throwable ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "启动聚合补位异常: " + provider.id() + " " + operation.query.key, e);
                     finishMain(operation);
                 }
             }
@@ -976,7 +986,8 @@ final class MetadataEnrichmentOrchestrator {
                 }
                 fetchStillsDetail(operation, query, provider, candidate, sources, index, priority);
             });
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "剧照回退搜索异常: " + provider.id() + " " + query.key, e);
             MetadataCache.putStillsMiss(provider.id(), query.key);
             runStillsFallback(operation, query, sources, index + 1, priority);
         }
@@ -1026,7 +1037,8 @@ final class MetadataEnrichmentOrchestrator {
                 MetadataCache.putDetail(merged, MediaMetadataSetting.getCacheTtlMillis());
                 deliverEnhancement(operation, merged);
                 runStillsFallback(operation, query, sources, index + 1, priority);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "处理剧照回退详情异常: " + provider.id() + " " + query.key, e);
                 runStillsFallback(operation, query, sources, index + 1, priority);
             }
         };
@@ -1054,7 +1066,8 @@ final class MetadataEnrichmentOrchestrator {
                     advance.run();
                 }
             });
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "剧照来源详情请求异常: " + provider.id() + " " + query.key, e);
             advance.run();
         }
     }
@@ -1084,7 +1097,8 @@ final class MetadataEnrichmentOrchestrator {
         }
         try {
             startStillsIfNeeded(operation);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "启动分集剧照回退异常: " + operation.query.key, e);
         }
         notifyCompleteIfReady(operation);
         boolean complete;
@@ -1297,7 +1311,8 @@ final class MetadataEnrichmentOrchestrator {
             if (listener.cancelled) return;
             try {
                 listener.callback.onResult(metadata);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "资料结果回调异常", e);
             }
         });
     }
@@ -1308,7 +1323,8 @@ final class MetadataEnrichmentOrchestrator {
             if (listener.cancelled) return;
             try {
                 listener.callback.onSupplementing();
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "补位中回调异常", e);
             }
         });
     }
@@ -1319,7 +1335,8 @@ final class MetadataEnrichmentOrchestrator {
             if (listener.cancelled) return;
             try {
                 listener.callback.onSupplementFinished();
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "补位结束回调异常", e);
             }
         });
     }
@@ -1331,7 +1348,8 @@ final class MetadataEnrichmentOrchestrator {
             if (listener.cancelled) return;
             try {
                 listener.callback.onFailed(snapshot);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "补全失败回调异常", e);
             }
         });
     }
@@ -1342,7 +1360,8 @@ final class MetadataEnrichmentOrchestrator {
             if (listener.cancelled) return;
             try {
                 listener.callback.onComplete();
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "完成回调异常", e);
             }
         });
     }
@@ -1351,7 +1370,8 @@ final class MetadataEnrichmentOrchestrator {
         App.post(() -> {
             try {
                 callback.onResult(metadata);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "回传资料结果异常", e);
             }
         });
     }
@@ -1362,7 +1382,8 @@ final class MetadataEnrichmentOrchestrator {
             try {
                 callback.onResult(null);
                 callback.onComplete();
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "回传空结果异常", e);
             }
         });
     }
@@ -1376,7 +1397,8 @@ final class MetadataEnrichmentOrchestrator {
                 }
                 onProviderCandidates(accepted, failedSources, stateLock, pending, version, callback);
             });
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "面板候选搜索异常: " + provider.id() + " " + query.key, e);
             synchronized (stateLock) {
                 recordFailedSourceLocked(failedSources, provider);
             }
@@ -1604,7 +1626,8 @@ final class MetadataEnrichmentOrchestrator {
             if (!starter) return;
             try {
                 TitleDictionary.resolveAlias(keyword, year, mediaType, priority, alias -> finish(alias == null ? "" : alias.trim()));
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "发起译名解析异常: " + keyword, e);
                 finish("");
             }
         }
@@ -1621,7 +1644,8 @@ final class MetadataEnrichmentOrchestrator {
             for (TitleDictionary.Callback waiter : pending) {
                 try {
                     waiter.onResult(result);
-                } catch (Throwable ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "译名回调执行异常: " + keyword, e);
                 }
             }
         }

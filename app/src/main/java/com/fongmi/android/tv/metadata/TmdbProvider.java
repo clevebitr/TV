@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
@@ -22,6 +24,7 @@ import okhttp3.Request;
 final class TmdbProvider implements MetadataProvider {
 
     static final String ID = "tmdb";
+    private static final String TAG = "TmdbProvider";
     private static final String BASE = "https://api.themoviedb.org/3";
     private static final String IMAGE_BASE = "https://image.tmdb.org/t/p/w500";
     private static final String STILL_BASE = "https://image.tmdb.org/t/p/w300";
@@ -91,7 +94,8 @@ final class TmdbProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseCandidates(query, type, body), false);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -138,11 +142,13 @@ final class TmdbProvider implements MetadataProvider {
                 fetchSeason(apiKey, externalId, seasonNumber, priority, season -> {
                     try {
                         callback.onResult(applySeason(builder, season).build(), false);
-                    } catch (Throwable ignored) {
+                    } catch (Exception e) {
+                        Log.w(TAG, "季分集回调异常: " + externalId, e);
                         callback.onResult(null, true);
                     }
                 });
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -183,7 +189,8 @@ final class TmdbProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(JsonSupport.parseObject(body));
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析季信息失败: " + seasonNumber, e);
                 callback.onResult(null);
             }
         });
@@ -404,7 +411,8 @@ final class TmdbProvider implements MetadataProvider {
                             runtime = value;
                             break;
                         }
-                    } catch (Throwable ignored) {
+                    } catch (Exception e) {
+                        Log.w(TAG, "解析单集时长失败: " + externalId, e);
                     }
                 }
             }

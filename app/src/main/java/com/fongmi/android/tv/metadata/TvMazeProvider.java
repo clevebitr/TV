@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
@@ -20,6 +22,7 @@ import okhttp3.Request;
 final class TvMazeProvider implements MetadataProvider {
 
     static final String ID = "tvmaze";
+    private static final String TAG = "TvMazeProvider";
     private static final String BASE = "https://api.tvmaze.com";
     private static final String ATTRIBUTION = "TV show data provided by TVmaze.com (CC BY-SA)";
     /** 国内直连 static.tvmaze.com 极慢，剧照统一经 wsrv.nl 图片代理切到 320 宽。 */
@@ -77,7 +80,8 @@ final class TvMazeProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseCandidates(query, body), false);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -126,11 +130,13 @@ final class TvMazeProvider implements MetadataProvider {
                 fetchSeason(target, externalId, priority, season -> {
                     try {
                         callback.onResult(applySeason(builder, season).build(), false);
-                    } catch (Throwable ignored) {
+                    } catch (Exception e) {
+                        Log.w(TAG, "季分集回调异常: " + externalId, e);
                         callback.onResult(null, true);
                     }
                 });
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -160,7 +166,8 @@ final class TvMazeProvider implements MetadataProvider {
                     return;
                 }
                 fetchSeasonEpisodes(seasonId, season, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析季信息失败: " + showId, e);
                 callback.onResult(null);
             }
         });
@@ -180,7 +187,8 @@ final class TvMazeProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(new SeasonData(season, parseEpisodes(body)));
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析分集列表失败: " + seasonId, e);
                 callback.onResult(new SeasonData(season, List.of()));
             }
         });

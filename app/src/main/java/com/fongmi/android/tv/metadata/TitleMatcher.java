@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -11,6 +13,8 @@ import java.util.regex.Pattern;
 
 /** 标题归一化与匹配评分。 */
 final class TitleMatcher {
+
+    private static final String TAG = "TitleMatcher";
 
     static final double MATCH_THRESHOLD = 52.0;
     /** 标题相似度准入下限：低于该值且无索引命中标记的候选不得仅靠元数据加分跨过门槛。 */
@@ -38,7 +42,8 @@ final class TitleMatcher {
     private static int parseNumber(String text) {
         try {
             return Integer.parseInt(text);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "解析标题中的季集数字失败: " + text, e);
             return 0;
         }
     }
@@ -133,7 +138,8 @@ final class TitleMatcher {
         if (raw == null) return "";
         try {
             return com.github.catvod.utils.Trans.t2s(false, raw);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "标题繁转简失败，沿用原文", e);
             return raw;
         }
     }

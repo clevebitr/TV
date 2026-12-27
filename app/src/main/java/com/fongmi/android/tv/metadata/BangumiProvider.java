@@ -1,5 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
+import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -22,9 +25,10 @@ import okhttp3.RequestBody;
 final class BangumiProvider implements MetadataProvider {
 
     static final String ID = "bangumi";
+    private static final String TAG = "BangumiProvider";
     private static final String BASE = "https://api.bgm.tv";
     private static final String NEXT_BASE = "https://next.bgm.tv";
-    private static final String USER_AGENT = "clevebitr/TV/5.9.8 (Android) (https://github.com/clevebitr/TV)";
+    private static final String USER_AGENT = "clevebitr/TV/" + BuildConfig.VERSION_NAME + " (Android) (https://github.com/clevebitr/TV)";
     private static final String ATTRIBUTION = "Bangumi (bgm.tv)";
     private static final int REVIEW_LIMIT = 5;
 
@@ -86,7 +90,8 @@ final class BangumiProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseCandidates(query, responseBody), false);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -120,11 +125,13 @@ final class BangumiProvider implements MetadataProvider {
                 fetchComments(metadata.getExternalId().isEmpty() ? externalId : metadata.getExternalId(), priority, comments -> {
                     try {
                         callback.onResult(comments.isEmpty() ? metadata : metadata.toBuilder().comments(comments).build(), false);
-                    } catch (Throwable ignored) {
+                    } catch (Exception e) {
+                        Log.w(TAG, "详情回调执行异常: " + externalId, e);
                         callback.onResult(metadata, false);
                     }
                 });
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -154,7 +161,8 @@ final class BangumiProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseComments(body));
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析短评失败: " + externalId, e);
                 callback.onResult(Collections.emptyList());
             }
         });
@@ -354,7 +362,8 @@ final class BangumiProvider implements MetadataProvider {
         if (digits.length() == 0) return 0;
         try {
             return Integer.parseInt(digits.toString());
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "解析时长失败: " + value, e);
             return 0;
         }
     }

@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
@@ -23,6 +25,7 @@ final class MetadataTranslator {
         void onResult(MediaMetadata metadata);
     }
 
+    private static final String TAG = "MetadataTranslator";
     private static final String ENDPOINT = "https://api.mymemory.translated.net/get";
     private static final String LANGUAGE_PAIR = "en|zh-CN";
     private static final int MAX_CHUNK = 450;
@@ -89,7 +92,8 @@ final class MetadataTranslator {
             if (!failed && body != null) {
                 try {
                     translated = parseTranslation(body);
-                } catch (Throwable ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "解析翻译响应失败", e);
                 }
             }
             if (translated == null || translated.isEmpty()) {

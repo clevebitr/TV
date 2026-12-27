@@ -1,5 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
+import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -33,13 +36,14 @@ final class ImdbDictionary {
         void onResult(String imdbId, boolean ok);
     }
 
+    private static final String TAG = "ImdbDictionary";
     private static final String OMDB_BASE = "https://www.omdbapi.com/";
     private static final String WIKIDATA_API = "https://www.wikidata.org/w/api.php";
     private static final String TMDB_API = "https://api.themoviedb.org/3/";
     private static final String TVMAZE_API = "https://api.tvmaze.com";
     private static final String DOUBAN_SUGGEST = "https://movie.douban.com/j/subject_suggest";
     private static final String DOUBAN_SUBJECT = "https://movie.douban.com/subject/";
-    private static final String USER_AGENT = "clevebitr/TV/5.9.8 (Android) (https://github.com/clevebitr/TV)";
+    private static final String USER_AGENT = "clevebitr/TV/" + BuildConfig.VERSION_NAME + " (Android) (https://github.com/clevebitr/TV)";
     private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
     private static final Pattern IMDB_PATTERN = Pattern.compile("(?i)(?<![a-z0-9])tt\\d{6,10}(?![a-z0-9])");
     private static final Pattern IMDB_EXACT = Pattern.compile("(?i)^tt\\d{6,10}$");
@@ -101,7 +105,8 @@ final class ImdbDictionary {
         }
         try {
             MetadataCache.putImdbId(title, year, id);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "写入 IMDb 缓存失败: " + key, e);
         }
     }
 
@@ -159,7 +164,8 @@ final class ImdbDictionary {
                 return;
             }
             resolveNetwork(key, title, keyword, year, mediaType, priority);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "解析 IMDb 编号任务异常: " + key, e);
             finish(key, "", true);
         }
     }
@@ -219,7 +225,8 @@ final class ImdbDictionary {
                 } else {
                     remember(title, year, imdbId);
                 }
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "缓存 IMDb 编号失败: " + key, e);
             }
         }
         finish(key, imdbId, failed);
@@ -235,7 +242,8 @@ final class ImdbDictionary {
         for (Callback callback : callbacks) {
             try {
                 callback.onResult(value, failed);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "IMDb 回调执行异常: " + key, e);
             }
         }
     }
@@ -291,7 +299,8 @@ final class ImdbDictionary {
                     return;
                 }
                 fetchDoubanSubjectPage(subjectId, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析豆瓣 IMDb 候选失败: " + finalQuery, e);
                 callback.onResult("", false);
             }
         });
@@ -352,7 +361,8 @@ final class ImdbDictionary {
             }
             try {
                 callback.onResult(extractImdbFromPage(body), true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析豆瓣条目页 IMDb 失败: " + subjectId, e);
                 callback.onResult("", false);
             }
         });
@@ -400,7 +410,8 @@ final class ImdbDictionary {
                     return;
                 }
                 fetchTmdbExternalIds(apiKey, hit, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 TMDB IMDb 候选失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -433,7 +444,8 @@ final class ImdbDictionary {
                 String imdbId = normalizeId(JsonSupport.str(externalIds, "imdb_id"));
                 if (imdbId.isEmpty()) imdbId = normalizeId(JsonSupport.str(root, "imdb_id"));
                 callback.onResult(imdbId, true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 TMDB 外部编号失败: " + hit.type + ":" + hit.id, e);
                 callback.onResult("", false);
             }
         });
@@ -500,7 +512,8 @@ final class ImdbDictionary {
                     return;
                 }
                 fetchTvmazeExternal(showId, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 TVmaze IMDb 候选失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -526,7 +539,8 @@ final class ImdbDictionary {
                 }
                 JsonObject externals = JsonSupport.obj(root, "externals");
                 callback.onResult(normalizeId(JsonSupport.str(externals, "imdb")), true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 TVmaze 外部编号失败: " + showId, e);
                 callback.onResult("", false);
             }
         });
@@ -598,7 +612,8 @@ final class ImdbDictionary {
                     return;
                 }
                 callback.onResult(pickOmdbId(root, keyword, year, mediaType), true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 OMDb IMDb 结果失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -670,7 +685,8 @@ final class ImdbDictionary {
                     return;
                 }
                 fetchWikidataId(keyword, ids, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 Wikidata IMDb 候选失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -700,7 +716,8 @@ final class ImdbDictionary {
             }
             try {
                 callback.onResult(parseWikidataId(body, ids), true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 Wikidata IMDb 编号失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });

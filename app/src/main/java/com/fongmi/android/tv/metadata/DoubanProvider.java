@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -24,6 +26,7 @@ import okhttp3.Request;
 final class DoubanProvider implements MetadataProvider {
 
     static final String ID = "douban";
+    private static final String TAG = "DoubanProvider";
     private static final String SUGGEST_BASE = "https://movie.douban.com/j/subject_suggest";
     private static final String DETAIL_BASE = "https://m.douban.com/rexxar/api/v2/";
     static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
@@ -81,7 +84,8 @@ final class DoubanProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseCandidates(query, body), false);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -116,7 +120,8 @@ final class DoubanProvider implements MetadataProvider {
                     return;
                 }
                 baseMetadata = builder.build();
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
                 return;
             }
@@ -141,7 +146,8 @@ final class DoubanProvider implements MetadataProvider {
             if (pending.decrementAndGet() != 0) return;
             try {
                 callback.onEnhancementFinished();
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "增强完成回调异常: " + externalId, e);
             }
         };
         Runnable emit = () -> {
@@ -156,7 +162,8 @@ final class DoubanProvider implements MetadataProvider {
                     if (!celebrities.isEmpty()) builder.cast(mergeActors(base.getCast(), celebrities));
                     if (!episodes.isEmpty()) builder.episodes(episodes);
                     callback.onEnhanced(builder.build());
-                } catch (Throwable ignored) {
+                } catch (Exception e) {
+                    Log.w(TAG, "增强结果回调异常: " + externalId, e);
                 }
             }
         };
@@ -224,7 +231,8 @@ final class DoubanProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parsePhotos(body, episodesCount));
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析剧照失败: " + externalId, e);
                 callback.onResult(Collections.emptyList());
             }
         });
@@ -295,7 +303,8 @@ final class DoubanProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseCelebrities(body));
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析演职员失败: " + externalId, e);
                 callback.onResult(Collections.emptyList());
             }
         });
@@ -430,7 +439,8 @@ final class DoubanProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseComments(body));
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析短评失败: " + externalId, e);
                 callback.onResult(Collections.emptyList());
             }
         });
@@ -599,7 +609,8 @@ final class DoubanProvider implements MetadataProvider {
         if (digits.length() == 0) return 0;
         try {
             return Integer.parseInt(digits.toString());
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "解析时长失败: " + text, e);
             return 0;
         }
     }

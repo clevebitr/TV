@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.MediaMetadataCache;
 import com.fongmi.android.tv.db.AppDatabase;
@@ -15,6 +17,8 @@ import java.util.Map;
 
 /** 内存 L1 + Room L2 缓存。 */
 final class MetadataCache {
+
+    private static final String TAG = "MetadataCache";
 
     static final String KIND_DETAIL = "detail";
     static final String KIND_MAPPING = "mapping";
@@ -96,7 +100,8 @@ final class MetadataCache {
                 hex[i * 2 + 1] = digits[value & 0x0F];
             }
             return new String(hex);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "计算关键词哈希失败", e);
             return Integer.toHexString(normalized.hashCode());
         }
     }
@@ -260,7 +265,8 @@ final class MetadataCache {
         for (String prefix : prefixes) {
             try {
                 AppDatabase.get().getMediaMetadataDao().deleteByPrefix(likePrefix(prefix));
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "清理缓存前缀失败: " + prefix, e);
             }
         }
     }
@@ -319,7 +325,8 @@ final class MetadataCache {
         l1().remove(key);
         try {
             AppDatabase.get().getMediaMetadataDao().delete(key);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "删除缓存失败: " + key, e);
         }
     }
 
@@ -333,7 +340,8 @@ final class MetadataCache {
             CacheEntry entry = CacheEntry.from(row);
             l1().put(key, entry);
             return entry;
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "读取缓存失败: " + key, e);
             return null;
         }
     }
@@ -359,7 +367,8 @@ final class MetadataCache {
             row.setExpiresAt(expiresAt);
             row.setKind(kind);
             AppDatabase.get().getMediaMetadataDao().insert(row);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "写入缓存失败: " + key, e);
         }
     }
 
@@ -368,7 +377,8 @@ final class MetadataCache {
         ImdbDictionary.clearMemory();
         try {
             AppDatabase.get().getMediaMetadataDao().deleteAll();
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "清空缓存失败", e);
         }
     }
 
@@ -453,7 +463,8 @@ final class MetadataCache {
                     .attribution(dto.attribution)
                     .fetchedAt(dto.fetchedAt)
                     .build();
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "解析详情缓存失败: " + entry.cacheKey, e);
             return null;
         }
     }
@@ -492,7 +503,8 @@ final class MetadataCache {
             candidate.searchDirection = dto.searchDirection == null ? "" : dto.searchDirection;
             candidate.searchKeyword = dto.searchKeyword == null ? "" : dto.searchKeyword;
             return candidate;
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "解析候选缓存失败: " + entry.cacheKey, e);
             return null;
         }
     }

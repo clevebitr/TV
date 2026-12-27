@@ -59,8 +59,11 @@ TMDB 与 OMDb 为可选高优先源，仅在配置 API Key 且开关开启时参
   TVmaze 多次嵌入 `cast/seasons/episodes` 并统一经图片代理；豆瓣剧集用条目相册作为分集剧照兜底；
   分集按集号合并，只补缺失标题、剧照与日期，主源已有剧照不被覆盖；详情缓存与请求共用有效季号。
 - 各来源要点：TMDB `language=zh-CN` 并遵守署名、缓存不超 6 个月；OMDb 有本地每日额度保护（950 次）与无效 Key 短路；
-  Bangumi 需固定 User-Agent，短评取吐槽箱；AniList 仅动画 GraphQL；TVmaze 仅剧集需按 CC BY-SA 署名；
-  Wikidata 取中文维基摘要，放各类型末尾兜底；豆瓣为非官方接口，短评、演职员与剧照走异步增强，图片追加站内 Referer。
+  Bangumi 短评取吐槽箱；AniList 仅动画 GraphQL；TVmaze 仅剧集需按 CC BY-SA 署名；
+  Wikidata 取中文维基摘要，放各类型末尾兜底；豆瓣为非官方接口，短评、演职员与剧照走异步增强，图片追加站内 Referer；
+  Bangumi、Wikidata 与 IMDb 解析的 User-Agent 统一为 `clevebitr/TV/<BuildConfig.VERSION_NAME> (Android) (https://github.com/clevebitr/TV)`。
+- Provider 的 JSON 取值统一经 `JsonSupport` 薄封装，内部复用 catvod `Json` 解析与字符串读取，
+  只补充数值/布尔容错、数组取值、HTML 清理与日期格式化；失败路径统一 `Log.w(TAG, 场景, e)`，可选字段容错不写日志。
 
 ### 双语别名与置信度
 

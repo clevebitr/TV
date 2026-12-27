@@ -1,11 +1,15 @@
 package com.fongmi.android.tv.metadata;
 
+import com.github.catvod.utils.Json;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
-/** Provider JSON 解析小工具，容错空值与类型不匹配。 */
+/**
+ * Provider 专用 JSON 薄封装：解析与字符串取值统一复用 {@link Json}，
+ * 仅在此补充数值/布尔容错、数组取值、HTML 清理与日期格式化，不再另建一套解析实现。
+ * 类内 {@code catch (Exception ignored)} 只用于可证明无害的单个可选字段取值容错，失败即返回默认值。
+ */
 final class JsonSupport {
 
     private JsonSupport() {
@@ -14,9 +18,10 @@ final class JsonSupport {
     static JsonObject parseObject(String body) {
         if (body == null || body.trim().isEmpty()) return null;
         try {
-            JsonElement element = JsonParser.parseString(body);
+            JsonElement element = Json.parse(body);
             return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
+            // 响应体不是合法 JSON 时按无结果处理，由 Provider 走失败分支
             return null;
         }
     }
@@ -24,23 +29,21 @@ final class JsonSupport {
     static JsonArray parseArray(String body) {
         if (body == null || body.trim().isEmpty()) return null;
         try {
-            JsonElement element = JsonParser.parseString(body);
+            JsonElement element = Json.parse(body);
             return element != null && element.isJsonArray() ? element.getAsJsonArray() : null;
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
+            // 响应体不是合法 JSON 时按无结果处理，由 Provider 走失败分支
             return null;
         }
     }
 
+    /** 基础类型取去空白字符串；对象与数组保持原始 JSON 文本，便于调用方自行二次解析。 */
     static String str(JsonObject object, String key) {
         if (object == null) return "";
-        try {
-            JsonElement element = object.get(key);
-            if (element == null || element.isJsonNull()) return "";
-            if (element.isJsonPrimitive()) return element.getAsString().trim();
-            return element.toString();
-        } catch (Throwable ignored) {
-            return "";
-        }
+        JsonElement element = object.get(key);
+        if (element == null || element.isJsonNull()) return "";
+        if (element.isJsonPrimitive()) return Json.safeString(object, key);
+        return element.toString();
     }
 
     static String firstNonEmpty(String first, String second) {
@@ -53,7 +56,7 @@ final class JsonSupport {
             JsonElement element = object.get(key);
             if (element == null || element.isJsonNull()) return 0;
             return element.getAsInt();
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
             return 0;
         }
     }
@@ -64,7 +67,7 @@ final class JsonSupport {
             JsonElement element = object.get(key);
             if (element == null || element.isJsonNull()) return 0;
             return element.getAsLong();
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
             return 0;
         }
     }
@@ -75,7 +78,7 @@ final class JsonSupport {
             JsonElement element = object.get(key);
             if (element == null || element.isJsonNull()) return 0;
             return element.getAsDouble();
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
             return 0;
         }
     }
@@ -86,29 +89,21 @@ final class JsonSupport {
             JsonElement element = object.get(key);
             if (element == null || element.isJsonNull()) return fallback;
             return element.getAsBoolean();
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
             return fallback;
         }
     }
 
     static JsonObject obj(JsonObject object, String key) {
         if (object == null) return null;
-        try {
-            JsonElement element = object.get(key);
-            return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
-        } catch (Throwable ignored) {
-            return null;
-        }
+        JsonElement element = object.get(key);
+        return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
     }
 
     static JsonArray arr(JsonObject object, String key) {
         if (object == null) return null;
-        try {
-            JsonElement element = object.get(key);
-            return element != null && element.isJsonArray() ? element.getAsJsonArray() : null;
-        } catch (Throwable ignored) {
-            return null;
-        }
+        JsonElement element = object.get(key);
+        return element != null && element.isJsonArray() ? element.getAsJsonArray() : null;
     }
 
     /** 去除接口返回的 HTML 标签与常见实体，保留段落换行。 */
@@ -130,12 +125,12 @@ final class JsonSupport {
         return value.substring(0, max - 1) + "\u2026";
     }
 
-    /** 秒级时间戳格式化为 yyyy-MM-dd，供短评时间展示统一使用。 */
+    /** 秒级时间戳格式化为 yyyy-MM-dd，供短评时间展示统一使用；越界时间戳按空串处理。 */
     static String formatEpochDate(long seconds) {
         if (seconds <= 0) return "";
         try {
             return java.time.Instant.ofEpochSecond(seconds).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString();
-        } catch (Throwable ignored) {
+        } catch (Exception ignored) {
             return "";
         }
     }

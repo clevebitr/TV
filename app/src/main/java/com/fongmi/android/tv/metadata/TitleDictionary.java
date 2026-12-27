@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -18,6 +20,8 @@ import okhttp3.Request;
 
 /** 中英译名双向解析：正向中文→外文沿用豆瓣为主、Wikidata 与 TMDB 兜底，反向非汉字→中文按 Wikidata、TMDB、豆瓣顺序，结果按方向缓存在本地。 */
 public final class TitleDictionary {
+
+    private static final String TAG = "TitleDictionary";
 
     /** 回调在后台线程执行，调用方需自行切回主线程。 */
     public interface Callback {
@@ -127,7 +131,8 @@ public final class TitleDictionary {
         TIMER.execute(() -> {
             try {
                 start(keyword, direction, contextYear, contextType, priority, once);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "译名解析任务异常: " + keyword + " " + direction, e);
                 once.onResult("");
             }
         });
@@ -198,7 +203,8 @@ public final class TitleDictionary {
     private static void putEmptyAlias(String keyword, Direction direction, int year) {
         try {
             MetadataCache.putAlias(keyword, direction.cacheDirection, year, "");
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "写入译名空结果缓存失败: " + keyword, e);
         }
     }
 
@@ -206,7 +212,8 @@ public final class TitleDictionary {
         String value = alias == null ? "" : alias.trim();
         try {
             MetadataCache.putAlias(keyword, direction.cacheDirection, year, value);
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "写入译名缓存失败: " + keyword, e);
         }
         callback.onResult(value);
     }
@@ -231,7 +238,8 @@ public final class TitleDictionary {
             }
             try {
                 source.onResult(reverse ? pickDoubanChineseAlias(keyword, body, year) : pickDoubanAlias(keyword, body, year), true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析豆瓣译名失败: " + keyword, e);
                 source.onResult("", false);
             }
         });
@@ -309,7 +317,8 @@ public final class TitleDictionary {
             }
             try {
                 source.onResult(reverse ? pickTmdbChineseAlias(keyword, year, mediaType, body) : pickTmdbAlias(year, mediaType, body), true);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析 TMDB 译名失败: " + keyword, e);
                 source.onResult("", false);
             }
         });

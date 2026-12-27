@@ -1,5 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
+import com.fongmi.android.tv.BuildConfig;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -21,9 +24,10 @@ import okhttp3.Request;
 final class WikidataProvider implements MetadataProvider {
 
     static final String ID = "wikidata";
+    private static final String TAG = "WikidataProvider";
     private static final String API_BASE = "https://www.wikidata.org/w/api.php";
     private static final String WIKI_SUMMARY_BASE = "https://zh.wikipedia.org/api/rest_v1/page/summary/";
-    private static final String USER_AGENT = "clevebitr/TV/5.9.8 (Android) (https://github.com/clevebitr/TV)";
+    private static final String USER_AGENT = "clevebitr/TV/" + BuildConfig.VERSION_NAME + " (Android) (https://github.com/clevebitr/TV)";
     private static final String ATTRIBUTION = "Wikidata / 维基百科 (CC0 / CC BY-SA)";
 
     /** 常见影视类实例（P31）的实体编号，用于在搜索结果中筛出电影与剧集。 */
@@ -91,7 +95,8 @@ final class WikidataProvider implements MetadataProvider {
                     return;
                 }
                 fetchSearchEntities(query, keyword, ids, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析搜索候选编号失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -122,7 +127,8 @@ final class WikidataProvider implements MetadataProvider {
             }
             try {
                 callback.onResult(parseCandidates(query, body), false);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析搜索实体失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -177,7 +183,8 @@ final class WikidataProvider implements MetadataProvider {
                     return;
                 }
                 loadLabels(externalId, item, query, priority, callback);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析详情实体失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -286,7 +293,8 @@ final class WikidataProvider implements MetadataProvider {
         RequestScheduler.get().enqueue(ID, "labels:" + qid, priority, request, (body, failed) -> {
             try {
                 if (!failed && body != null) applyLabels(item, body);
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "应用标签失败: " + qid, e);
             }
             loadSummary(qid, item, query, priority, callback);
         });
@@ -336,7 +344,8 @@ final class WikidataProvider implements MetadataProvider {
                     JsonObject original = JsonSupport.obj(root, "originalimage");
                     summaryPoster = JsonSupport.str(original, "source");
                 }
-            } catch (Throwable ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "解析维基摘要失败: " + qid, e);
             }
             if (item.poster.isEmpty() && !summaryPoster.isEmpty()) item.poster = summaryPoster;
             MediaMetadata metadata = buildMetadata(item, query, overview);
@@ -478,7 +487,8 @@ final class WikidataProvider implements MetadataProvider {
         if (digits.length() == 0) return 0;
         try {
             return Integer.parseInt(digits.toString());
-        } catch (Throwable ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "解析时长数量失败: " + amount, e);
             return 0;
         }
     }
