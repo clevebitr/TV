@@ -35,7 +35,8 @@
   普通请求优先用它的 `newCall` 并带 `tag`，便于通过 `cancel(tag)` 取消。
 - `com.github.catvod.net.Download`：文件下载、进度回调与缓存清理；`SubtitleArchive.createDownload` 用于字幕压缩包。
 - `com.github.catvod.net.Net`、`NetOptions`、`NetRequest`：需要完整请求选项或流式响应时使用。
-- 影视资料请求经 `metadata.RequestScheduler`（按来源令牌桶、单并发、优先级、重试、熔断），Provider 不得绕过。
+- 影视资料请求经 `metadata.RequestScheduler`（按来源令牌桶、单并发、优先级、重试、熔断），Provider 不得绕过；
+  请求带 tag `metadata:<provider>:<key>`，丢弃旧任务时可用 `cancel`/`cancelPrefix` 取消对应调度键。
 
 ### 并发与线程
 

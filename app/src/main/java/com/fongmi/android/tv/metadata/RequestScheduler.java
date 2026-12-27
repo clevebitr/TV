@@ -11,12 +11,14 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
 
+import okhttp3.Call;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -65,6 +67,27 @@ final class RequestScheduler {
         }
         Lane lane = lanes.computeIfAbsent(provider, Lane::new);
         lane.enqueue(key, priority == null ? Priority.CURRENT : priority, request, callback, sequence.getAndIncrement());
+    }
+
+    /** 取消指定 provider 下匹配单个调度键的排队与在途请求，不存在时静默返回。 */
+    void cancel(String provider, String key) {
+        cancelMatching(provider, key, false);
+    }
+
+    /** 取消指定 provider 下按前缀匹配的排队与在途请求，不造成回调、重试或熔断计数。 */
+    void cancelPrefix(String provider, String keyPrefix) {
+        cancelMatching(provider, keyPrefix, true);
+    }
+
+    private void cancelMatching(String provider, String key, boolean prefix) {
+        if (provider == null || provider.isEmpty() || key == null || key.isEmpty()) return;
+        Lane lane = lanes.get(provider);
+        if (lane == null) return;
+        lane.cancel(key, prefix);
+    }
+
+    private static String requestTag(String provider, String key) {
+        return "metadata:" + provider + ":" + key;
     }
 
     /** 各 Provider 的稳定请求速率，避免触发公开接口限流。 */
@@ -152,18 +175,23 @@ final class RequestScheduler {
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Job job = queue.take();
+                    if (job.cancelled) continue;
                     Outcome outcome;
                     try {
-                        outcome = executeWithRetry(job.request);
+                        outcome = executeWithRetry(job);
                     } catch (Exception e) {
+                        if (job.cancelled) continue;
                         Log.w(TAG, "调度任务执行异常: " + job.key, e);
                         outcome = Outcome.failure();
                     }
                     List<Callback> callbacks;
+                    boolean cancelled;
                     synchronized (lock) {
-                        inFlight.remove(job.key);
-                        callbacks = new ArrayList<>(job.callbacks);
+                        if (inFlight.get(job.key) == job) inFlight.remove(job.key);
+                        cancelled = job.cancelled;
+                        callbacks = cancelled ? null : new ArrayList<>(job.callbacks);
                     }
+                    if (cancelled || callbacks == null) continue;
                     for (Callback callback : callbacks) {
                         try {
                             callback.onResult(outcome.body, !outcome.success);
@@ -180,29 +208,70 @@ final class RequestScheduler {
             }
         }
 
-        private Outcome executeWithRetry(Request request) {
+        void cancel(String key, boolean prefix) {
+            List<Call> calls = null;
+            synchronized (lock) {
+                Iterator<Map.Entry<String, Job>> iterator = inFlight.entrySet().iterator();
+                while (iterator.hasNext()) {
+                    Job job = iterator.next().getValue();
+                    if (!matches(job.key, key, prefix)) continue;
+                    iterator.remove();
+                    job.cancelled = true;
+                    queue.remove(job);
+                    if (job.call != null) {
+                        if (calls == null) calls = new ArrayList<>();
+                        calls.add(job.call);
+                    }
+                }
+            }
+            if (calls == null) return;
+            for (Call call : calls) {
+                try {
+                    call.cancel();
+                } catch (Exception e) {
+                    Log.w(TAG, "取消请求异常: " + provider, e);
+                }
+            }
+        }
+
+        private boolean matches(String value, String key, boolean prefix) {
+            if (value == null) return false;
+            return prefix ? value.startsWith(key) : value.equals(key);
+        }
+
+        private Outcome executeWithRetry(Job job) {
             long now = System.currentTimeMillis();
             if (circuitOpenUntil > now) return Outcome.failure();
             if (circuitOpenUntil > 0 && now >= circuitOpenUntil) {
                 circuitOpenUntil = 0;
                 consecutiveFailures = 0;
             }
+            Request request = job.request.newBuilder().tag(requestTag(provider, job.key)).build();
             Outcome last = Outcome.failure();
             int attempts = MAX_RETRIES + 1;
             for (int attempt = 0; attempt < attempts; attempt++) {
+                if (job.cancelled) return Outcome.failure();
                 try {
                     bucket.acquire();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return Outcome.failure();
                 }
+                if (job.cancelled) return Outcome.failure();
                 Response response = null;
+                Call call = client.newCall(request);
+                job.call = call;
                 try {
-                    response = client.newCall(request).execute();
+                    if (job.cancelled) {
+                        call.cancel();
+                        return Outcome.failure();
+                    }
+                    response = call.execute();
                     int code = response.code();
                     String body = "";
                     ResponseBody responseBody = response.body();
                     if (responseBody != null) body = responseBody.string();
+                    if (job.cancelled) return Outcome.failure();
                     if (code >= 200 && code < 300) {
                         consecutiveFailures = 0;
                         circuitOpenUntil = 0;
@@ -231,6 +300,7 @@ final class RequestScheduler {
                     }
                     return last;
                 } catch (IOException e) {
+                    if (job.cancelled) return Outcome.failure();
                     last = Outcome.failure();
                     if (attempt < attempts - 1) {
                         sleepQuietly(backoffMillis(attempt));
@@ -238,10 +308,12 @@ final class RequestScheduler {
                     }
                     break;
                 } catch (Exception e) {
+                    if (job.cancelled) return Outcome.failure();
                     Log.w(TAG, "请求执行异常: " + provider + " " + request.url().host(), e);
                     last = Outcome.failure();
                     break;
                 } finally {
+                    if (job.call == call) job.call = null;
                     if (response != null) {
                         try {
                             response.close();
@@ -251,6 +323,7 @@ final class RequestScheduler {
                     }
                 }
             }
+            if (job.cancelled) return Outcome.failure();
             consecutiveFailures++;
             if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) circuitOpenUntil = System.currentTimeMillis() + CIRCUIT_OPEN_MS;
             return last;
@@ -264,6 +337,8 @@ final class RequestScheduler {
         final long sequence;
         final Request request;
         final List<Callback> callbacks = new ArrayList<>();
+        volatile boolean cancelled;
+        volatile Call call;
 
         Job(String key, Priority priority, long sequence, Request request) {
             this.key = key;

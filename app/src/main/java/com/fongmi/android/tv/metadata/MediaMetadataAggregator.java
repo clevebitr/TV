@@ -66,7 +66,7 @@ final class MediaMetadataAggregator {
         return !secondaries.isEmpty();
     }
 
-    static void aggregate(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, RequestScheduler.Priority priority, Callback callback) {
+    static void aggregate(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, RequestScheduler.Priority priority, SearchInvoker searchInvoker, Callback callback) {
         if (callback == null) return;
         if (query == null || primaryProvider == null || primary == null || !MetadataEnrichmentPolicy.needsSupplement(query, primary)) {
             callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), false));
@@ -91,14 +91,14 @@ final class MediaMetadataAggregator {
         };
         watchdog.set(WATCHDOG.schedule(finish, MetadataEnrichmentPolicy.AGGREGATE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
         try {
-            tryNext(query, primaryProvider, secondaries, 0, priority, best, failed, attempted, finished, finish);
+            tryNext(query, primaryProvider, secondaries, 0, priority, searchInvoker, best, failed, attempted, finished, finish);
         } catch (Exception e) {
             Log.w(TAG, "启动聚合补位异常: " + primaryProvider.id(), e);
             finish.run();
         }
     }
 
-    private static void tryNext(VodQuery query, MetadataProvider primaryProvider, List<MetadataProvider> secondaries, int index, RequestScheduler.Priority priority, AtomicReference<MediaMetadata> best, List<String> failed, List<String> attempted, AtomicBoolean finished, Runnable finish) {
+    private static void tryNext(VodQuery query, MetadataProvider primaryProvider, List<MetadataProvider> secondaries, int index, RequestScheduler.Priority priority, SearchInvoker searchInvoker, AtomicReference<MediaMetadata> best, List<String> failed, List<String> attempted, AtomicBoolean finished, Runnable finish) {
         if (finished.get()) return;
         MediaMetadata current = best.get();
         if (current == null || index >= secondaries.size()) {
@@ -117,20 +117,24 @@ final class MediaMetadataAggregator {
         if (!keyGap) {
             boolean capable = (!reviewGap || provider.capabilities().contains(MetadataCapability.REVIEWS)) && (!stillGap || provider.capabilities().contains(MetadataCapability.EPISODE_STILLS));
             if (!capable) {
-                tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
+                tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
                 return;
             }
         }
         recordUnique(attempted, provider.id());
         AtomicBoolean searchHandled = new AtomicBoolean(false);
         try {
-            provider.searchCandidates(query, priority, (candidates, searchFailed) -> {
+            searchInvoker.search(provider, query, priority, outcome -> {
                 if (finished.get() || !searchHandled.compareAndSet(false, true)) return;
                 try {
-                    if (searchFailed) recordUnique(failed, provider.id());
-                    MetadataCandidate candidate = searchFailed || candidates == null || candidates.isEmpty() ? null : MetadataEnrichmentPolicy.pickStrictCandidate(query, candidates);
+                    if (outcome == null) {
+                        tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
+                        return;
+                    }
+                    if (outcome.failed) recordUnique(failed, provider.id());
+                    MetadataCandidate candidate = outcome.failed ? null : outcome.picked;
                     if (candidate == null) {
-                        tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
+                        tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
                         return;
                     }
                     VodQuery detailQuery = query.withSeason(candidate.season > 0 ? candidate.season : query.season);
@@ -141,17 +145,17 @@ final class MediaMetadataAggregator {
                         try {
                             MediaMetadata detail = detailRef.get();
                             if (detail == null) {
-                                tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
+                                tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
                                 return;
                             }
                             if (!detail.getImdbId().isEmpty()) ImdbDictionary.remember(detailQuery.title, detailQuery.year, detail.getImdbId());
                             MediaMetadata before = best.get();
                             MediaMetadata merged = merge(before, detail, provider);
                             if (merged != before) best.set(merged);
-                            tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
+                            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
                         } catch (Exception e) {
                             Log.w(TAG, "处理补位详情结果异常: " + provider.id(), e);
-                            tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
+                            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
                         }
                     };
                     provider.detail(detailQuery, candidate.externalId, priority, new MetadataProvider.DetailCallback() {
@@ -182,12 +186,12 @@ final class MediaMetadataAggregator {
                     });
                 } catch (Exception e) {
                     Log.w(TAG, "补位来源详情请求异常: " + provider.id(), e);
-                    tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
+                    tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
                 }
             });
         } catch (Exception e) {
             Log.w(TAG, "补位来源搜索异常: " + provider.id(), e);
-            tryNext(query, primaryProvider, secondaries, index + 1, priority, best, failed, attempted, finished, finish);
+            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, best, failed, attempted, finished, finish);
         }
     }
 

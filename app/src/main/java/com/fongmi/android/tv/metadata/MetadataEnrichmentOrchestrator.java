@@ -198,13 +198,14 @@ final class MetadataEnrichmentOrchestrator {
         }
         Listener listener = new Listener(callback, tag);
         LoadOperation operation;
+        LoadOperation discarded = null;
         boolean created = false;
         MediaMetadata snapshot = null;
         synchronized (lock) {
             operation = operations.get(query.key);
             // 刷新与指定源重试不复用正在进行的旧任务：先丢弃再重建，旧任务的晚到结果不再写缓存或回调
             if (mode != Mode.AUTO && operation != null) {
-                discardLocked(query.key);
+                discarded = discardLocked(query.key);
                 operation = null;
             }
             if (operation == null) {
@@ -219,6 +220,8 @@ final class MetadataEnrichmentOrchestrator {
                 if (snapshot == null && operation.cachedEmitted) snapshot = operation.cachedMetadata;
             }
         }
+        // 取消调度器请求必须离开编排器 lock，避免与调度器回调形成锁等待
+        if (discarded != null) cancelSearchRequests(discarded);
         if (snapshot != null) deliverOne(listener, snapshot);
         if (created) {
             // 新一轮任务开始即刷新该条目的失败来源记录，面板上的「上次失败」始终反映最近一次尝试
@@ -353,18 +356,35 @@ final class MetadataEnrichmentOrchestrator {
     }
 
     private void discardOperation(String key) {
+        LoadOperation discarded;
         synchronized (lock) {
-            discardLocked(key);
+            discarded = discardLocked(key);
         }
+        if (discarded != null) cancelSearchRequests(discarded);
     }
 
     /** 丢弃在跑的旧任务：标记取消，之后它的聚合、翻译、增强与剧照回退结果都不再写缓存或回调。 */
-    private void discardLocked(String key) {
+    private LoadOperation discardLocked(String key) {
         LoadOperation existing = operations.remove(key);
-        if (existing != null) {
-            existing.cancelled = true;
-            existing.completed = true;
+        if (existing == null) return null;
+        existing.cancelled = true;
+        existing.completed = true;
+        return existing;
+    }
+
+    /** 取消该条目在各来源的搜索请求（含 Wikidata 实体查询），不取消别名缓存与详情请求，调用方不得持有 lock。 */
+    private void cancelSearchRequests(LoadOperation discarded) {
+        if (discarded == null) return;
+        List<String> keys = new ArrayList<>(2);
+        if (discarded.query != null && discarded.query.key != null && !discarded.query.key.isEmpty()) keys.add(discarded.query.key);
+        // 季级详情与聚合/剧照搜索使用带季号的 detailQuery.key，需一并取消
+        if (discarded.detailQuery != null && discarded.detailQuery.key != null && !discarded.detailQuery.key.isEmpty() && !keys.contains(discarded.detailQuery.key)) keys.add(discarded.detailQuery.key);
+        if (keys.isEmpty()) return;
+        RequestScheduler scheduler = RequestScheduler.get();
+        for (MetadataProvider provider : allProviders()) {
+            for (String key : keys) scheduler.cancelPrefix(provider.id(), "search:" + key + ":");
         }
+        for (String key : keys) scheduler.cancelPrefix(WikidataProvider.ID, "search-entities:" + key + ":");
     }
 
     private void resolveProvider(LoadOperation operation, List<MetadataProvider> providers, int index, RequestScheduler.Priority priority, @Nullable MetadataProvider freshProvider) {
@@ -423,7 +443,7 @@ final class MetadataEnrichmentOrchestrator {
         if (OmdbProvider.ID.equals(provider.id())) {
             if (readCache) {
                 MetadataCandidate cached = freshSearchCandidate(provider, query, mainRound);
-                if (cached != null) {
+                if (cached != null && isSearchCacheUsable(mode, query, cached)) {
                     SearchOutcome outcome = new SearchOutcome();
                     outcome.candidates = List.of(cached);
                     outcome.picked = cached;
@@ -453,7 +473,7 @@ final class MetadataEnrichmentOrchestrator {
         }
         if (readCache) {
             MetadataCandidate cached = freshSearchCandidate(provider, query, mainRound);
-            if (cached != null) {
+            if (cached != null && isSearchCacheUsable(mode, query, cached)) {
                 SearchOutcome outcome = new SearchOutcome();
                 outcome.candidates = List.of(cached);
                 outcome.picked = cached;
@@ -497,6 +517,18 @@ final class MetadataEnrichmentOrchestrator {
                 callback.onResult(outcome);
                 return;
             }
+        } else if (mode == SearchMode.STRICT) {
+            MetadataCandidate picked = failed ? null : MetadataEnrichmentPolicy.pickStrictCandidate(query, candidates);
+            if (picked != null) {
+                if (writeCache) putSearchCandidate(provider, query, round, picked);
+                SearchOutcome outcome = new SearchOutcome();
+                outcome.candidates = candidates;
+                outcome.picked = picked;
+                outcome.round = round;
+                outcome.failed = false;
+                callback.onResult(outcome);
+                return;
+            }
         } else if (!failed && hasCandidateAtThreshold(query, candidates)) {
             SearchOutcome outcome = new SearchOutcome();
             outcome.candidates = candidates;
@@ -517,6 +549,18 @@ final class MetadataEnrichmentOrchestrator {
         if (operation != null && isAborted(operation)) return;
         if (mode == SearchMode.CHAIN) {
             MetadataCandidate picked = mainFailed ? null : pickCandidate(query, mainCandidates);
+            if (picked != null) {
+                if (writeCache) putSearchCandidate(provider, query, mainRound, picked);
+                SearchOutcome outcome = new SearchOutcome();
+                outcome.candidates = mainCandidates;
+                outcome.picked = picked;
+                outcome.round = mainRound;
+                outcome.failed = false;
+                callback.onResult(outcome);
+                return;
+            }
+        } else if (mode == SearchMode.STRICT) {
+            MetadataCandidate picked = mainFailed ? null : MetadataEnrichmentPolicy.pickStrictCandidate(query, mainCandidates);
             if (picked != null) {
                 if (writeCache) putSearchCandidate(provider, query, mainRound, picked);
                 SearchOutcome outcome = new SearchOutcome();
@@ -555,7 +599,7 @@ final class MetadataEnrichmentOrchestrator {
                 SearchRound aliasRound = new SearchRound(MetadataCache.SEARCH_DIRECTION_ALIAS, aliasQuery.searchKeyword());
                 if (readCache) {
                     MetadataCandidate cached = freshSearchCandidate(provider, query, aliasRound);
-                    if (cached != null) {
+                    if (cached != null && isSearchCacheUsable(mode, aliasQuery, cached)) {
                         SearchOutcome outcome = new SearchOutcome();
                         outcome.candidates = List.of(cached);
                         outcome.picked = cached;
@@ -575,13 +619,13 @@ final class MetadataEnrichmentOrchestrator {
                     provider.searchCandidates(aliasQuery, priority, (candidates, failed) -> {
                         if (!aliasHandled.compareAndSet(false, true)) return;
                         if (operation != null && isAborted(operation)) return;
-                        onAliasSearched(provider, query, aliasQuery, writeCache, aliasRound, mainCandidates, mainFailed, copyCandidates(candidates), failed, callback);
+                        onAliasSearched(provider, query, aliasQuery, mode, writeCache, aliasRound, mainCandidates, mainFailed, copyCandidates(candidates), failed, callback);
                     });
                 } catch (Exception e) {
                     Log.w(TAG, "别名搜索异常: " + provider.id() + " " + aliasQuery.key, e);
                     if (!aliasHandled.compareAndSet(false, true)) return;
                     if (operation != null && isAborted(operation)) return;
-                    onAliasSearched(provider, query, aliasQuery, writeCache, aliasRound, mainCandidates, mainFailed, Collections.emptyList(), true, callback);
+                    onAliasSearched(provider, query, aliasQuery, mode, writeCache, aliasRound, mainCandidates, mainFailed, Collections.emptyList(), true, callback);
                 }
             });
         } catch (Exception e) {
@@ -590,7 +634,7 @@ final class MetadataEnrichmentOrchestrator {
         }
     }
 
-    private void onAliasSearched(MetadataProvider provider, VodQuery query, VodQuery aliasQuery, boolean writeCache, SearchRound aliasRound, List<MetadataCandidate> mainCandidates, boolean mainFailed, List<MetadataCandidate> aliasCandidates, boolean aliasFailed, SearchCallback callback) {
+    private void onAliasSearched(MetadataProvider provider, VodQuery query, VodQuery aliasQuery, SearchMode mode, boolean writeCache, SearchRound aliasRound, List<MetadataCandidate> mainCandidates, boolean mainFailed, List<MetadataCandidate> aliasCandidates, boolean aliasFailed, SearchCallback callback) {
         List<MetadataCandidate> merged = mergeCandidates(mainCandidates, aliasCandidates);
         if (aliasFailed) {
             SearchOutcome outcome = new SearchOutcome();
@@ -600,7 +644,7 @@ final class MetadataEnrichmentOrchestrator {
             callback.onResult(outcome);
             return;
         }
-        MetadataCandidate picked = pickCandidate(aliasQuery, aliasCandidates, true);
+        MetadataCandidate picked = mode == SearchMode.STRICT ? MetadataEnrichmentPolicy.pickStrictCandidate(aliasQuery, aliasCandidates) : pickCandidate(aliasQuery, aliasCandidates, true);
         if (picked != null) {
             if (writeCache) putSearchCandidate(provider, query, aliasRound, picked);
             SearchOutcome outcome = new SearchOutcome();
@@ -639,6 +683,13 @@ final class MetadataEnrichmentOrchestrator {
         MetadataCache.CacheEntry entry = MetadataCache.get(MetadataCache.searchKey(provider.id(), query.key, round.direction, round.keyword));
         if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
         return MetadataCache.parseCandidate(entry);
+    }
+
+    /** STRICT 模式的缓存候选必须重新通过严格准入校验，不合格时按缓存未命中重新搜索。 */
+    private boolean isSearchCacheUsable(SearchMode mode, VodQuery query, @Nullable MetadataCandidate cached) {
+        if (cached == null) return false;
+        if (mode != SearchMode.STRICT) return true;
+        return MetadataEnrichmentPolicy.pickStrictCandidate(query, Collections.singletonList(cached)) != null;
     }
 
     private List<MetadataCandidate> copyCandidates(@Nullable List<MetadataCandidate> candidates) {
@@ -808,7 +859,7 @@ final class MetadataEnrichmentOrchestrator {
                 if (supplementing) notifySupplementing(operation);
                 deliverNetwork(operation, metadata);
                 try {
-                    MediaMetadataAggregator.aggregate(detailQuery, provider, metadata, providers, allProviders(), priority, result -> onAggregated(operation, detailQuery, metadata, latestRef, ttl, supplementing, result));
+                    MediaMetadataAggregator.aggregate(detailQuery, provider, metadata, providers, allProviders(), priority, (searchProvider, searchQuery, searchPriority, searchCallback) -> searchForAggregate(operation, searchProvider, searchQuery, searchPriority, searchCallback), result -> onAggregated(operation, detailQuery, metadata, latestRef, ttl, supplementing, result));
                 } catch (Exception e) {
                     Log.w(TAG, "启动聚合补位异常: " + provider.id() + " " + operation.query.key, e);
                     finishMain(operation);
@@ -831,6 +882,27 @@ final class MetadataEnrichmentOrchestrator {
                 finishEnhancement(operation);
             }
         });
+    }
+
+    /** 候补聚合的搜索委托：以 STRICT 模式复用本任务的别名解析与缓存，取消或丢弃后立即回调空结果。 */
+    private void searchForAggregate(LoadOperation operation, MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchCallback callback) {
+        if (isAborted(operation)) {
+            callback.onResult(emptySearchOutcome(query));
+            return;
+        }
+        AtomicBoolean handled = new AtomicBoolean(false);
+        SearchCallback once = outcome -> {
+            if (!handled.compareAndSet(false, true)) return;
+            callback.onResult(outcome == null ? emptySearchOutcome(query) : outcome);
+        };
+        searchBilingual(operation, operation.aliasResolver, provider, query, priority, SearchMode.STRICT, true, true, once);
+    }
+
+    private SearchOutcome emptySearchOutcome(VodQuery query) {
+        SearchOutcome outcome = new SearchOutcome();
+        outcome.candidates = Collections.emptyList();
+        outcome.round = mainSearchRound(query);
+        return outcome;
     }
 
     /** 聚合结束：合并字段、翻译并按需触发剧照回退，结果只在任务未被取消时写回缓存。 */
@@ -966,21 +1038,17 @@ final class MetadataEnrichmentOrchestrator {
             fetchStillsDetail(operation, query, provider, mapping, sources, index, priority);
             return;
         }
-        if (MetadataCache.hasFreshMiss(provider.id(), query.key, MetadataCache.SEARCH_DIRECTION_MAIN, query.searchKeyword())) {
-            runStillsFallback(operation, query, sources, index + 1, priority);
-            return;
-        }
         try {
-            provider.searchCandidates(query, priority, (candidates, failed) -> {
+            searchBilingual(operation, operation.aliasResolver, provider, query, priority, SearchMode.STRICT, true, true, outcome -> {
                 if (isAborted(operation) || operation.stillsFinished.get()) {
                     endStills(operation);
                     return;
                 }
-                MetadataCandidate candidate = failed ? null : MetadataEnrichmentPolicy.pickStrictCandidate(query, candidates);
+                MetadataCandidate candidate = outcome == null ? null : outcome.picked;
                 if (candidate == null) {
                     // 只写剧照未命中，不影响该来源在主流程里的匹配缓存
                     MetadataCache.putStillsMiss(provider.id(), query.key);
-                    if (failed) recordFailure(operation, provider, false);
+                    if (outcome != null && outcome.failed) recordFailure(operation, provider, false);
                     runStillsFallback(operation, query, sources, index + 1, priority);
                     return;
                 }
@@ -1556,173 +1624,4 @@ final class MetadataEnrichmentOrchestrator {
         return hit;
     }
 
-    /** 搜索包装模式：主链按阈值与 IMDb 一致性选候选，面板只判主语言是否有可用候选。 */
-    private enum SearchMode {
-        CHAIN,
-        PANEL
-    }
-
-    /** 单轮搜索的实际方向与关键词，用于搜索/未命中缓存与详情未命中缓存。 */
-    private static final class SearchRound {
-
-        final String direction;
-        final String keyword;
-
-        SearchRound(String direction, String keyword) {
-            this.direction = direction;
-            this.keyword = keyword == null ? "" : keyword;
-        }
-    }
-
-    /** 双语搜索包装的输出：合并后的候选、主链选中候选与命中的搜索轮次。 */
-    private static final class SearchOutcome {
-
-        List<MetadataCandidate> candidates;
-        MetadataCandidate picked;
-        SearchRound round;
-        boolean failed;
-    }
-
-    private interface SearchCallback {
-        void onResult(SearchOutcome outcome);
-    }
-
-    /** 单次加载/面板请求内共享的别名解析 single-flight：成功、空结果或失败结果都只解析一次。 */
-    private static final class AliasResolver {
-
-        private final String keyword;
-        private final int year;
-        private final String mediaType;
-        private final List<TitleDictionary.Callback> waiters = new ArrayList<>();
-        private String result;
-        private boolean started;
-        private boolean finished;
-
-        AliasResolver(String keyword, int year, @Nullable String mediaType) {
-            this.keyword = keyword == null ? "" : keyword;
-            this.year = Math.max(0, year);
-            this.mediaType = mediaType == null ? "" : mediaType;
-        }
-
-        void resolve(RequestScheduler.Priority priority, TitleDictionary.Callback callback) {
-            String value;
-            boolean completed;
-            boolean starter = false;
-            synchronized (this) {
-                completed = finished;
-                value = result;
-                if (!completed) {
-                    waiters.add(callback);
-                    if (!started) {
-                        started = true;
-                        starter = true;
-                    }
-                }
-            }
-            if (completed) {
-                callback.onResult(value);
-                return;
-            }
-            if (!starter) return;
-            try {
-                TitleDictionary.resolveAlias(keyword, year, mediaType, priority, alias -> finish(alias == null ? "" : alias.trim()));
-            } catch (Exception e) {
-                Log.w(TAG, "发起译名解析异常: " + keyword, e);
-                finish("");
-            }
-        }
-
-        private void finish(String value) {
-            List<TitleDictionary.Callback> pending;
-            synchronized (this) {
-                if (finished) return;
-                finished = true;
-                result = value == null ? "" : value;
-                pending = new ArrayList<>(waiters);
-                waiters.clear();
-            }
-            for (TitleDictionary.Callback waiter : pending) {
-                try {
-                    waiter.onResult(result);
-                } catch (Exception e) {
-                    Log.w(TAG, "译名回调执行异常: " + keyword, e);
-                }
-            }
-        }
-    }
-
-    private static final class Listener {
-
-        final MediaMetadataService.Callback callback;
-        final Object tag;
-        volatile boolean cancelled;
-
-        Listener(MediaMetadataService.Callback callback, Object tag) {
-            this.callback = callback;
-            this.tag = tag;
-        }
-    }
-
-    private static final class LoadOperation {
-
-        final VodQuery query;
-        final Mode mode;
-        final RequestScheduler.Priority priority;
-        final String retryProviderId;
-        /** 本次加载共享的别名解析：成功、空结果与失败结果都只在本次操作内复用。 */
-        final AliasResolver aliasResolver;
-        final List<Listener> listeners = new ArrayList<>();
-        final AtomicReference<MediaMetadata> latest = new AtomicReference<>();
-        final AtomicBoolean stillsFinished = new AtomicBoolean(false);
-        final Set<String> failedProviders = new LinkedHashSet<>();
-        volatile boolean cancelled;
-        volatile boolean completed;
-        boolean cachedEmitted;
-        MediaMetadata cachedMetadata;
-        boolean emitted;
-        boolean mainDone;
-        boolean enhancementPending;
-        boolean completeNotified;
-        boolean stillsStarted;
-        boolean keyGap;
-        boolean retryTargetSucceeded;
-        int pendingAsync;
-        VodQuery detailQuery;
-        MetadataProvider primary;
-        List<MetadataProvider> providers;
-        ScheduledFuture<?> enhancementWatchdog;
-        ScheduledFuture<?> stillsWatchdog;
-
-        LoadOperation(VodQuery query, Mode mode, RequestScheduler.Priority priority, @Nullable String retryProviderId) {
-            this.query = query;
-            this.mode = mode;
-            this.priority = priority;
-            this.retryProviderId = retryProviderId;
-            this.aliasResolver = new AliasResolver(query.searchKeyword(), query.year, query.mediaType);
-        }
-
-        void cancel(Object tag) {
-            for (Listener listener : listeners) {
-                if (listener.tag == tag || listener.callback == tag) listener.cancelled = true;
-            }
-        }
-
-        void cancelAll() {
-            for (Listener listener : listeners) listener.cancelled = true;
-        }
-    }
-
-    private static final class CacheHit {
-
-        MetadataProvider provider;
-        MetadataCandidate mapping;
-        MediaMetadata metadata;
-        boolean fresh;
-    }
-
-    private static final class LockHit {
-
-        MetadataProvider provider;
-        MetadataCandidate candidate;
-    }
 }

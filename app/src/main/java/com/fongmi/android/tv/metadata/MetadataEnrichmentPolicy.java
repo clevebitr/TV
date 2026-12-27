@@ -155,10 +155,7 @@ final class MetadataEnrichmentPolicy {
         if (candidate.score < TitleMatcher.MATCH_THRESHOLD) return false;
         if (query.year > 0 && candidate.year > 0 && Math.abs(query.year - candidate.year) > 1) return false;
         if (query.season > 0 && candidate.season > 0 && candidate.season != query.season) return false;
-        double similarity = TitleMatcher.similarity(query.normalizedTitle, TitleMatcher.normalize(candidate.title));
-        if (candidate.originalTitle != null && !candidate.originalTitle.isEmpty()) {
-            similarity = Math.max(similarity, TitleMatcher.similarity(query.normalizedTitle, TitleMatcher.normalize(candidate.originalTitle)));
-        }
+        double similarity = TitleMatcher.titleSimilarity(query, candidate.title, candidate.originalTitle);
         return similarity >= TITLE_SIMILARITY_FLOOR || candidate.score >= ALIAS_SCORE_FLOOR;
     }
 
