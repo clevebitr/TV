@@ -32,10 +32,12 @@ import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.ActivityLibraryDetailBinding;
 import com.fongmi.android.tv.db.AppDatabase;
+import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.library.LibraryItem;
 import com.fongmi.android.tv.library.LibraryRepository;
 import com.fongmi.android.tv.metadata.CastMember;
 import com.fongmi.android.tv.metadata.EpisodeInfo;
+import com.fongmi.android.tv.metadata.MediaCandidate;
 import com.fongmi.android.tv.metadata.MediaMetadata;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.model.SiteViewModel;
@@ -48,6 +50,7 @@ import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.ui.custom.MaxHeightRecyclerView;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
+import com.fongmi.android.tv.ui.dialog.MetadataSelectDialog;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -60,7 +63,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Infuse 风格影视库详情页：资料元数据、站点分集与现有播放器之间的独立展示层。 */
-public class LibraryDetailActivity extends BaseActivity {
+public class LibraryDetailActivity extends BaseActivity implements MetadataSelectDialog.Listener {
 
     private ActivityLibraryDetailBinding mBinding;
     private SiteViewModel mViewModel;
@@ -86,6 +89,10 @@ public class LibraryDetailActivity extends BaseActivity {
     private boolean mMetadataLoading;
     private boolean mMetadataSupplementing;
     private boolean mMetadataFailed;
+    /** 用户在本页发起过手动改选，站点分集晚到时不再触发自动补全覆盖选择结果。 */
+    private boolean mMetadataManuallySelected;
+    @Nullable
+    private List<String> mMetadataFailedSources;
     private int mMetadataToken;
     private int mEpisodeColumns = 3;
     private int mCastColumns;
@@ -138,6 +145,7 @@ public class LibraryDetailActivity extends BaseActivity {
         bindSystemBars();
         bindScrollListeners();
         mBinding.play.setOnClickListener(view -> playCurrent());
+        mBinding.metadataSelect.setOnClickListener(view -> showMetadataSelect());
         mBinding.refresh.setOnClickListener(view -> refresh());
         mBinding.posterStatus.setOnClickListener(view -> onMetadataStatusClick());
         mBinding.metadataStatusRow.setOnClickListener(view -> onMetadataStatusClick());
@@ -319,7 +327,7 @@ public class LibraryDetailActivity extends BaseActivity {
         }
         renderAll();
         renderEpisodes();
-        if (mMetadata == null && !mMetadataLoading && MediaMetadataSetting.isEnrichEnabled()) loadMetadata(false);
+        if (mMetadata == null && !mMetadataLoading && !mMetadataManuallySelected && MediaMetadataSetting.isEnrichEnabled()) loadMetadata(false);
         restoreScrollIfNeeded();
     }
 
@@ -340,6 +348,7 @@ public class LibraryDetailActivity extends BaseActivity {
         mMetadataLoading = true;
         mMetadataSupplementing = false;
         mMetadataFailed = false;
+        mMetadataFailedSources = null;
         updateMetadataStatus();
         Vod vod = buildMetadataVod();
         MediaMetadataService.Callback callback = new MediaMetadataService.Callback() {
@@ -348,6 +357,8 @@ public class LibraryDetailActivity extends BaseActivity {
                 if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
                 if (metadata == null) return;
                 mMetadata = metadata;
+                mMetadataFailed = false;
+                mMetadataFailedSources = null;
                 LibraryRepository.rememberMetadata(getHistoryKey(), metadata);
                 renderAll();
                 renderEpisodes();
@@ -357,6 +368,7 @@ public class LibraryDetailActivity extends BaseActivity {
             public void onFailed(List<String> sources) {
                 if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
                 mMetadataFailed = true;
+                mMetadataFailedSources = sources == null ? null : new ArrayList<>(sources);
                 mMetadataSupplementing = false;
                 updateMetadataStatus();
             }
@@ -409,6 +421,80 @@ public class LibraryDetailActivity extends BaseActivity {
     private void onMetadataStatusClick() {
         if (mMetadataLoading || mMetadataSupplementing) return;
         loadMetadata(true);
+    }
+
+    /** 手动改选入口只在用户点击按钮时打开面板，不自动弹出打断当前展示。 */
+    private void showMetadataSelect() {
+        MetadataSelectDialog.create().vod(buildMetadataVod()).show(this);
+    }
+
+    /** 手动选定候选：写入手动锁定并重拉详情，旧回调按代次与页面生命周期丢弃。 */
+    @Override
+    public void onMetadataSelected(@Nullable MediaCandidate candidate) {
+        if (candidate == null) return;
+        final int token = ++mMetadataToken;
+        MediaMetadataService.get().cancel(mMetadataTag);
+        mMetadataManuallySelected = true;
+        mMetadataLoading = true;
+        mMetadataSupplementing = false;
+        mMetadataFailed = false;
+        mMetadataFailedSources = null;
+        updateMetadataStatus();
+        MediaMetadataService.get().select(buildMetadataVod(), candidate, new MediaMetadataService.Callback() {
+            @Override
+            public void onResult(@Nullable MediaMetadata metadata) {
+                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
+                if (metadata == null) {
+                    mMetadataFailed = true;
+                    updateMetadataStatus();
+                    return;
+                }
+                mMetadata = metadata;
+                mMetadataFailed = false;
+                mMetadataFailedSources = null;
+                String key = getHistoryKey();
+                LibraryRepository.forgetMetadata(key);
+                LibraryRepository.rememberMetadata(key, metadata);
+                // 海报墙据新资料刷新卡片封面与标题，旧预取晚到时按仓库内最新资料丢弃
+                RefreshEvent.history();
+                renderAll();
+                renderEpisodes();
+            }
+
+            @Override
+            public void onSupplementing() {
+                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
+                mMetadataSupplementing = true;
+                updateMetadataStatus();
+            }
+
+            @Override
+            public void onSupplementFinished() {
+                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
+                mMetadataSupplementing = false;
+                updateMetadataStatus();
+            }
+
+            @Override
+            public void onFailed(List<String> sources) {
+                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
+                // 失败只更新提示，保留已展示的旧资料供再次选择或刷新
+                mMetadataFailed = true;
+                mMetadataFailedSources = sources == null ? null : new ArrayList<>(sources);
+                mMetadataSupplementing = false;
+                updateMetadataStatus();
+            }
+
+            @Override
+            public void onComplete() {
+                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
+                mMetadataLoading = false;
+                mMetadataSupplementing = false;
+                renderAll();
+                renderEpisodes();
+                restoreScrollIfNeeded();
+            }
+        });
     }
 
     private void playCurrent() {
@@ -647,15 +733,15 @@ public class LibraryDetailActivity extends BaseActivity {
                 mBinding.metadataStatusRow.setVisibility(View.GONE);
                 return;
             }
-            int textRes = mMetadataFailed ? R.string.metadata_status_retry_failed : R.string.metadata_status_not_found_retry;
+            CharSequence text = mMetadataFailed ? metadataFailureText() : getText(R.string.metadata_status_not_found_retry);
             if (!resolvePosterCandidates().isEmpty()) {
                 mBinding.posterStatus.setVisibility(View.GONE);
-                showMetadataStatusRow(textRes, false, true);
+                showMetadataStatusRow(text, false, true);
             } else {
                 mBinding.metadataStatusRow.setVisibility(View.GONE);
                 mBinding.posterStatus.setVisibility(View.VISIBLE);
                 mBinding.posterStatusProgress.setVisibility(View.GONE);
-                mBinding.posterStatusText.setText(textRes);
+                mBinding.posterStatusText.setText(text);
                 mBinding.posterStatus.setClickable(true);
             }
             return;
@@ -665,15 +751,27 @@ public class LibraryDetailActivity extends BaseActivity {
             showMetadataStatusRow(R.string.metadata_status_loading, true, false);
         } else if (mMetadataSupplementing) {
             showMetadataStatusRow(R.string.metadata_status_supplementing, true, false);
+        } else if (mMetadataFailed) {
+            showMetadataStatusRow(metadataFailureText(), false, true);
         } else {
             mBinding.metadataStatusRow.setVisibility(View.GONE);
         }
     }
 
+    /** 失败来源非空时列出具体来源，否则只提示补全失败，与播放页失败文案一致。 */
+    private CharSequence metadataFailureText() {
+        if (mMetadataFailedSources == null || mMetadataFailedSources.isEmpty()) return getText(R.string.metadata_status_retry_failed);
+        return getString(R.string.metadata_status_failed_sources, TextUtils.join("、", mMetadataFailedSources));
+    }
+
     private void showMetadataStatusRow(int textRes, boolean progress, boolean clickable) {
+        showMetadataStatusRow(getText(textRes), progress, clickable);
+    }
+
+    private void showMetadataStatusRow(CharSequence text, boolean progress, boolean clickable) {
         mBinding.metadataStatusRow.setVisibility(View.VISIBLE);
         mBinding.metadataStatusProgress.setVisibility(progress ? View.VISIBLE : View.GONE);
-        mBinding.metadataStatus.setText(textRes);
+        mBinding.metadataStatus.setText(text);
         mBinding.metadataStatusRow.setClickable(clickable);
     }
 

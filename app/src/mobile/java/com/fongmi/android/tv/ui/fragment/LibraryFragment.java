@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.fragment;
 
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -186,6 +187,9 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
             @Override
             public void onResult(@Nullable MediaMetadata metadata) {
                 if (metadata == null) return;
+                // 详情页手动改选会向仓库写入新资料，晚到的旧预取不得覆盖它
+                MediaMetadata remembered = LibraryRepository.rememberedMetadata(item.getKey());
+                if (remembered != null && (!sameMetadataIdentity(remembered, metadata) || remembered.getFetchedAt() >= metadata.getFetchedAt())) return;
                 LibraryRepository.rememberMetadata(item.getKey(), metadata);
                 if (mBinding == null || mAdapter == null) return;
                 mAdapter.updateMetadata(item.getKey(), metadata);
@@ -196,6 +200,13 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
                 mRequestedMetadata.remove(item.getKey());
             }
         }, mMetadataTag);
+    }
+
+    /** 同一来源与季号的资料才算同一条目，用于避免不同候选的旧预取覆盖新选择。 */
+    private static boolean sameMetadataIdentity(MediaMetadata first, MediaMetadata second) {
+        return TextUtils.equals(first.getProvider(), second.getProvider())
+                && TextUtils.equals(first.getExternalId(), second.getExternalId())
+                && first.getSeason() == second.getSeason();
     }
 
     @Override
