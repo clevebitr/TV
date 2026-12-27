@@ -298,23 +298,44 @@ final class MediaMetadataAggregator {
         return builder.build();
     }
 
-    /** 按姓名去重合并演员列表，总数上限 20，主源顺序不变。 */
+    /** 按姓名与原名去重合并演员列表，总数上限 20，主源顺序不变。 */
     private static List<CastMember> mergeCast(List<CastMember> primary, List<CastMember> secondary) {
         List<CastMember> merged = new ArrayList<>(primary);
         Set<String> seen = new HashSet<>();
         for (CastMember member : primary) {
             if (member == null) continue;
-            String key = castKey(member.getName());
-            if (!key.isEmpty()) seen.add(key);
+            addCastKeys(seen, member);
         }
         for (CastMember member : secondary) {
             if (merged.size() >= MAX_CAST) break;
             if (member == null) continue;
-            String key = castKey(member.getName());
-            if (key.isEmpty() || !seen.add(key)) continue;
+            List<String> keys = castKeys(member);
+            if (keys.isEmpty()) continue;
+            boolean duplicate = false;
+            for (String key : keys) {
+                if (seen.contains(key)) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            seen.addAll(keys);
             merged.add(member);
         }
         return merged;
+    }
+
+    private static void addCastKeys(Set<String> seen, CastMember member) {
+        seen.addAll(castKeys(member));
+    }
+
+    private static List<String> castKeys(CastMember member) {
+        List<String> keys = new ArrayList<>(2);
+        String name = castKey(member.getName());
+        if (!name.isEmpty()) keys.add(name);
+        String original = castKey(member.getOriginalName());
+        if (!original.isEmpty() && !original.equals(name)) keys.add(original);
+        return keys;
     }
 
     /** 短评按作者与正文去重，主源顺序在前，总数上限 15 条。 */

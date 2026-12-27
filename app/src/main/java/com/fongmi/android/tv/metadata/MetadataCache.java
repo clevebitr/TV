@@ -34,7 +34,7 @@ final class MetadataCache {
     }
 
     /** 详情缓存版本：新增字段（如分集资料、多源短评）或聚合补位规则变化时递增，旧缓存自动失效重新拉取。 */
-    static final String DETAIL_VERSION = "v5";
+    static final String DETAIL_VERSION = "v6";
 
     static String detailKey(String provider, String externalId, int season) {
         return "detail:" + DETAIL_VERSION + ":" + provider + ":" + externalId + (season > 0 ? ":s" + season : "");
@@ -198,7 +198,7 @@ final class MetadataCache {
             if (dto.cast != null) {
                 for (CastDto item : dto.cast) {
                     if (item == null) continue;
-                    cast.add(new CastMember(item.name, item.role, item.avatarUrl));
+                    cast.add(new CastMember(item.name, item.originalName, item.role, item.avatarUrl));
                 }
             }
             List<MediaComment> comments = new ArrayList<>();
@@ -321,6 +321,7 @@ final class MetadataCache {
         for (CastMember member : metadata.getCast()) {
             CastDto item = new CastDto();
             item.name = member.getName();
+            item.originalName = member.getOriginalName();
             item.role = member.getRole();
             item.avatarUrl = member.getAvatarUrl();
             dto.cast.add(item);
@@ -400,6 +401,7 @@ final class MetadataCache {
     private static final class CastDto {
 
         String name;
+        String originalName;
         String role;
         String avatarUrl;
     }

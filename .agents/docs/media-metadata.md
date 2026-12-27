@@ -126,7 +126,10 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
 - 豆瓣（非官方）：`movie.douban.com/j/subject_suggest?q=` 搜索（候选的 `originalTitle` 取 `sub_title` 并参与标题评分），`m.douban.com/rexxar/api/v2/{movie|tv}/{id}`
   取详情，需移动端 UA 与 `Referer`；接口无官方保障，失败时交由后续源处理。
   详情成功后再取其 `/{movie|tv}/{id}/interests?count=5&order_by=hot` 作为热门短评，
-  短评请求失败或解析为空只回落为空列表，不影响详情返回。
+  短评请求失败或解析为空只回落为空列表，不影响详情返回；对于包含非中国地区且演员名为中文的条目，
+  再取 `/{movie|tv}/{id}/celebrities` 读取 `latin_name`、`character` 与头像，中文名与拉丁原名以
+  `CastMember.name / CastMember.originalName` 分开保存并在演员卡片分两行展示，原生英文名不重复对照；
+  演职员表请求失败时保留基础详情演员列表，国产片跳过该额外请求。
 - 匹配：标题繁简与符号归一化（复用 `Trans.t2s` 或项目已有工具），去除“第X季/第X集/HD/国语”等尾缀；
   中文字幕类字样排在「中字」之前剔除，避免残留单字；hd/bd/1080p/720p/480p/2160p/4k/8k/tc/ts 等拉丁缩写
   按词边界剔除，不会把 The Witcher、Watchmen 这类单词从中间切开；
@@ -203,7 +206,7 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
 - Room 新表 `MediaMetadataCache` 或等价实现，字段至少包含：`cacheKey` 主键、`provider`、
   `externalId`、`payloadJson`、`fetchedAt`、`expiresAt`。数据库版本递增并提供 Migration，
   不得清空既有 History/Keep/Site/Config 表；缓存表不参与备份恢复。
-- 详情缓存键带版本号 `DETAIL_VERSION`（当前 v5；map/search/miss 保持 v3，alias 保持 v2），解析或字段变化时统一递增让旧缓存失效重拉。
+- 详情缓存键带版本号 `DETAIL_VERSION`（当前 v6；map/search/miss 保持 v3，alias 保持 v2），解析或字段变化时统一递增让旧缓存失效重拉。
 - 缓存策略：内存 L1（按 key 的短时 Map）+ Room L2；详情 TTL 默认 14 天（可在设置中调整，最大 180 天），
   搜索结果 TTL 24 小时，搜索与详情的空结果缓存 1 小时（`miss:` 键）；译名别名缓存 30 天，
   仅在各源 HTTP 成功且确认无译名时写 6 小时空结果；支持过期后先返回旧值再后台刷新（stale-while-revalidate）。
@@ -237,7 +240,7 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
   统一占位样式为 `DetailPlaceholder`（`white_50`、13sp、行距 2dp），所有分区保留区域并在无数据时显示灰字占位：
   评分缺失时评分卡不隐藏，`ratingValue` 显示「—」、`ratingSource` 显示「暂无评分」；
   类型缺失时显示 `genresEmpty`「暂无类型」；导演/编剧/制片公司为空时用 `detail_*` 格式串显示灰色「暂无」；
-  演员区优先展示资料源演员（沿用 `useCast` 条件），其次回退站点 `Vod.getActor()`：
+  演员区优先展示资料源演员（沿用 `useCast` 条件），卡片第一行中文名，第二行在存在外文原名时显示原名（原生英文名不重复显示），再下一行角色；其次回退站点 `Vod.getActor()`：
   回退值按 `/` 切分并丢弃匹配 `^\d{4}$` 的纯年份 token（如 TVmaze 站点的「2026」），清洗后为空视为无演员；
   两者都没有且补全开启时显示演员区标题与 `castEmpty` 空占位「暂无演员信息」（演员列表 RecyclerView 隐藏）；
   短评为空时保留短评区并显示 `commentsEmpty`「暂无短评」；简介两路来源都为空时显示「暂无简介」且简介区保持可见。
@@ -245,7 +248,8 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
   `genresEmpty`、`castEmpty`、`commentsEmpty` 与统一占位样式。
 - 目标：移动端视频详情页（竖屏单栏与 `layout-w600dp-land` 双栏 infoPanel）升级，风格克制高级：
   沿用白字深底、Material 3 控件、现有圆角/描边资源与 16dp 边距；不做夸张动效、不使用外部新库。
-- 展示内容：标题与年份/地区/类型元信息、评分（分数 + 来源）、导演、编剧、制片公司、演员
+- 展示内容：标题与年份/地区/类型元信息（标题经过翻译或与原名不同时，右侧以灰字单行展示原名对照，
+  原生英文同名不重复显示）、评分（分数 + 来源）、导演、编剧、制片公司、演员
   （姓名与角色，水平滚动或网格，不抢选集区）、短评、简介（超长可展开/收起）、来源署名。
 - 短评区位于演员区与署名行之间，默认只显示前 2 条，超过时由尾部按钮在「展开全部短评/收起」间切换；
   单条展示星级、作者、正文（最多 4 行）、日期与有用数，切换条目时回到折叠态。

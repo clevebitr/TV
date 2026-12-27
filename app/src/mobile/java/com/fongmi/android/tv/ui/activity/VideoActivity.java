@@ -1253,6 +1253,17 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     public void renderFallbackName(String name) {
         getIntent().putExtra("name", name);
         mBinding.name.setText(name);
+        renderOriginalName(name, "");
+    }
+
+    /** 标题有翻译或原名与显示名不同时，在右侧用灰字展示原名对照；原生英文同名不重复显示。 */
+    private void renderOriginalName(String title, @Nullable String originalTitle) {
+        String original = originalTitle == null ? "" : originalTitle.trim();
+        String shown = title == null ? "" : title.trim();
+        boolean visible = !original.isEmpty() && !original.equalsIgnoreCase(shown) && mBinding.originalName != null;
+        if (mBinding.originalName == null) return;
+        mBinding.originalName.setText(visible ? original : "");
+        mBinding.originalName.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     @Override
@@ -1594,6 +1605,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         int placeholderColor = placeholderColor();
         String title = pick(item.getName(), metadata == null ? "" : metadata.getTitle(), override);
         mBinding.name.setText(title);
+        renderOriginalName(title, metadata == null ? "" : metadata.getOriginalTitle());
         String siteName = getSite() == null ? "" : getSite().getName();
         setText(mBinding.site, R.string.detail_site, siteName);
         setText(mBinding.remark, 0, item.getRemarks());

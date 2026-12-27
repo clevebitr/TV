@@ -7,8 +7,14 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import okhttp3.HttpUrl;
 import okhttp3.Request;
@@ -22,6 +28,7 @@ final class DoubanProvider implements MetadataProvider {
     private static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
     private static final String ATTRIBUTION = "豆瓣电影（非官方接口）";
     private static final int COMMENT_LIMIT = 5;
+    private static final int CAST_LIMIT = 20;
 
     @Override
     public String id() {
@@ -93,20 +100,189 @@ final class DoubanProvider implements MetadataProvider {
                 .header("Accept", "application/json")
                 .build();
         RequestScheduler.get().enqueue(ID, "detail:" + externalId, priority, request, (body, failed) -> {
-            if (failed || body == null || JsonSupport.parseObject(body) == null) {
+            JsonObject root = failed || body == null ? null : JsonSupport.parseObject(body);
+            if (root == null) {
                 callback.onResult(null, true);
                 return;
             }
-            // 短评属于增强信息，单独请求失败时仍返回无短评的详情
-            fetchComments(type, externalId, priority, comments -> {
+            // 短评与演职员原名属于增强信息，单独请求失败时仍返回基础详情
+            boolean needCelebrities = needsCelebrities(root);
+            AtomicInteger pending = new AtomicInteger(needCelebrities ? 2 : 1);
+            AtomicReference<List<MediaComment>> commentsRef = new AtomicReference<>(Collections.emptyList());
+            AtomicReference<List<CastMember>> castRef = new AtomicReference<>(Collections.emptyList());
+            Runnable done = () -> {
+                if (pending.decrementAndGet() != 0) return;
                 try {
-                    MediaMetadata.Builder builder = parseDetail(query, externalId, body);
-                    callback.onResult(builder.comments(comments).build(), false);
+                    MediaMetadata.Builder builder = parseDetail(query, externalId, root, castRef.get());
+                    builder.comments(commentsRef.get());
+                    callback.onResult(builder.build(), false);
                 } catch (Throwable ignored) {
                     callback.onResult(null, true);
                 }
+            };
+            fetchComments(type, externalId, priority, comments -> {
+                commentsRef.set(comments);
+                done.run();
+            });
+            if (needCelebrities) fetchCelebrities(type, externalId, priority, cast -> {
+                castRef.set(cast);
+                done.run();
             });
         });
+    }
+
+    /** 仅当条目包含非中国地区且演员名为中文时，才请求演职员表补拉丁原名，避免国产片多一次请求。 */
+    private boolean needsCelebrities(JsonObject root) {
+        if (root == null) return false;
+        JsonArray actors = JsonSupport.arr(root, "actors");
+        if (actors == null || actors.isEmpty()) return false;
+        boolean hasCjkName = false;
+        for (JsonElement element : actors) {
+            if (element == null || !element.isJsonObject()) continue;
+            if (containsHan(JsonSupport.str(element.getAsJsonObject(), "name"))) {
+                hasCjkName = true;
+                break;
+            }
+        }
+        if (!hasCjkName) return false;
+        JsonArray countries = JsonSupport.arr(root, "countries");
+        if (countries == null || countries.isEmpty()) return true;
+        for (JsonElement element : countries) {
+            if (element == null || element.isJsonNull()) continue;
+            String country = element.isJsonPrimitive() ? element.getAsString().trim() : "";
+            if (!country.isEmpty() && !isChineseArea(country)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isChineseArea(String country) {
+        return country.contains("中国") || country.contains("大陆") || country.contains("香港") || country.contains("台湾")
+                || country.equalsIgnoreCase("CN") || country.equalsIgnoreCase("HK") || country.equalsIgnoreCase("TW");
+    }
+
+    private void fetchCelebrities(String type, String externalId, RequestScheduler.Priority priority, CelebrityCallback callback) {
+        HttpUrl base = HttpUrl.parse(DETAIL_BASE + type + "/" + externalId + "/celebrities");
+        if (base == null) {
+            callback.onResult(Collections.emptyList());
+            return;
+        }
+        HttpUrl url = base.newBuilder().addQueryParameter("for_mobile", "1").build();
+        Request request = new Request.Builder()
+                .url(url)
+                .header("User-Agent", MOBILE_UA)
+                .header("Referer", "https://m.douban.com/" + type + "/subject/" + externalId + "/")
+                .header("Accept", "application/json")
+                .build();
+        RequestScheduler.get().enqueue(ID, "celebrities:" + externalId, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(Collections.emptyList());
+                return;
+            }
+            try {
+                callback.onResult(parseCelebrities(body));
+            } catch (Throwable ignored) {
+                callback.onResult(Collections.emptyList());
+            }
+        });
+    }
+
+    private List<CastMember> parseCelebrities(String body) {
+        JsonObject root = JsonSupport.parseObject(body);
+        return parseActors(JsonSupport.arr(root, "actors"), true);
+    }
+
+    private List<CastMember> parseActors(JsonArray actors, boolean withLatinName) {
+        if (actors == null) return Collections.emptyList();
+        List<CastMember> cast = new ArrayList<>();
+        for (JsonElement element : actors) {
+            if (cast.size() >= CAST_LIMIT) break;
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject actor = element.getAsJsonObject();
+            String name = JsonSupport.str(actor, "name");
+            if (name.isEmpty()) continue;
+            String original = withLatinName ? originalName(name, JsonSupport.str(actor, "latin_name")) : "";
+            String role = cleanRole(JsonSupport.str(actor, "character"));
+            String avatar = null;
+            JsonObject avatarObject = JsonSupport.obj(actor, "avatar");
+            if (avatarObject != null) {
+                avatar = JsonSupport.firstNonEmpty(JsonSupport.str(avatarObject, "large"), JsonSupport.str(avatarObject, "normal"));
+                if (avatar.isEmpty()) avatar = null;
+            }
+            cast.add(new CastMember(name, original, role, avatar));
+        }
+        return cast;
+    }
+
+    /** 以基础详情演员为骨架合并演职员表补充数据，避免 celebrities 条目较少时丢失演员。 */
+    private static List<CastMember> mergeActors(List<CastMember> base, List<CastMember> extra) {
+        if (base.isEmpty()) return extra;
+        if (extra.isEmpty()) return base;
+        Map<String, CastMember> extraByName = new HashMap<>();
+        for (CastMember member : extra) {
+            String key = actorKey(member.getName());
+            if (!key.isEmpty()) extraByName.putIfAbsent(key, member);
+        }
+        List<CastMember> merged = new ArrayList<>();
+        Set<String> used = new HashSet<>();
+        for (CastMember member : base) {
+            String key = actorKey(member.getName());
+            CastMember richer = key.isEmpty() ? null : extraByName.get(key);
+            if (richer == null) {
+                merged.add(member);
+                continue;
+            }
+            used.add(key);
+            String role = !richer.getRole().isEmpty() ? richer.getRole() : member.getRole();
+            String avatar = richer.getAvatarUrl() != null ? richer.getAvatarUrl() : member.getAvatarUrl();
+            merged.add(new CastMember(member.getName(), richer.getOriginalName(), role, avatar));
+        }
+        for (CastMember member : extra) {
+            if (merged.size() >= CAST_LIMIT) break;
+            String key = actorKey(member.getName());
+            if (key.isEmpty() || !used.add(key)) continue;
+            merged.add(member);
+        }
+        return merged;
+    }
+
+    private static String actorKey(String name) {
+        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /** 中文名配拉丁原名；原生英文名或缺少原名时不重复显示。 */
+    private static String originalName(String name, String latinName) {
+        String latin = latinName == null ? "" : latinName.trim();
+        if (latin.isEmpty() || !containsHan(name) || !containsLatin(latin)) return "";
+        return latin.equalsIgnoreCase(name.trim()) ? "" : latin;
+    }
+
+    private static String cleanRole(String value) {
+        String role = value == null ? "" : value.trim();
+        if (role.startsWith("饰")) role = role.substring(1).trim();
+        if (role.equalsIgnoreCase("演员") || role.equalsIgnoreCase("actor")) return "";
+        return role;
+    }
+
+    private static boolean containsHan(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= 0x4E00 && c <= 0x9FFF) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsLatin(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return true;
+        }
+        return false;
+    }
+
+    private interface CelebrityCallback {
+        void onResult(List<CastMember> cast);
     }
 
     private void fetchComments(String type, String externalId, RequestScheduler.Priority priority, CommentCallback callback) {
@@ -188,8 +364,7 @@ final class DoubanProvider implements MetadataProvider {
         return candidates;
     }
 
-    private MediaMetadata.Builder parseDetail(VodQuery query, String externalId, String body) {
-        JsonObject root = JsonSupport.parseObject(body);
+    private MediaMetadata.Builder parseDetail(VodQuery query, String externalId, JsonObject root, List<CastMember> celebrityCast) {
         if (root == null) return null;
 
         String title = JsonSupport.str(root, "title");
@@ -232,25 +407,7 @@ final class DoubanProvider implements MetadataProvider {
             }
         }
 
-        List<CastMember> cast = new ArrayList<>();
-        JsonArray actorArray = JsonSupport.arr(root, "actors");
-        if (actorArray != null) {
-            for (JsonElement element : actorArray) {
-                if (cast.size() >= 20) break;
-                if (element == null || !element.isJsonObject()) continue;
-                JsonObject actor = element.getAsJsonObject();
-                String name = JsonSupport.str(actor, "name");
-                if (name.isEmpty()) continue;
-                String role = JsonSupport.str(actor, "character");
-                String avatar = null;
-                JsonObject avatarObject = JsonSupport.obj(actor, "avatar");
-                if (avatarObject != null) {
-                    avatar = JsonSupport.firstNonEmpty(JsonSupport.str(avatarObject, "large"), JsonSupport.str(avatarObject, "normal"));
-                    if (avatar.isEmpty()) avatar = null;
-                }
-                cast.add(new CastMember(name, role, avatar));
-            }
-        }
+        List<CastMember> cast = mergeActors(parseActors(JsonSupport.arr(root, "actors"), false), celebrityCast == null ? Collections.emptyList() : celebrityCast);
 
         String year = JsonSupport.str(root, "year");
         if (year.isEmpty()) {
