@@ -62,8 +62,9 @@ final class BangumiProvider implements MetadataProvider {
             return;
         }
         HttpUrl url = base.newBuilder().addQueryParameter("limit", "10").addQueryParameter("offset", "0").build();
+        String keyword = query.searchKeyword();
         JsonObject payload = new JsonObject();
-        payload.addProperty("keyword", query.searchTitle.isEmpty() ? query.title : query.searchTitle);
+        payload.addProperty("keyword", keyword);
         payload.addProperty("sort", "match");
         JsonObject filter = new JsonObject();
         JsonArray types = new JsonArray();
@@ -78,7 +79,7 @@ final class BangumiProvider implements MetadataProvider {
                 .header("Accept", "application/json")
                 .post(body)
                 .build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (responseBody, failed) -> {
+        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (responseBody, failed) -> {
             if (failed || responseBody == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -208,6 +209,7 @@ final class BangumiProvider implements MetadataProvider {
             candidate.originalTitle = name;
             candidate.year = year;
             candidate.area = "";
+            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, name);
             candidate.score = TitleMatcher.score(query, title, name, year, mediaType, "");
             candidate.season = query.season;
             candidates.add(candidate);

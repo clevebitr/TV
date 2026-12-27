@@ -5,6 +5,8 @@ import com.fongmi.android.tv.bean.MediaMetadataCache;
 import com.fongmi.android.tv.db.AppDatabase;
 import com.google.gson.Gson;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -43,6 +45,15 @@ final class MetadataCache {
 
     /** 详情缓存版本：新增字段（如分集资料、多源短评）或聚合补位规则变化时递增，旧缓存自动失效重新拉取。 */
     static final String DETAIL_VERSION = "v10";
+    /** 搜索与未命中缓存版本：候选新增置信度字段后搜索键递增，旧键随过期与清理淘汰。 */
+    static final String SEARCH_VERSION = "v5";
+    static final String MISS_VERSION = "v5";
+    /** 搜索方向：主语言搜索与别名回退搜索分开缓存，避免主语言未命中误伤别名结果。 */
+    static final String SEARCH_DIRECTION_MAIN = "main";
+    static final String SEARCH_DIRECTION_ALIAS = "alias";
+    /** 别名缓存方向：正向中文→外文，反向非汉字→中文。 */
+    static final String ALIAS_DIRECTION_OUT = "out";
+    static final String ALIAS_DIRECTION_IN = "in";
 
     static String detailKey(String provider, String externalId, int season) {
         return "detail:" + DETAIL_VERSION + ":" + provider + ":" + externalId + (season > 0 ? ":s" + season : "");
@@ -52,12 +63,39 @@ final class MetadataCache {
         return "map:v3:" + provider + ":" + queryKey;
     }
 
-    static String searchKey(String provider, String queryKey) {
-        return "search:v3:" + provider + ":" + queryKey;
+    static String searchKey(String provider, String queryKey, String direction, String keyword) {
+        return searchKeyPrefix(provider, queryKey) + direction + ":" + keywordHash(keyword);
     }
 
-    static String missKey(String provider, String queryKey) {
-        return "miss:v4:" + provider + ":" + queryKey;
+    static String missKey(String provider, String queryKey, String direction, String keyword) {
+        return missKeyPrefix(provider, queryKey) + direction + ":" + keywordHash(keyword);
+    }
+
+    private static String searchKeyPrefix(String provider, String queryKey) {
+        return "search:" + SEARCH_VERSION + ":" + provider + ":" + queryKey + ":";
+    }
+
+    private static String missKeyPrefix(String provider, String queryKey) {
+        return "miss:" + MISS_VERSION + ":" + provider + ":" + queryKey + ":";
+    }
+
+    /** 取实际发送关键词归一化结果的短哈希，同一条目不同轮关键词互不覆盖。 */
+    private static String keywordHash(String keyword) {
+        String normalized = TitleMatcher.normalize(keyword);
+        if (normalized.isEmpty()) return "0";
+        try {
+            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(normalized.getBytes(StandardCharsets.UTF_8));
+            char[] hex = new char[16];
+            char[] digits = "0123456789abcdef".toCharArray();
+            for (int i = 0; i < 8; i++) {
+                int value = bytes[i] & 0xFF;
+                hex[i * 2] = digits[value >>> 4];
+                hex[i * 2 + 1] = digits[value & 0x0F];
+            }
+            return new String(hex);
+        } catch (Throwable ignored) {
+            return Integer.toHexString(normalized.hashCode());
+        }
     }
 
     static String stillsMissKey(String provider, String queryKey) {
@@ -69,28 +107,28 @@ final class MetadataCache {
         return "preferred:" + queryKey;
     }
 
-    /** 归一化后为空（如纯符号片名）时返回 null，避免不同符号片名共用同一个 alias 键。 */
-    /** 别名缓存版本：放宽多语言别名解析后递增，旧空结果缓存自动失效。 */
-    static final String ALIAS_VERSION = "v2";
+    /** 别名缓存版本：年份化别名键启用后递增，旧缓存自动失效。 */
+    static final String ALIAS_VERSION = "v4";
 
-    static String aliasKey(String title) {
+    /** 归一化后为空（如纯符号片名）时返回 null，同一标题不同年份使用不同别名键。 */
+    static String aliasKey(String title, String direction, int year) {
         String normalized = TitleMatcher.normalize(title);
-        return normalized.isEmpty() ? null : "alias:" + ALIAS_VERSION + ":" + normalized;
+        return normalized.isEmpty() ? null : "alias:" + ALIAS_VERSION + ":" + direction + ":" + normalized + ":" + Math.max(0, year);
     }
 
-    /** 已缓存的英文译名；未命中返回 null，命中但解析失败返回空串。 */
-    static String getAlias(String title) {
-        String key = aliasKey(title);
+    /** 已缓存的译名；未命中返回 null，命中但解析失败返回空串。 */
+    static String getAlias(String title, String direction, int year) {
+        String key = aliasKey(title, direction, year);
         if (key == null) return null;
         CacheEntry entry = get(key);
         if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
         return entry.payloadJson == null ? "" : entry.payloadJson;
     }
 
-    static void putAlias(String title, String english) {
-        String key = aliasKey(title);
+    static void putAlias(String title, String direction, int year, String alias) {
+        String key = aliasKey(title, direction, year);
         if (key == null) return;
-        String value = english == null ? "" : english.trim();
+        String value = alias == null ? "" : alias.trim();
         long now = System.currentTimeMillis();
         long ttl = value.isEmpty() ? ALIAS_MISS_TTL_MS : ALIAS_TTL_MS;
         put(key, KIND_ALIAS, TitleMatcher.normalize(title), KIND_ALIAS, value, now, now + ttl);
@@ -137,16 +175,61 @@ final class MetadataCache {
     /** 清掉某个条目的搜索、映射与未命中结果，供重新匹配使用；详情与手动锁定不受影响。 */
     static void clearQuery(String queryKey, List<String> providers) {
         if (queryKey == null || queryKey.isEmpty() || providers == null) return;
-        for (String provider : providers) clearProviderQuery(provider, queryKey);
+        List<String> prefixes = new ArrayList<>();
+        for (String provider : providers) {
+            if (provider == null || provider.isEmpty()) continue;
+            delete(mappingKey(provider, queryKey));
+            delete(stillsMissKey(provider, queryKey));
+            prefixes.add(searchKeyPrefix(provider, queryKey));
+            prefixes.add(missKeyPrefix(provider, queryKey));
+        }
+        deletePrefixes(prefixes);
     }
 
     /** 只清单个来源的搜索、映射与未命中缓存，供指定源重试使用，不污染其它来源缓存。 */
     static void clearProviderQuery(String provider, String queryKey) {
         if (provider == null || provider.isEmpty() || queryKey == null || queryKey.isEmpty()) return;
         delete(mappingKey(provider, queryKey));
-        delete(searchKey(provider, queryKey));
-        delete(missKey(provider, queryKey));
         delete(stillsMissKey(provider, queryKey));
+        deletePrefixes(List.of(searchKeyPrefix(provider, queryKey), missKeyPrefix(provider, queryKey)));
+    }
+
+    /** 按前缀清理同一 queryKey 下主语言与别名两轮的 search/miss 键。 */
+    private static void deletePrefixes(List<String> prefixes) {
+        if (prefixes == null || prefixes.isEmpty()) return;
+        Map<String, CacheEntry> map = l1();
+        List<String> memoryKeys = new ArrayList<>();
+        synchronized (map) {
+            for (String key : map.keySet()) {
+                if (matchesPrefix(key, prefixes)) memoryKeys.add(key);
+            }
+            for (String key : memoryKeys) map.remove(key);
+        }
+        for (String prefix : prefixes) {
+            try {
+                AppDatabase.get().getMediaMetadataDao().deleteByPrefix(likePrefix(prefix));
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 转义 LIKE 通配符，仅按字面前缀匹配，避免片名中下划线或百分号扩大清理范围。 */
+    private static String likePrefix(String prefix) {
+        StringBuilder builder = new StringBuilder(prefix.length() + 2);
+        for (int i = 0; i < prefix.length(); i++) {
+            char c = prefix.charAt(i);
+            if (c == '\\' || c == '%' || c == '_') builder.append('\\');
+            builder.append(c);
+        }
+        return builder.append('%').toString();
+    }
+
+    private static boolean matchesPrefix(String key, List<String> prefixes) {
+        if (key == null || key.isEmpty()) return false;
+        for (String prefix : prefixes) {
+            if (key.startsWith(prefix)) return true;
+        }
+        return false;
     }
 
     static void clearLock(String queryKey) {
@@ -330,10 +413,10 @@ final class MetadataCache {
         put(mappingKey(provider, queryKey), provider, candidate.externalId, KIND_MAPPING, encodeCandidate(candidate), now, now + ttl);
     }
 
-    static void putSearch(String provider, String queryKey, MetadataCandidate candidate) {
+    static void putSearch(String provider, String queryKey, String direction, String keyword, MetadataCandidate candidate) {
         if (candidate == null) return;
         long now = System.currentTimeMillis();
-        put(searchKey(provider, queryKey), provider, candidate.externalId, KIND_SEARCH, encodeCandidate(candidate), now, now + SEARCH_TTL_MS);
+        put(searchKey(provider, queryKey, direction, keyword), provider, candidate.externalId, KIND_SEARCH, encodeCandidate(candidate), now, now + SEARCH_TTL_MS);
     }
 
     static MetadataCandidate parseCandidate(CacheEntry entry) {
@@ -352,19 +435,23 @@ final class MetadataCache {
             candidate.season = dto.season;
             candidate.area = dto.area;
             candidate.score = dto.score;
+            candidate.titleSimilarity = dto.titleSimilarity;
+            candidate.indexHit = dto.indexHit;
+            candidate.searchDirection = dto.searchDirection == null ? "" : dto.searchDirection;
+            candidate.searchKeyword = dto.searchKeyword == null ? "" : dto.searchKeyword;
             return candidate;
         } catch (Throwable ignored) {
             return null;
         }
     }
 
-    static void putMiss(String provider, String queryKey) {
+    static void putMiss(String provider, String queryKey, String direction, String keyword) {
         long now = System.currentTimeMillis();
-        put(missKey(provider, queryKey), provider, "", KIND_MISS, "", now, now + MISS_TTL_MS);
+        put(missKey(provider, queryKey, direction, keyword), provider, "", KIND_MISS, "", now, now + MISS_TTL_MS);
     }
 
-    static boolean hasFreshMiss(String provider, String queryKey) {
-        CacheEntry entry = get(missKey(provider, queryKey));
+    static boolean hasFreshMiss(String provider, String queryKey, String direction, String keyword) {
+        CacheEntry entry = get(missKey(provider, queryKey, direction, keyword));
         return entry != null && entry.isFresh(System.currentTimeMillis());
     }
 
@@ -380,6 +467,10 @@ final class MetadataCache {
         dto.season = candidate.season;
         dto.area = candidate.area;
         dto.score = candidate.score;
+        dto.titleSimilarity = candidate.titleSimilarity;
+        dto.indexHit = candidate.indexHit;
+        dto.searchDirection = candidate.searchDirection;
+        dto.searchKeyword = candidate.searchKeyword;
         return App.gson().toJson(dto);
     }
 
@@ -477,6 +568,10 @@ final class MetadataCache {
         int season;
         String area;
         double score;
+        double titleSimilarity;
+        boolean indexHit;
+        String searchDirection;
+        String searchKeyword;
     }
 
     private static final class CastDto {

@@ -21,6 +21,9 @@ public interface MediaMetadataDao {
     @Query("DELETE FROM MediaMetadataCache WHERE cacheKey = :key")
     void delete(String key);
 
+    @Query("DELETE FROM MediaMetadataCache WHERE cacheKey LIKE :pattern ESCAPE '\\'")
+    int deleteByPrefix(String pattern);
+
     @Query("DELETE FROM MediaMetadataCache WHERE expiresAt <= :now")
     int deleteExpired(long now);
 

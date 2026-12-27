@@ -17,13 +17,15 @@ final class VodQuery {
     final String mediaType;
     final boolean anime;
     final int season;
-    /** 中文标题解析出的英文原名，仅在向英文源搜索时非空。 */
+    /** 别名回退解析出的另一语言片名，仅在别名回退轮非空。 */
     final String alias;
     final String aliasNormalized;
+    /** 显式标记本轮是否按别名关键词搜索，避免把仅带别名的普通查询当成别名命中。 */
+    final boolean aliasSearch;
     final String imdbId;
     final String key;
 
-    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias, String imdbId) {
+    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias, boolean aliasSearch, String imdbId) {
         this.title = title;
         this.normalizedTitle = TitleMatcher.normalize(title);
         this.searchTitle = TitleMatcher.searchTitle(title);
@@ -35,6 +37,7 @@ final class VodQuery {
         this.season = season;
         this.alias = alias == null ? "" : alias.trim();
         this.aliasNormalized = TitleMatcher.normalize(this.alias);
+        this.aliasSearch = aliasSearch;
         this.imdbId = imdbId == null ? "" : imdbId.trim().toLowerCase(Locale.ROOT);
         this.key = mediaType + ":" + normalizedTitle + ":" + year + ":" + TitleMatcher.regionKey(area) + ":" + season;
     }
@@ -52,7 +55,7 @@ final class VodQuery {
         String mediaType = resolveMediaType(typeName, remarks, title, hasMultipleEpisodes(vod));
         String imdbId = ImdbDictionary.extract(title, remarks, vod == null ? "" : vod.getId());
         if (imdbId.isEmpty() && vod != null) imdbId = MediaIdentity.of(vod).getImdbId();
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, "", imdbId);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, "", false, imdbId);
     }
 
     /** 用用户输入的关键词搜索：类型与动画标记沿用原条目，年份与季号取关键词中的值，不限制地区。 */
@@ -66,26 +69,41 @@ final class VodQuery {
         boolean anime = isAnime(typeName, text);
         String mediaType = resolveMediaType(typeName, remarks, text, hasMultipleEpisodes(vod));
         String imdbId = ImdbDictionary.extract(text, remarks, vod == null ? "" : vod.getId());
-        return new VodQuery(text, typeName, "", year, mediaType, anime, season, "", imdbId);
+        return new VodQuery(text, typeName, "", year, mediaType, anime, season, "", false, imdbId);
     }
 
-    /** 带上英文原名别名，供英文源按原名匹配评分。 */
+    /** 带上别名并标记为别名回退轮，供来源按别名关键词搜索与评分。 */
     VodQuery withAlias(String value) {
-        if (value == null || value.trim().isEmpty() || value.trim().equals(alias)) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, value, imdbId);
+        String text = value == null ? "" : value.trim();
+        if (text.isEmpty() || (aliasSearch && text.equals(alias))) return this;
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, text, true, imdbId);
     }
 
     /** 换成本次命中的季号，供详情请求按季拉取。 */
     VodQuery withSeason(int value) {
         if (value <= 0 || value == season) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias, imdbId);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias, aliasSearch, imdbId);
     }
 
     /** 带上预处理得到的 IMDb 编号，供依赖 IMDb 的 fetcher 直接请求详情。 */
     VodQuery withImdbId(String value) {
         String id = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
         if (id.isEmpty() || id.equals(imdbId)) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, alias, id);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, alias, aliasSearch, id);
+    }
+
+    /** 主语言关键词：清洗后的片名，清洗为空时回退原始标题。 */
+    String primaryKeyword() {
+        return searchTitle.isEmpty() ? title : searchTitle;
+    }
+
+    /** 本轮实际搜索关键词：别名回退轮使用别名，否则使用主语言关键词。 */
+    String searchKeyword() {
+        return aliasSearch && !alias.isEmpty() ? alias : primaryKeyword();
+    }
+
+    boolean isAliasSearch() {
+        return aliasSearch;
     }
 
     boolean isValid() {

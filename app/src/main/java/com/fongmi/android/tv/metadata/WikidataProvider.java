@@ -58,7 +58,7 @@ final class WikidataProvider implements MetadataProvider {
 
     @Override
     public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
-        String keyword = query.searchTitle.isEmpty() ? query.title : query.searchTitle;
+        String keyword = query.searchKeyword();
         String lang = containsCjk(keyword) ? "zh" : "en";
         HttpUrl base = HttpUrl.parse(API_BASE);
         if (base == null) {
@@ -79,7 +79,7 @@ final class WikidataProvider implements MetadataProvider {
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "application/json")
                 .build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
+        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
             if (failed || body == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -90,14 +90,14 @@ final class WikidataProvider implements MetadataProvider {
                     callback.onResult(Collections.emptyList(), false);
                     return;
                 }
-                fetchSearchEntities(query, ids, priority, callback);
+                fetchSearchEntities(query, keyword, ids, priority, callback);
             } catch (Throwable ignored) {
                 callback.onResult(Collections.emptyList(), true);
             }
         });
     }
 
-    private void fetchSearchEntities(VodQuery query, List<String> ids, RequestScheduler.Priority priority, CandidatesCallback callback) {
+    private void fetchSearchEntities(VodQuery query, String keyword, List<String> ids, RequestScheduler.Priority priority, CandidatesCallback callback) {
         HttpUrl base = HttpUrl.parse(API_BASE);
         if (base == null) {
             callback.onResult(Collections.emptyList(), true);
@@ -115,7 +115,7 @@ final class WikidataProvider implements MetadataProvider {
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "application/json")
                 .build();
-        RequestScheduler.get().enqueue(ID, "search-entities:" + query.key, priority, request, (body, failed) -> {
+        RequestScheduler.get().enqueue(ID, "search-entities:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
             if (failed || body == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -207,6 +207,7 @@ final class WikidataProvider implements MetadataProvider {
             candidate.imdbId = ImdbDictionary.normalizeId(claimString(claims, "P345"));
             candidate.year = year;
             candidate.area = "";
+            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, "");
             candidate.score = TitleMatcher.score(query, title, "", year, mediaType, "");
             if (!query.imdbId.isEmpty() && query.imdbId.equals(candidate.imdbId)) candidate.score = Math.max(candidate.score, 100.0);
             candidate.season = query.season;

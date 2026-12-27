@@ -178,6 +178,7 @@ final class OmdbProvider implements MetadataProvider {
         candidate.originalTitle = query.alias;
         candidate.year = query.year;
         candidate.area = "";
+        candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, candidate.title, candidate.originalTitle);
         candidate.score = 100;
         candidate.season = query.season;
         return candidate;

@@ -58,22 +58,8 @@ final class TvMazeProvider implements MetadataProvider {
             callback.onResult(Collections.emptyList(), false);
             return;
         }
-        String keyword = query.searchTitle.isEmpty() ? query.title : query.searchTitle;
-        if (!WikidataTitle.needResolve(keyword)) {
-            requestShows(query, keyword, priority, callback);
-            return;
-        }
-        // TVmaze 不认中文关键词，先经译名解析拿英文原名再搜，失败时回落原关键词
-        TitleDictionary.resolve(keyword, priority, english -> {
-            if (english.isEmpty() || english.equalsIgnoreCase(keyword)) {
-                requestShows(query, keyword, priority, callback);
-                return;
-            }
-            requestShows(query.withAlias(english), english, priority, (candidates, failed) -> {
-                if (candidates != null && !candidates.isEmpty()) callback.onResult(candidates, failed);
-                else requestShows(query, keyword, priority, callback);
-            });
-        });
+        // 别名解析与回退统一由编排器完成，Provider 只按当前查询关键词搜索一次
+        requestShows(query, query.searchKeyword(), priority, callback);
     }
 
     private void requestShows(VodQuery query, String keyword, RequestScheduler.Priority priority, CandidatesCallback callback) {
@@ -347,14 +333,21 @@ final class TvMazeProvider implements MetadataProvider {
             candidate.year = year;
             candidate.area = area;
             double score = TitleMatcher.score(query, title, "", year, "tv", area);
-            // TVmaze 已按别名或韩/日文原名命中时，首位候选在年份一致或非拉丁别名时兜底提分
+            double titleSimilarity = TitleMatcher.titleSimilarity(query, title, "");
+            boolean indexHit = false;
+            // 仅当输入显式标记为按别名搜索，或主/别名关键词本身是非拉丁文字时，首位候选在年份一致时兜底提分
             String alias = query.alias;
-            boolean aliasSearch = !alias.isEmpty();
-            boolean nonLatinAlias = aliasSearch ? hasHangulKana(alias) : hasHangulKana(query.searchTitle);
+            boolean aliasSearch = query.isAliasSearch();
+            boolean nonLatinAlias = aliasSearch ? hasHangulKana(alias) : hasHangulKana(query.searchKeyword());
             if (candidates.isEmpty() && (aliasSearch || nonLatinAlias)) {
                 boolean yearMatch = query.year > 0 && year > 0 && Math.abs(year - query.year) <= 1;
-                if (yearMatch || nonLatinAlias) score = Math.max(score, 90.0);
+                if (yearMatch || nonLatinAlias) {
+                    score = Math.max(score, 90.0);
+                    indexHit = true;
+                }
             }
+            candidate.titleSimilarity = titleSimilarity;
+            candidate.indexHit = indexHit;
             candidate.score = score;
             candidate.season = query.season;
             candidates.add(candidate);

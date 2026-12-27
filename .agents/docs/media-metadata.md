@@ -96,7 +96,8 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
   （`detail:v4:provider:externalId[:sN]`）与 `MediaMetadata.getSeason()`；读写详情缓存与发详情请求统一用
   有效季号（映射自带季号 > 0 就用它，否则沿用查询季号，`select()` 写入的映射季号同理），保证读写键一致。
 - 统一身份信息：`MediaIdentity`（`metadata` 包公开类）在打开详情或开始播放时由 `Vod`/播放元数据构建，
-  一次性准备清洗后的片名、季号、集号、年份，并调用 `TitleDictionary` 预取英文原名（结果写入本地别名缓存）；
+  一次性准备清洗后的片名、季号、集号、年份，并按主关键词语言调用 `TitleDictionary` 预取对应方向译名
+  （中文→外文原名或非汉字→中文译名，结果写入本地别名缓存）；
   启用 OMDb 且配置 Key 时，同时由 `ImdbDictionary` 按需预取 IMDb 编号（`getImdbId()`，缓存为 `imdb:v1`）；
   未启用 OMDb 时不自动预取，其他依赖 IMDb 的 fetcher 可在需要时调用 `ImdbDictionary`。
   IMDb 编号解析顺序为：标题/备注/站点 ID 内嵌 `tt` 编号 → OMDb 搜索（配置 Key 时）→ TMDB → TVmaze → Wikidata → 豆瓣
@@ -106,9 +107,19 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
   年份取自 `Vod.getYear()`（取不到再回退标题），与 `VodQuery` 口径一致；集号兼容 `S01E02`、`第N集`（含中文数字）、
   `EP03` 与裸数字；`prepare()` 以 `PREFETCH` 最低优先级触发预取，调用线程不做任何缓存或网络 I/O；
   字幕搜索与弹幕搜索的预填内容（片名、季、集）均取自该对象，剧集不再把「第X季」带进搜索词。
-- 多语言别名：豆瓣 `sub_title` 只要包含拉丁、韩文、假名、西里尔等可检索文字即可作为别名（纯中文译名不采用），
-  因此韩剧/日剧的中文名可解析到韩文原名或英文名；TVmaze 用别名搜索时，首位候选在年份一致或别名为非拉丁文字时
-  兜底提分（TVmaze 已按原名/别名命中），如「梦响年代」→ 韩文 `천천히 강렬하게` → TVmaze `Tantara`。
+- 双语别名与回退：`TitleDictionary` 正向解析豆瓣 `sub_title`（标题相似度 ≥ 0.9）→ Wikidata → TMDB，
+  别名需包含拉丁、韩文、假名、西里尔等可检索文字（纯中文译名不采用）；反向非汉字主关键词按
+  Wikidata 中文标签 → TMDB `zh-CN` 结果 → 豆瓣 suggest 中文标题解析，别名需含汉字且纯中文并与主关键词归一化不等。
+  解析带查询年份与媒体类型上下文（新增带 year/mediaType 重载，旧调用按 0 与空串）：豆瓣 suggest 正反向仅按条目
+  `year` 过滤（年份差 > 1 跳过；suggest 的 `type` 恒为 `movie` 不能区分剧集，不参与过滤），TMDB 结果按
+  `media_type` 与 `release_date`/`first_air_date` 年份过滤；反向 TMDB 保留原名与主关键词归一化相似度 ≥ 0.9 校验，
+  首条类型一致且年份差 ≤ 1（或任一方缺年份）的兼容结果可直接采用。
+  编排器统一双语搜索：主语言先搜，返回空或按准入规则筛不出可用候选时才用 `VodQuery.withAlias` 带别名回退一次，
+  正反向共用同一逻辑，最多两轮不递归；主语言命中时不解析别名也不发第二轮请求。
+  同一次加载或候选面板请求内的别名解析由编排器共享 single-flight，每个操作只解析一次，成功、空结果与失败结果都在本次操作内共享给所有来源，
+  避免未命中条目在主链逐个来源回退时重复走解析链或重复等待超时；跨操作仍只缓存成功与确认无别名的空结果，本次失败不持久化。
+  TVmaze 不再在 Provider 内解析别名，首位候选兜底提分改用查询上的显式别名搜索标记并记索引命中，
+  避免把仅带别名的普通查询当成别名命中；如「梦响年代」→ 韩文 `천천히 강렬하게` → TVmaze `Tantara`。
 - 类型兜底：站点分类/备注没有剧集信号但 `Vod.getFlags()` 存在多条分集时按剧集处理，避免《梦响年代》这类条目被判成电影而跳过 TVmaze；
   TvMaze 对韩文/日文假名等非拉丁原名（无论来自别名还是关键词本身）首位候选兜底提分。
 - 单季兜底：剧集未明确季号但资料源响应里只有一个正季号时（多数韩剧/迷你剧），自动按该季拉取分集资料。
@@ -116,11 +127,11 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
 - 剧照加载降级：`ImgUtil.load` 支持失败回调并在 `onResourceReady` 校验图片尺寸（<32px 视为代理占位图失败），
   Glide 使用 6 秒超时的独立 OkHttp 客户端；选集卡片另有 8 秒看门狗，请求被取消/排队/无回调时也隐藏剧照回退为固定宽度文字卡片
   （不再改宽度以免 ConstraintLayout 0dp 文本塌陷）；失败 URL 缓存 5 分钟；预取限制为前 6 张。
-- 中文转英文：`TitleDictionary` 按「豆瓣 `subject_suggest.sub_title`（标题相似度 ≥ 0.9）→ Wikidata → TMDB（有 key）」
-  解析英文原名，结果缓存为 `kind=alias`（30 天）；缓存查询与整条解析链都在后台线程执行，主线程调用零 I/O，
-  整链限时 2.5 秒（定时任务在真实结果到达时取消，回调仍用 `AtomicBoolean` 保证只回调一次）；
-  仅在 HTTP 成功且确认无译名时写 6 小时空结果负缓存，网络失败、调度器失败或未配置 TMDB Key 时不写；
-  供 TVmaze 通过 `VodQuery.withAlias` 带上英文原名（失败回落原关键词），也供字幕搜索将中文片名换成英文关键词。
+- 双向译名解析：`TitleDictionary` 正反向共用 2.5 秒整链超时与后台执行（主线程零 I/O，回调仍用 `AtomicBoolean`
+  保证只回调一次），结果缓存为 `kind=alias`（30 天）；别名键按方向与年份区分，正向 `alias:v4:out:<normalized>:<year>`、
+  反向 `alias:v4:in:<normalized>:<year>`（年份未知按 0），归一化后为空的片名不写键；仅在 HTTP 成功且确认无别名时写 6 小时空结果负缓存，
+  网络失败、调度器失败或未配置 TMDB Key 时不写；供 `MediaIdentity.prepare` 按主关键词语言与自身年份预取（媒体类型传空）、
+  编排器按查询年份与媒体类型回退，以及字幕搜索复用，字幕/弹幕等既有外部调用的正向语义保持不变。
 - TMDB：`https://api.themoviedb.org/3`，v3 `api_key` 来自设置 `tmdb_api_key`；按 `Vod.typeName`
   与标题判断 movie/tv，`/search/movie` 或 `/search/tv`（`language=zh-CN`），详情使用
   `append_to_response=credits,external_ids,release_dates,content_ratings,reviews`（电影）或
@@ -131,7 +142,8 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
 - OMDb：`https://www.omdbapi.com/`，需用户在设置中填写 `metadata_omdb_key` 并保持 `metadata_omdb_enabled` 开启，
   仅填 Key 后参与自动补全与手动候选；OMDb fetcher 与 `VodQuery.imdbId` 共享 `ImdbDictionary` 预处理结果：
   内嵌 `ttxxxxxxx` → 豆瓣 → TMDB → TVmaze → Wikidata P345 均未命中时才使用 OMDb 搜索兜底
-  （中文标题先经 `TitleDictionary` 解析英文名）；找到编号后 OMDb 直接用 `i={imdbID}&plot=full` 拉取详情，
+  （中文标题先经 `TitleDictionary` 解析英文名，别名回退已由 ImdbDictionary 内部完成，编排器不再叠加第二轮回退）；
+  找到编号后 OMDb 直接用 `i={imdbID}&plot=full` 拉取详情，
   不再依赖搜索接口返回候选，详情返回的 `imdbID` 写入 `MediaMetadata.imdbId` 并回写 `ImdbDictionary` 缓存；映射
   `Title/Plot/Poster/Year/Country/Genre/Director/Writer/Production/Actors/Runtime/Rated/imdbRating/imdbVotes`，
   IMDb 评分与票数写入 `rating/ratingCount/ratingSource="IMDb"`，无短评、无分集剧照；无 Key 不发请求。
@@ -176,11 +188,17 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
   无集数或不需要剧照的无谓请求），取 `image.normal/large/small.url` 按 `position` 升序映射为第 1..N 集
   `EpisodeInfo` 剧照，图片地址追加 `@Referer=https://m.douban.com/` 规避豆瓣图床 418；
   照片请求失败或为空只忽略剧照增强，不阻塞基础详情与其他增强请求。增强结果随详情缓存复用，二次打开不再重复请求。
-- 匹配：标题繁简与符号归一化（复用 `Trans.t2s` 或项目已有工具），去除“第X季/第X集/HD/国语”等尾缀；
+- 匹配：标题繁简与符号归一化（复用 `Trans.t2s` 或项目已有工具，并在归一化时先 NFD 分解剔除组合音标再 NFC 合成，
+  使 Pokémon 与 Pokemon 等价且不分解韩文音节、不做音译），去除“第X季/第X集/HD/国语”等尾缀；
   中文字幕类字样排在「中字」之前剔除，避免残留单字；hd/bd/1080p/720p/480p/2160p/4k/8k/tc/ts 等拉丁缩写
   按词边界剔除，不会把 The Witcher、Watchmen 这类单词从中间切开；
-  评分加权标题相似度（同时看标题与英文原名）、年份差、类型与地区；低于阈值返回 null；命中后缓存 `provider + externalId`
-  映射，后续直接拉详情。
+  评分加权标题相似度（同时看标题与英文原名）、年份差、类型与地区；命中后缓存 `provider + externalId` 映射，后续直接拉详情。
+- 匹配可信度与准入：各 Provider 在算分处写入 `MetadataCandidate.titleSimilarity`（主标题与别名分别对照候选标题、原名的最高归一化相似度，
+  AniList 取全部标题最大值，OMDb 按查询词写入），TVmaze 在别名/非拉丁兜底提分时另记 `indexHit`；
+  准入规则为主链 `pickCandidate` 与候选面板 `hasCandidateAtThreshold` 共用：IMDb 编号一致直接采用，否则需综合分 ≥ `MATCH_THRESHOLD`（52）
+  且（`titleSimilarity` ≥ 0.55 或带 `indexHit`）。元数据加分只参与排序，不能把低标题相似度候选抬过门槛；无可用候选时照常触发别名回退。
+  用户手动选择的候选写入锁与映射时赋予可信置信度（`score=100`、`titleSimilarity=1.0`、`indexHit=true`），确保后续准入校验通过。
+  别名轮选中候选额外要求年份不冲突（双方年份 > 0 时差值 ≤ 1）且媒体类型一致（缺失视为不冲突），不满足视为该轮无结果继续下一来源。
 - 图片缺失时返回 null，由 UI 回退 `Vod.getPic()`；简介为空时回退 `Vod.getContent()`。
 
 ### 自动汉化
@@ -272,7 +290,7 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
 - 合并规则：分集按集号 `mergeEpisodes` 合并，绝不整表覆盖——保留主源已有集标题、剧照与播出日期，只补缺失字段，
   主源已有剧照不被次源覆盖，次源多出的集号按顺序追加；聚合补位的分集合并与增强合并同样走按集号合并。
 - 结果更新：有变化时写入主源详情缓存并回调 UI（`VideoActivity` 更新 `Episode.still/title`、重新预取首批剧照并触发状态提示）；
-  无变化或失败的来源写 `stills-miss:v1:<provider>:<queryKey>` 1 小时短期未命中（与主流程 `miss:v4` 分离，不影响常规匹配），
+  无变化或失败的来源写 `stills-miss:v1:<provider>:<queryKey>` 1 小时短期未命中（与主流程 `miss:v5` 分离，不影响常规匹配），
   失败保持无剧照降级不反复请求；失败来源记入来源失败记录但不触发「补全失败」提示，12 秒看门狗兜底，
   被取消/超时后不再写回缓存。
 
@@ -321,22 +339,31 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
 - Room 新表 `MediaMetadataCache` 或等价实现，字段至少包含：`cacheKey` 主键、`provider`、
   `externalId`、`payloadJson`、`fetchedAt`、`expiresAt`。数据库版本递增并提供 Migration，
   不得清空既有 History/Keep/Site/Config 表；缓存表不参与备份恢复。
-- 详情缓存键带版本号 `DETAIL_VERSION`（当前 v10；map/search 保持 v3，miss 升至 v4，alias 保持 v2），解析或字段变化时统一递增让旧缓存失效重拉；
+- 详情缓存键带版本号 `DETAIL_VERSION`（当前 v10；map 保持 v3；search 为 v5、miss 为 v5、alias 为 v4），解析或字段变化时统一递增让旧缓存失效重拉；
   另有两类辅助键：`preferred:<queryKey>`（指定源重试成功后的主源偏好，随详情 TTL 过期，绝不永久锁定）与
   `stills-miss:v1:<provider>:<queryKey>`（剧照回退短期未命中，1 小时，与主流程 `miss` 分离，不影响常规匹配）；
-  `DetailDto` 与候选缓存 `CandidateDto` 均包含 `imdbId` 字段，旧缓存缺失该字段时解析为空串保持兼容。
+  `DetailDto` 与候选缓存 `CandidateDto` 均包含 `imdbId` 字段，旧缓存缺失该字段时解析为空串保持兼容；
+  候选与映射 `CandidateDto` 新增 `titleSimilarity` 与 `indexHit` 字段，旧缓存缺失时按不可信（0/false）处理。
+- 搜索与未命中键按 `queryKey`、方向与实际关键词区分：搜索键 `search:v5:<provider>:<queryKey>:<direction>:<keywordHash>`，
+  未命中键 `miss:v5:<provider>:<queryKey>:<direction>:<keywordHash>`；`direction` 为 `main`（主语言）或 `alias`（别名回退），
+  `keywordHash` 取实际发送关键词归一化结果的 SHA-256 前 8 字节十六进制，主语言未命中不误伤别名结果；
+  `clearProviderQuery` 与刷新准备按来源与 `queryKey` 前缀同时清理两种方向的 search/miss 键，由 Room `deleteByPrefix` 直接按前缀删除，
+  不把整表读入内存。
 - 缓存策略：内存 L1（按 key 的短时 Map）+ Room L2；详情 TTL 默认 14 天（可在设置中调整，最大 180 天），
   搜索结果 TTL 24 小时，搜索与详情的空结果缓存 1 小时（`miss:` 键）；译名别名缓存 30 天，
   仅在各源 HTTP 成功且确认无译名时写 6 小时空结果；IMDb 编号缓存 `imdb:v1` 30 天，
   仅在所有已尝试来源成功且确认无编号时写 6 小时空结果，详情解析到的编号实时回填；支持过期后先返回旧值再后台刷新（stale-while-revalidate）。
-- 归一化后片名为空的别名键不写缓存（`aliasKey` 返回 null），不同纯符号片名不会共用同一个 `alias:` 键。
+- 归一化后片名为空的别名键不写缓存（`aliasKey` 返回 null），同名不同年使用不同的 `alias:v4:<direction>:<normalized>:<year>` 键；
+  单次操作内的别名解析共享结果不改变跨操作的别名缓存规则，取消/丢弃任务后回退结果不再回调也不写任务缓存。
 - 手动锁定：`kind=lock`、键 `lock:<queryKey>`，不过期；自动匹配、刷新均优先使用锁定条目且不回退其它源，
   直到用户重新选择或清空缓存。
 - 请求调度：指定源重试、聚合补位与剧照回退的全部请求都经同一 `RequestScheduler`，不得绕过；每个 Provider 独立令牌桶与单并发（TMDB 4 req/s、TVmaze 2 req/s、Douban/AniList/OMDb 0.5 req/s），
-  全局队列优先级为当前观看 > 手动刷新 > 预取（`MediaIdentity.prepare()` 预取英文原名走最低的 `PREFETCH`）；
+  全局队列优先级为当前观看 > 手动刷新 > 预取（`MediaIdentity.prepare()` 预取对应方向译名走最低的 `PREFETCH`）；
   请求连接/读取超时 8 秒；429 遵循 `Retry-After`，
   5xx/超时指数退避加抖动，最多重试 2 次；连续失败触发 30 秒熔断，401/403 无效 Key 或拒绝访问与 418/451 反爬拦截直接计入本 Provider 熔断；
-  相同 key single-flight。Glide 图片加载独立限制为全局 8 并发、单 Host 4 并发，避免头像与剧照突发请求。
+  相同 key single-flight；各 Provider 搜索调度键带实际归一化关键词（`search:<queryKey>:<normalizedKeyword>`），
+  别名解析沿用 `alias:<keyword>`，同一条目两轮关键词不会互相顶掉 single-flight。
+  Glide 图片加载独立限制为全局 8 并发、单 Host 4 并发，避免头像与剧照突发请求。
 - 未配置 TMDB Key 时跳过 TMDB，不得用空 Key 发起请求；Bangumi 请求失败不得影响详情页其它数据。
 
 ### 设置项
@@ -407,6 +434,14 @@ TMDB 与 OMDb 为可选高优先源，仅在用户填写各自 API Key 且开关
 - 剧集标题带季号（如「嗜血法医 第八季」）时，TMDB/TVmaze 命中后详情换成该季的简介、海报与首播年；
   美剧中文名能经 Wikidata 转英文原名在 TVmaze 命中（网络不可达时回落原关键词）；
   候选面板各源结果先回先显，不用等最慢的源。
+- 双语互查：中文片名可在 TVmaze、AniList 等外文索引来源经别名命中；英文或外文片名可在豆瓣、Bangumi、Wikidata 经中文别名命中；
+  主语言已命中时不发第二轮搜索与别名解析请求；同一次加载/面板请求的别名解析只执行一次并在各来源间共享结果；
+  两轮全失败才记失败来源，主语言失败但别名成功按成功处理，取消或丢弃任务不写搜索/未命中缓存也不回调。
+- 置信度准入：综合分过 52 但标题相似度低于 0.55（且无 IMDb 一致或索引命中标记）的候选不被采用，并触发别名回退；
+  主链与面板判定一致；别名轮候选年份差超过 1 或类型冲突时不被采用；
+  同名不同年条目解析到不同别名并按年份分缓存；英文别名查询（如非原名的常见英文译名）可经 TMDB 首条年份/类型校验或 Wikidata/豆瓣拿到中文别名。
+- 同一 `queryKey` 的主语言与别名搜索/未命中缓存互不覆盖，清除或刷新该来源时两种方向一并清理；
+  候选面板中英文同一条目只展示一次，同分时主语言命中排在前面且不被别名命中压过。
 - Bangumi/AniList 对动画条目有效，TVmaze 对剧集有效，豆瓣与 Wikidata 作为中文条目兜底；相同条目二次打开命中缓存不再发网络请求；设置中可清缓存、关自动补全、
   调缓存天数；IMDb 编号按内嵌编号 → OMDb 搜索 → TMDB → TVmaze → Wikidata → 豆瓣顺序解析，
   任一来源详情拿到的编号回写缓存供 OMDb 等后续 fetcher 复用；OMDb 达到本地每日额度上限或 Key 无效后短路停止请求；

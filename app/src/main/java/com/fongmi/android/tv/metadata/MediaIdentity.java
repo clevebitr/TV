@@ -122,19 +122,30 @@ public final class MediaIdentity {
         return 0;
     }
 
-    /** 预取英文原名与 IMDb 编号：以最低优先级在后台解析并回填，调用线程不做任何 I/O。 */
+    /** 按主关键词语言预取对应方向译名（中文→外文或非汉字→中文）与 IMDb 编号，调用线程不做任何 I/O。 */
     public MediaIdentity prepare() {
         if (title.isEmpty()) return this;
         synchronized (this) {
             if (prepareStarted) return this;
             prepareStarted = true;
         }
-        TitleDictionary.resolve(title, RequestScheduler.Priority.PREFETCH, english -> {
-            if (english != null && !english.isEmpty()) englishTitle = english;
-            // 只有启用 OMDb 时才自动预取 IMDb 编号；其他 fetcher 需要时按需调用 ImdbDictionary
-            if (MediaMetadataSetting.isOmdbEnabled() && !MediaMetadataSetting.getOmdbKey().isEmpty()) prepareImdb();
-        });
+        if (TitleDictionary.containsCjk(title)) {
+            TitleDictionary.resolve(title, year, "", RequestScheduler.Priority.PREFETCH, english -> {
+                if (english != null && !english.isEmpty()) englishTitle = english;
+                prepareImdbIfNeeded();
+            });
+        } else {
+            // 非汉字标题不写入英文原名字段，仅预热反向中文别名缓存
+            TitleDictionary.resolveReverse(title, year, "", RequestScheduler.Priority.PREFETCH, chinese -> {
+            });
+            prepareImdbIfNeeded();
+        }
         return this;
+    }
+
+    private void prepareImdbIfNeeded() {
+        // 只有启用 OMDb 时才自动预取 IMDb 编号；其他 fetcher 需要时按需调用 ImdbDictionary
+        if (MediaMetadataSetting.isOmdbEnabled() && !MediaMetadataSetting.getOmdbKey().isEmpty()) prepareImdb();
     }
 
     private void prepareImdb() {

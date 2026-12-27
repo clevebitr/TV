@@ -64,8 +64,9 @@ final class DoubanProvider implements MetadataProvider {
             callback.onResult(Collections.emptyList(), true);
             return;
         }
+        String keyword = query.searchKeyword();
         HttpUrl url = base.newBuilder()
-                .addQueryParameter("q", query.searchTitle.isEmpty() ? query.title : query.searchTitle)
+                .addQueryParameter("q", keyword)
                 .build();
         Request request = new Request.Builder()
                 .url(url)
@@ -73,7 +74,7 @@ final class DoubanProvider implements MetadataProvider {
                 .header("Referer", "https://movie.douban.com/")
                 .header("Accept", "application/json")
                 .build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
+        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
             if (failed || body == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -478,6 +479,7 @@ final class DoubanProvider implements MetadataProvider {
             candidate.year = year;
             candidate.area = "";
             // 把已解析的 sub_title 当英文原名一并参与评分，英文片名也能命中
+            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, candidate.originalTitle);
             candidate.score = TitleMatcher.score(query, title, candidate.originalTitle, year, type, "");
             candidate.season = query.season;
             candidates.add(candidate);

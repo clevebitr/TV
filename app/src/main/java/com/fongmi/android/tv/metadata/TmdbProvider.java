@@ -77,14 +77,14 @@ final class TmdbProvider implements MetadataProvider {
             callback.onResult(Collections.emptyList(), true);
             return;
         }
-        String keyword = query.searchTitle.isEmpty() ? query.title : query.searchTitle;
+        String keyword = query.searchKeyword();
         HttpUrl url = base.newBuilder()
                 .addQueryParameter("api_key", apiKey)
                 .addQueryParameter("language", "zh-CN")
                 .addQueryParameter("query", keyword)
                 .build();
         Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
-        RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
+        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
             if (failed || body == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -253,6 +253,7 @@ final class TmdbProvider implements MetadataProvider {
             candidate.originalTitle = original;
             candidate.year = year;
             candidate.area = area;
+            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, original);
             candidate.score = TitleMatcher.score(query, title, original, year, type, area);
             candidate.season = query.season;
             candidates.add(candidate);

@@ -112,14 +112,15 @@ final class AniListProvider implements MetadataProvider {
 
     @Override
     public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
+        String keyword = query.searchKeyword();
         JsonObject variables = new JsonObject();
-        variables.addProperty("search", query.searchTitle.isEmpty() ? query.title : query.searchTitle);
+        variables.addProperty("search", keyword);
         Request request = graphRequest(SEARCH_QUERY, variables);
         if (request == null) {
             callback.onResult(Collections.emptyList(), true);
             return;
         }
-        RequestScheduler.get().enqueue(ID, "search:" + query.key, priority, request, (body, failed) -> {
+        RequestScheduler.get().enqueue(ID, "search:" + query.key + ":" + TitleMatcher.normalize(keyword), priority, request, (body, failed) -> {
             if (failed || body == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -199,6 +200,7 @@ final class AniListProvider implements MetadataProvider {
             candidate.originalTitle = original;
             candidate.year = year;
             candidate.area = area;
+            candidate.titleSimilarity = bestTitleSimilarity(query, titles);
             candidate.score = bestScore(query, titles, year, mediaType, area);
             candidate.season = query.season;
             candidates.add(candidate);
@@ -362,6 +364,12 @@ final class AniListProvider implements MetadataProvider {
     private static String mediaType(JsonObject media) {
         String format = JsonSupport.str(media, "format").toUpperCase(Locale.ROOT);
         return format.equals("MOVIE") ? "movie" : "tv";
+    }
+
+    private static double bestTitleSimilarity(VodQuery query, List<String> titles) {
+        double best = 0;
+        for (String title : titles) best = Math.max(best, TitleMatcher.titleSimilarity(query, title, ""));
+        return best;
     }
 
     private static double bestScore(VodQuery query, List<String> titles, int year, String mediaType, String area) {

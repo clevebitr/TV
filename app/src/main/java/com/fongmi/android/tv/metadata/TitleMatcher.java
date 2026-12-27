@@ -13,6 +13,8 @@ import java.util.regex.Pattern;
 final class TitleMatcher {
 
     static final double MATCH_THRESHOLD = 52.0;
+    /** 标题相似度准入下限：低于该值且无索引命中标记的候选不得仅靠元数据加分跨过门槛。 */
+    static final double TITLE_SIMILARITY_FLOOR = 0.55;
 
     private static final Pattern SEASON_CN = Pattern.compile("第\\s*([0-9]+|[一二三四五六七八九十百零两]+)\\s*季");
     private static final Pattern SEASON_EN = Pattern.compile("(?i)season\\s*(\\d{1,2})");
@@ -99,9 +101,25 @@ final class TitleMatcher {
     static String normalize(String raw) {
         String text = clean(raw);
         if (text.isEmpty()) return "";
+        text = stripCombiningMarks(text);
         text = text.toLowerCase(Locale.ROOT);
         text = text.replaceAll("[^\\p{L}\\p{N}]+", "");
         return text;
+    }
+
+    /** 先 NFD 分解剔除组合音标再 NFC 合成，使 Pokémon 与 Pokemon 等价，同时保留韩文音节。 */
+    private static String stripCombiningMarks(String text) {
+        String decomposed = Normalizer.normalize(text, Normalizer.Form.NFD);
+        StringBuilder builder = new StringBuilder(decomposed.length());
+        for (int i = 0; i < decomposed.length(); ) {
+            int codePoint = decomposed.codePointAt(i);
+            int type = Character.getType(codePoint);
+            if (type != Character.NON_SPACING_MARK && type != Character.COMBINING_SPACING_MARK && type != Character.ENCLOSING_MARK) {
+                builder.appendCodePoint(codePoint);
+            }
+            i += Character.charCount(codePoint);
+        }
+        return Normalizer.normalize(builder.toString(), Normalizer.Form.NFC);
     }
 
     static String searchTitle(String raw) {
@@ -187,14 +205,20 @@ final class TitleMatcher {
         };
     }
 
-    static double score(VodQuery query, String candidateTitle, String candidateOriginalTitle, int candidateYear, String candidateMediaType, String candidateArea) {
-        String queryNorm = query.normalizedTitle;
+    /** 标题可信度：主标题与别名分别对照候选标题、原名的最高归一化相似度，口径与计分相同。 */
+    static double titleSimilarity(VodQuery query, String candidateTitle, String candidateOriginalTitle) {
+        String queryNorm = query == null ? "" : query.normalizedTitle;
         double titleSim = similarity(queryNorm, normalize(candidateTitle));
         if (candidateOriginalTitle != null && !candidateOriginalTitle.isEmpty()) titleSim = Math.max(titleSim, similarity(queryNorm, normalize(candidateOriginalTitle)));
-        if (query.aliasNormalized != null && !query.aliasNormalized.isEmpty()) {
+        if (query != null && query.aliasNormalized != null && !query.aliasNormalized.isEmpty()) {
             titleSim = Math.max(titleSim, similarity(query.aliasNormalized, normalize(candidateTitle)));
             if (candidateOriginalTitle != null && !candidateOriginalTitle.isEmpty()) titleSim = Math.max(titleSim, similarity(query.aliasNormalized, normalize(candidateOriginalTitle)));
         }
+        return titleSim;
+    }
+
+    static double score(VodQuery query, String candidateTitle, String candidateOriginalTitle, int candidateYear, String candidateMediaType, String candidateArea) {
+        double titleSim = titleSimilarity(query, candidateTitle, candidateOriginalTitle);
         double score = titleSim * 100.0;
 
         // 分季条目：季号相同加分，不同重罚；有季号的查询优先命中带季号的条目
