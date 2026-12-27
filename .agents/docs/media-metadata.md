@@ -6,7 +6,7 @@
 结果缓存到本地 Room，并对所有外部请求统一限流、去重、重试与熔断。免 Key 源默认启用：
 Bangumi、AniList（动画）、TVmaze（剧集）、Wikidata/维基（通用兜底）、豆瓣非官方接口（中文资料）；
 TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文源结果在写入缓存前自动汉化
-（标题、简介、类型），人名保留原文。移动端详情页使用补全结果升级展示，TV 端不接入详情页 UI 与相关渲染。
+（简介、类型），标题与人名保留原文。移动端详情页使用补全结果升级展示，TV 端不接入详情页 UI 与相关渲染。
 
 ## 目录
 
@@ -64,7 +64,8 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
     与来源正常返回但无结果区分开。
   - `public void select(Vod vod, MediaCandidate candidate, Callback callback)`：写入手动锁定与映射后拉详情。
   - `public void cancel(Object tag)`（可选实现，供页面销毁释放回调）。
-  - `public interface Callback { void onResult(@Nullable MediaMetadata metadata); }`、
+  - `public interface Callback { void onResult(@Nullable MediaMetadata metadata); default void onSupplementing(); default void onSupplementFinished(); }`、
+  `onSupplementing/onSupplementFinished` 用于详情页在多源聚合补位阶段展示与收起状态提示；
     `public interface CandidatesCallback { void onResult(List<MediaCandidate> candidates); }`
 - 数据层不得在 `Vod` 上写回网络结果，UI 展示时自行与 `Vod` 现有字段合并：百科字段优先用于展示，
   缺失时回退 `Vod.getName/getYear/getArea/getTypeName/getDirector/getActor/getContent/getPic`。
@@ -126,10 +127,14 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
 - 豆瓣（非官方）：`movie.douban.com/j/subject_suggest?q=` 搜索（候选的 `originalTitle` 取 `sub_title` 并参与标题评分），`m.douban.com/rexxar/api/v2/{movie|tv}/{id}`
   取详情，需移动端 UA 与 `Referer`；接口无官方保障，失败时交由后续源处理。
   详情成功后再取其 `/{movie|tv}/{id}/interests?count=5&order_by=hot` 作为热门短评，
-  短评请求失败或解析为空只回落为空列表，不影响详情返回；对于包含非中国地区且演员名为中文的条目，
-  再取 `/{movie|tv}/{id}/celebrities` 读取 `latin_name`、`character` 与头像，中文名与拉丁原名以
+  短评请求失败或解析为空只回落为空列表，不影响详情返回；演员列表非空时取
+  `/{movie|tv}/{id}/celebrities` 读取 `latin_name`、`character` 与头像，中文名与拉丁原名以
   `CastMember.name / CastMember.originalName` 分开保存并在演员卡片分两行展示，原生英文名不重复对照；
-  演职员表请求失败时保留基础详情演员列表，国产片跳过该额外请求。
+  演职员表请求失败时保留基础详情演员列表。豆瓣海报、演员头像与剧照统一追加
+  `@Referer=https://m.douban.com/`，避免 `*.doubanio.com` 因缺少站内 Referer 返回 418。剧集详情额外请求
+  `/{tv}/{id}/photos?start=0&count=min(episodes_count,50)`，取 `image.normal/large/small.url` 按 `position`
+  升序映射为第 1..N 集 `EpisodeInfo` 剧照，图片地址追加 `@Referer=https://m.douban.com/` 规避豆瓣图床 418；
+  照片请求失败或为空只回落为空剧照列表，不阻塞基础详情与其他增强请求。
 - 匹配：标题繁简与符号归一化（复用 `Trans.t2s` 或项目已有工具），去除“第X季/第X集/HD/国语”等尾缀；
   中文字幕类字样排在「中字」之前剔除，避免残留单字；hd/bd/1080p/720p/480p/2160p/4k/8k/tc/ts 等拉丁缩写
   按词边界剔除，不会把 The Witcher、Watchmen 这类单词从中间切开；
@@ -139,9 +144,9 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
 
 ### 自动汉化
 
-- `MetadataTranslator` 在详情写入缓存前处理：标题与简介走 MyMemory 免 Key 接口
-  （`api.mymemory.translated.net/get`，`langpair=en|zh-CN`），类型优先查内置英文→中文词典，
-  未命中再走同一接口；导演、编剧、演员、公司等人名与专有名词保留原文。
+- `MetadataTranslator` 在详情写入缓存前处理：简介与未命中词典的类型走 MyMemory 免 Key 接口
+  （`api.mymemory.translated.net/get`，`langpair=en|zh-CN`），类型优先查内置英文→中文词典；
+  标题不参与自动翻译，导演、编剧、演员、公司等人名与专有名词同样保留原文。
 - 仅在文本"含拉丁字母且不含汉字"时翻译；长简介按段落与 450 字符分块串行请求后拼接；
   请求失败或返回额度警告时保留原文，不影响详情返回。
 - 翻译结果随 `MediaMetadata` 一并写入 Room 详情缓存，同一 `provider + externalId` 只翻一次；
@@ -184,17 +189,25 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
   `ImgUtil.prefetch` 预热 Glide 磁盘缓存。
 - 只有查询明确带季号时，TMDB 季接口响应里的 `episodes[]`（`episode_number`/`name`/`still_path`/`air_date`）
   与 TVmaze `/seasons/{id}/episodes` 会解析为 `EpisodeInfo` 并写入 `MediaMetadata.getEpisodes()`，
-  随详情缓存序列化（`MetadataTranslator.rebuild` 需同步复制该字段）。
+  随详情缓存序列化（`MetadataTranslator.rebuild` 需同步复制该字段）；豆瓣剧集则按条目相册
+  `/tv/{id}/photos` 的 `position` 顺序映射前 N 张剧照作为分集剧照，充当无 TMDB/季级接口时的兜底。
 - `VideoActivity` 按爬虫集对象的 `Episode.getNumber()` 与分集集号匹配，把剧照 URL 与剧集标题写入
   `Episode.still / Episode.title`（参与 Parcel 传递），匹配不到或资料未命中时保持空值。
+  首批剧照预取改为带完成回调的 `ImgUtil.prefetch(url, onComplete)`，VIDEO 页据此在影视资料区显示「正在加载剧照…」状态并挂 8 秒看门狗，完成或超时后收起。
 - 手机端横向选集条、选集弹窗网格与侧边列表统一改为卡片：16:9 剧照（`ImgUtil` 加载，缺失时隐藏）
   + 爬虫集名为主标题 + 资料集名为副标题；无剧照且无副标题时横向卡片回退为紧凑文字按钮。
+  剧照框内叠加载入指示器，成功后由 `ImgUtil.load` 的 `onLoaded` 回调收起并请求重新布局；
+  含剧照卡片的选集列表不使用 `setHasFixedSize(true)`，资料到达后立即按新卡片高度重排。
 
 ### 加载状态提示
 
 - 详情页影视资料区顶部提供 `statusRow`：加载时显示进度圈与「正在加载影视资料…」，
-  未命中时显示「未找到匹配的影视资料，点击重试」，点击后以 `MANUAL` 优先级重新请求；
-  自动补全关闭时不显示提示。已有缓存结果时不再显示加载态。
+  主源返回后若进入后台多源聚合补位则切换为「正在多源补齐影视资料…」直至聚合结束；
+  首批剧照预取期间显示「正在加载剧照…」；未命中时显示「未找到匹配的影视资料，点击重试」，
+  点击后以 `MANUAL` 优先级重新请求；自动补全关闭时不显示提示。状态按
+  初始加载/刷新 → 多源补位 → 剧照预取的优先级在 `updateMetadataStatus` 中统一收敛。
+- 手机端资料区底部将「选择资料」「刷新」从署名行右侧移到署名上方独立右对齐按钮行，
+  扩大点击区域与间距；平板 `layout-w600dp*` 保持原有署名行并排布局。
 - 资料区底部的 `footerRow` 展示署名与「刷新」「选择资料」按钮，长按资料区（含署名文本）或点击刷新按钮
   都会以 `MANUAL` 优先级重拉当前主源详情并重新聚合补位（不换源），并显示「正在刷新影视资料…」状态；刷新失败回到重试提示。
 - 未匹配时自动弹出 `MetadataSelectDialog`（每个条目自动弹一次，刷新后允许再弹），点击「选择资料」随时可再次打开；
@@ -206,17 +219,18 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
 - Room 新表 `MediaMetadataCache` 或等价实现，字段至少包含：`cacheKey` 主键、`provider`、
   `externalId`、`payloadJson`、`fetchedAt`、`expiresAt`。数据库版本递增并提供 Migration，
   不得清空既有 History/Keep/Site/Config 表；缓存表不参与备份恢复。
-- 详情缓存键带版本号 `DETAIL_VERSION`（当前 v6；map/search/miss 保持 v3，alias 保持 v2），解析或字段变化时统一递增让旧缓存失效重拉。
+- 详情缓存键带版本号 `DETAIL_VERSION`（当前 v9；map/search/miss 保持 v3，alias 保持 v2），解析或字段变化时统一递增让旧缓存失效重拉。
 - 缓存策略：内存 L1（按 key 的短时 Map）+ Room L2；详情 TTL 默认 14 天（可在设置中调整，最大 180 天），
   搜索结果 TTL 24 小时，搜索与详情的空结果缓存 1 小时（`miss:` 键）；译名别名缓存 30 天，
   仅在各源 HTTP 成功且确认无译名时写 6 小时空结果；支持过期后先返回旧值再后台刷新（stale-while-revalidate）。
 - 归一化后片名为空的别名键不写缓存（`aliasKey` 返回 null），不同纯符号片名不会共用同一个 `alias:` 键。
 - 手动锁定：`kind=lock`、键 `lock:<queryKey>`，不过期；自动匹配、刷新均优先使用锁定条目且不回退其它源，
   直到用户重新选择或清空缓存。
-- 请求调度：每个 Provider 独立令牌桶与单并发（建议 TMDB 4 req/s、Bangumi 1 req/s），
+- 请求调度：每个 Provider 独立令牌桶与单并发（TMDB 4 req/s、TVmaze 2 req/s、Douban/AniList 0.5 req/s），
   全局队列优先级为当前观看 > 手动刷新 > 预取（`MediaIdentity.prepare()` 预取英文原名走最低的 `PREFETCH`）；
   请求连接/读取超时 8 秒；429 遵循 `Retry-After`，
-  5xx/超时指数退避加抖动，最多重试 2 次；连续失败触发短时熔断；相同 key single-flight。
+  5xx/超时指数退避加抖动，最多重试 2 次；连续失败触发 30 秒熔断，403/418/451 反爬拦截直接计入熔断；
+  相同 key single-flight。Glide 图片加载独立限制为全局 8 并发、单 Host 4 并发，避免头像与剧照突发请求。
 - 未配置 TMDB Key 时跳过 TMDB，不得用空 Key 发起请求；Bangumi 请求失败不得影响详情页其它数据。
 
 ### 设置项
@@ -248,8 +262,9 @@ TMDB 保留为可选高优先源，仅在用户填写 API Key 后参与。英文
   `genresEmpty`、`castEmpty`、`commentsEmpty` 与统一占位样式。
 - 目标：移动端视频详情页（竖屏单栏与 `layout-w600dp-land` 双栏 infoPanel）升级，风格克制高级：
   沿用白字深底、Material 3 控件、现有圆角/描边资源与 16dp 边距；不做夸张动效、不使用外部新库。
-- 展示内容：标题与年份/地区/类型元信息（标题经过翻译或与原名不同时，右侧以灰字单行展示原名对照，
-  原生英文同名不重复显示）、评分（分数 + 来源）、导演、编剧、制片公司、演员
+- 展示内容：标题与年份/地区/类型元信息（标题始终优先显示爬虫源名称，不因资料补全而被覆盖；
+  原名对照缺失时回落资料标题，继续在宽屏双栏标题右侧、手机竖屏标题下方独立一行以灰字展示，
+  与爬虫名重复时隐藏）、评分（分数 + 来源）、导演、编剧、制片公司、演员
   （姓名与角色，水平滚动或网格，不抢选集区）、短评、简介（超长可展开/收起）、来源署名。
 - 短评区位于演员区与署名行之间，默认只显示前 2 条，超过时由尾部按钮在「展开全部短评/收起」间切换；
   单条展示星级、作者、正文（最多 4 行）、日期与有用数，切换条目时回到折叠态。

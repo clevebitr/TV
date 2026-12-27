@@ -150,9 +150,12 @@ import com.github.catvod.utils.UriUtil;
 import org.greenrobot.eventbus.Subscribe;
 import org.greenrobot.eventbus.ThreadMode;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, MetadataSelectDialog.Listener, SyncPlayManager.Listener {
 
@@ -161,6 +164,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private VodPlaybackController mVod;
 
     private static final long SOURCE_SWITCH_GUARD = 15000;
+    private static final long STILLS_WATCHDOG_MS = 8000L;
     private static final int COMMENT_PREVIEW = 2;
 
     private String pendingEpisode;
@@ -185,6 +189,21 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private boolean mMetadataSelectShown;
     private GenreAdapter mGenreAdapter;
     private int metadataRequestToken;
+    private boolean metadataLoading;
+    private int metadataLoadingText;
+    private boolean metadataSupplementing;
+    private boolean metadataStillsLoading;
+    private boolean metadataNotFound;
+    private int stillsBatch;
+    private int stillsPending;
+    private String stillsKey = "";
+    private final Runnable mStillsWatchdog = () -> {
+        if (!metadataStillsLoading) return;
+        stillsBatch++;
+        stillsPending = 0;
+        metadataStillsLoading = false;
+        updateMetadataStatus();
+    };
     private View mPanelHandle;
     private float mPanelRatio;
     private float mPanelDragStartX;
@@ -195,6 +214,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private com.fongmi.android.tv.metadata.MediaMetadata mCurrentMetadata;
     private String playbackDescription = "";
     private String artworkUrl = "";
+    private String mPrimaryTitle = "";
 
     private final SyncPlayManager.EpisodeHandler syncEpisodeHandler = new SyncPlayManager.EpisodeHandler() {
 
@@ -887,7 +907,6 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             mBinding.episode.addItemDecoration(mEpisodeDecoration);
             if (mBinding.episode instanceof MaxHeightRecyclerView maxHeightRecycler) maxHeightRecycler.setMaxHeight(ResUtil.dp2px(188));
         } else {
-            mBinding.episode.setHasFixedSize(true);
             mBinding.episode.addItemDecoration(new SpaceItemDecoration(8));
         }
         mBinding.episode.setAdapter(mEpisodeAdapter = new EpisodeAdapter(this, ViewType.HORI));
@@ -1214,6 +1233,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mCurrentMetadata = null;
         mCommentsExpanded = false;
         mMetadataSelectShown = false;
+        stillsKey = "";
         MediaIdentity.of(item).prepare();
         renderDetailContent(item, null);
         startMetadataLoad(item);
@@ -1230,12 +1250,18 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             mCommentsExpanded = false;
             mMetadataSelectShown = false;
             playbackDescription = "";
+            stillsKey = "";
         }
         mCurrentVod = item;
         MediaIdentity.of(item).prepare();
         renderDetailContent(item, mCurrentMetadata);
-        if (mCurrentMetadata == null) startMetadataLoad(item);
-        else loadMetadata(item);
+        if (mCurrentMetadata == null) {
+            startMetadataLoad(item);
+        } else {
+            resetMetadataRequestState();
+            updateMetadataStatus();
+            loadMetadata(item);
+        }
     }
 
     private void renderVodMetadata(String name, String pic) {
@@ -1253,18 +1279,22 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     public void renderFallbackName(String name) {
         getIntent().putExtra("name", name);
-        mBinding.name.setText(name);
-        renderOriginalName(name, "");
+        renderTitle(name, "", "");
     }
 
-    /** 标题有翻译或原名与显示名不同时，在右侧用灰字展示原名对照；原生英文同名不重复显示。 */
-    private void renderOriginalName(String title, @Nullable String originalTitle) {
+    /** 标题始终优先显示爬虫名，不因资料补全覆盖；原名对照缺失时回落资料标题，重复则不显示。 */
+    private void renderTitle(@Nullable String siteTitle, @Nullable String metadataTitle, @Nullable String originalTitle) {
+        String primary = siteTitle == null ? "" : siteTitle.trim();
+        String meta = metadataTitle == null ? "" : metadataTitle.trim();
         String original = originalTitle == null ? "" : originalTitle.trim();
-        String shown = title == null ? "" : title.trim();
-        boolean visible = !original.isEmpty() && !original.equalsIgnoreCase(shown) && mBinding.originalName != null;
+        if (primary.isEmpty()) primary = meta;
+        if (original.isEmpty() && !meta.equalsIgnoreCase(primary)) original = meta;
+        mPrimaryTitle = primary;
+        mBinding.name.setText(primary);
+        boolean showOriginal = !original.isEmpty() && !original.equalsIgnoreCase(primary) && mBinding.originalName != null;
         if (mBinding.originalName == null) return;
-        mBinding.originalName.setText(visible ? original : "");
-        mBinding.originalName.setVisibility(visible ? View.VISIBLE : View.GONE);
+        mBinding.originalName.setText(showOriginal ? original : "");
+        mBinding.originalName.setVisibility(showOriginal ? View.VISIBLE : View.GONE);
     }
 
     @Override
@@ -1457,22 +1487,63 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (item == null) return;
         final int token = ++metadataRequestToken;
         final Vod target = item;
-        MediaMetadataService.get().load(item, metadata -> {
-            if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
-            if (mCurrentVod != target) return;
-            applyMetadataResult(target, metadata);
-        });
+        MediaMetadataService.get().load(item, metadataCallback(token, target));
+    }
+
+    private MediaMetadataService.Callback metadataCallback(int token, Vod target) {
+        return new MediaMetadataService.Callback() {
+            @Override
+            public void onResult(@Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+                if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
+                if (mCurrentVod != target) return;
+                applyMetadataResult(target, metadata);
+            }
+
+            @Override
+            public void onSupplementing() {
+                if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
+                if (mCurrentVod != target) return;
+                metadataSupplementing = true;
+                updateMetadataStatus();
+            }
+
+            @Override
+            public void onSupplementFinished() {
+                if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
+                if (mCurrentVod != target) return;
+                metadataSupplementing = false;
+                updateMetadataStatus();
+            }
+        };
     }
 
     /** 首次进入详情时展示加载提示；百科关闭时不提示。 */
     private void startMetadataLoad(Vod item) {
         if (!MediaMetadataSetting.isEnrichEnabled()) {
-            showMetadataStatus(0, false, false);
+            resetMetadataRequestState();
+            updateMetadataStatus();
             loadMetadata(item);
             return;
         }
-        showMetadataStatus(R.string.metadata_status_loading, true, false);
+        beginMetadataRequest(R.string.metadata_status_loading);
         loadMetadata(item);
+    }
+
+    private void beginMetadataRequest(int loadingText) {
+        metadataLoading = true;
+        metadataLoadingText = loadingText;
+        metadataSupplementing = false;
+        metadataNotFound = false;
+        cancelStillsLoading();
+        updateMetadataStatus();
+    }
+
+    private void resetMetadataRequestState() {
+        metadataLoading = false;
+        metadataLoadingText = 0;
+        metadataSupplementing = false;
+        metadataNotFound = false;
+        cancelStillsLoading();
     }
 
     /** 按集号把资料源的分集剧照与标题写入爬虫集对象，匹配不到保持原文字按钮。 */
@@ -1492,36 +1563,67 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void applyMetadataResult(Vod target, @Nullable com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        metadataLoading = false;
+        metadataNotFound = metadata == null && MediaMetadataSetting.isEnrichEnabled();
         mCurrentMetadata = metadata;
         renderDetailContent(target, metadata);
         if (mEpisodeAdapter != null && !mEpisodeAdapter.isEmpty()) {
             List<Episode> items = mEpisodeAdapter.getItems();
             applyEpisodeInfo(items, metadata);
             mEpisodeAdapter.notifyItemRangeChanged(0, items.size());
+            mBinding.episode.requestLayout();
         }
         if (metadata != null) prefetchEpisodeStills(metadata);
-        if (metadata != null) {
-            showMetadataStatus(0, false, false);
-        } else if (MediaMetadataSetting.isEnrichEnabled()) {
-            showMetadataStatus(R.string.metadata_status_not_found_retry, false, true);
+        else cancelStillsLoading();
+        if (metadata == null && MediaMetadataSetting.isEnrichEnabled()) {
             // 自动匹配不到时弹一次候选面板，避免用户只能反复刷新猜结果
             if (!mMetadataSelectShown) {
                 mMetadataSelectShown = true;
                 showMetadataSelect();
             }
-        } else {
-            showMetadataStatus(0, false, false);
         }
+        updateMetadataStatus();
     }
 
     private void prefetchEpisodeStills(com.fongmi.android.tv.metadata.MediaMetadata metadata) {
-        int count = 0;
+        List<String> urls = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         for (com.fongmi.android.tv.metadata.EpisodeInfo info : metadata.getEpisodes()) {
             String still = info.getStillUrl();
-            if (still == null || still.isEmpty()) continue;
-            if (++count > 6) break;
-            ImgUtil.prefetch(still);
+            if (still == null || still.isEmpty() || !seen.add(still)) continue;
+            urls.add(still);
+            if (urls.size() >= 6) break;
         }
+        if (urls.isEmpty()) {
+            if (metadataStillsLoading) cancelStillsLoading();
+            return;
+        }
+        String key = TextUtils.join("|", urls);
+        if (key.equals(stillsKey)) return;
+        stillsKey = key;
+        final int batch = ++stillsBatch;
+        stillsPending = urls.size();
+        metadataStillsLoading = true;
+        App.post(mStillsWatchdog, STILLS_WATCHDOG_MS);
+        updateMetadataStatus();
+        for (String url : urls) ImgUtil.prefetch(url, () -> onStillPrefetched(batch));
+    }
+
+    private void onStillPrefetched(int batch) {
+        if (batch != stillsBatch || !metadataStillsLoading) return;
+        if (--stillsPending > 0) return;
+        stillsPending = 0;
+        metadataStillsLoading = false;
+        App.removeCallbacks(mStillsWatchdog);
+        updateMetadataStatus();
+    }
+
+    private void cancelStillsLoading() {
+        stillsBatch++;
+        stillsPending = 0;
+        metadataStillsLoading = false;
+        stillsKey = "";
+        App.removeCallbacks(mStillsWatchdog);
     }
 
     /** 手动选择资料：锁定所选候选并重新拉取详情。 */
@@ -1530,12 +1632,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (mCurrentVod == null) return;
         final int token = ++metadataRequestToken;
         final Vod target = mCurrentVod;
-        showMetadataStatus(R.string.metadata_status_loading, true, false);
-        MediaMetadataService.get().select(target, candidate, metadata -> {
-            if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
-            if (mCurrentVod != target) return;
-            applyMetadataResult(target, metadata);
-        });
+        beginMetadataRequest(R.string.metadata_status_loading);
+        MediaMetadataService.get().select(target, candidate, metadataCallback(token, target));
     }
 
     private void showMetadataSelect() {
@@ -1564,12 +1662,28 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         final int token = ++metadataRequestToken;
         final Vod target = mCurrentVod;
         mMetadataSelectShown = false;
-        showMetadataStatus(R.string.metadata_status_refreshing, true, false);
-        MediaMetadataService.get().refresh(target, metadata -> {
-            if (token != metadataRequestToken || isFinishing() || isDestroyed()) return;
-            if (mCurrentVod != target) return;
-            applyMetadataResult(target, metadata);
-        });
+        beginMetadataRequest(R.string.metadata_status_refreshing);
+        MediaMetadataService.get().refresh(target, metadataCallback(token, target));
+    }
+
+    private void updateMetadataStatus() {
+        if (metadataLoading) {
+            showMetadataStatus(metadataLoadingText, true, false);
+            return;
+        }
+        if (metadataSupplementing) {
+            showMetadataStatus(R.string.metadata_status_supplementing, true, false);
+            return;
+        }
+        if (metadataStillsLoading) {
+            showMetadataStatus(R.string.metadata_status_stills_loading, true, false);
+            return;
+        }
+        if (metadataNotFound) {
+            showMetadataStatus(R.string.metadata_status_not_found_retry, false, true);
+            return;
+        }
+        showMetadataStatus(0, false, false);
     }
 
     private void showMetadataStatus(int textRes, boolean loading, boolean clickable) {
@@ -1588,6 +1702,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void invalidateMetadata() {
         metadataRequestToken++;
+        resetMetadataRequestState();
+        updateMetadataStatus();
     }
 
     private static boolean isSameVod(Vod first, Vod second) {
@@ -1604,9 +1720,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         boolean override = MediaMetadataSetting.isOverride();
         boolean enrich = MediaMetadataSetting.isEnrichEnabled();
         int placeholderColor = placeholderColor();
-        String title = pick(item.getName(), metadata == null ? "" : metadata.getTitle(), override);
-        mBinding.name.setText(title);
-        renderOriginalName(title, metadata == null ? "" : metadata.getOriginalTitle());
+        renderTitle(item.getName(), metadata == null ? "" : metadata.getTitle(), metadata == null ? "" : metadata.getOriginalTitle());
         String siteName = getSite() == null ? "" : getSite().getName();
         setText(mBinding.site, R.string.detail_site, siteName);
         setText(mBinding.remark, 0, item.getRemarks());
@@ -1887,7 +2001,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void onName() {
-        String name = mBinding.name.getText().toString();
+        String name = mPrimaryTitle.isEmpty() ? getName() : mPrimaryTitle;
         Notify.show(getString(R.string.detail_search, name));
         mVod.search(name);
     }
@@ -3137,6 +3251,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     protected void onDestroy() {
         metadataRequestToken++;
+        cancelStillsLoading();
         mCurrentVod = null;
         mCurrentMetadata = null;
         if (isFinishing()) SyncPlayManager.get().leave();

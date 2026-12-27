@@ -22,6 +22,14 @@ public final class MediaMetadataService {
 
     public interface Callback {
         void onResult(@Nullable MediaMetadata metadata);
+
+        /** 主源详情返回后即将向其它源补齐缺失字段时回调。 */
+        default void onSupplementing() {
+        }
+
+        /** 多源补齐阶段结束（可能带来也可能未带来新结果）。 */
+        default void onSupplementFinished() {
+        }
     }
 
     public interface CandidatesCallback {
@@ -491,6 +499,8 @@ public final class MediaMetadataService {
             long ttl = MediaMetadataSetting.getCacheTtlMillis();
             MetadataCache.putMapping(provider.id(), operation.query.key, mapping, ttl);
             // 主源结果先展示，再由聚合补位服务在后台补齐缺失字段并回调刷新
+            boolean supplementing = MediaMetadataAggregator.willSupplement(detailQuery, provider, metadata, providers, allProviders());
+            if (supplementing) notifySupplementing(operation);
             deliverNetwork(operation, metadata);
             MediaMetadataAggregator.aggregate(detailQuery, provider, metadata, providers, allProviders(), priority, merged -> {
                 if (isCompleted(operation)) return;
@@ -498,10 +508,12 @@ public final class MediaMetadataService {
                 if (!MetadataTranslator.willTranslate(merged)) {
                     MetadataCache.putDetail(merged, ttl);
                     if (changed) deliverNetwork(operation, merged);
+                    if (supplementing) notifySupplementFinished(operation);
                     finish(operation);
                     return;
                 }
                 // 聚合后再翻译，译文写入缓存并仅在内容变化时再次回调
+                if (supplementing) notifySupplementFinished(operation);
                 MetadataTranslator.translate(merged, priority, translated -> {
                     if (isCompleted(operation)) return;
                     MetadataCache.putDetail(translated, ttl);
@@ -546,6 +558,24 @@ public final class MediaMetadataService {
         for (Listener listener : listeners) deliverOne(listener, metadata);
     }
 
+    private void notifySupplementing(LoadOperation operation) {
+        List<Listener> listeners;
+        synchronized (lock) {
+            if (operation.completed) return;
+            listeners = new ArrayList<>(operation.listeners);
+        }
+        for (Listener listener : listeners) deliverSupplementing(listener);
+    }
+
+    private void notifySupplementFinished(LoadOperation operation) {
+        List<Listener> listeners;
+        synchronized (lock) {
+            if (operation.completed) return;
+            listeners = new ArrayList<>(operation.listeners);
+        }
+        for (Listener listener : listeners) deliverSupplementFinished(listener);
+    }
+
     private void finish(LoadOperation operation) {
         List<Listener> listeners = null;
         boolean emitted;
@@ -565,6 +595,28 @@ public final class MediaMetadataService {
             if (listener.cancelled) return;
             try {
                 listener.callback.onResult(metadata);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void deliverSupplementing(Listener listener) {
+        if (listener == null || listener.cancelled) return;
+        App.post(() -> {
+            if (listener.cancelled) return;
+            try {
+                listener.callback.onSupplementing();
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void deliverSupplementFinished(Listener listener) {
+        if (listener == null || listener.cancelled) return;
+        App.post(() -> {
+            if (listener.cancelled) return;
+            try {
+                listener.callback.onSupplementFinished();
             } catch (Throwable ignored) {
             }
         });

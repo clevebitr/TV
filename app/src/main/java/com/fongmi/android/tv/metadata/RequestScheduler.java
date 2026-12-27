@@ -217,6 +217,11 @@ final class RequestScheduler {
                         }
                         break;
                     }
+                    // 403/418/451 多为反爬拦截，直接触发熔断，避免继续请求加重封禁
+                    if (code == 403 || code == 418 || code == 451) {
+                        consecutiveFailures = CIRCUIT_FAILURE_THRESHOLD - 1;
+                        break;
+                    }
                     return last;
                 } catch (IOException e) {
                     last = Outcome.failure();

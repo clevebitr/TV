@@ -62,7 +62,6 @@ public class EpisodeListDialog extends BaseSideSheetDialog implements EpisodeAda
     }
 
     private void setRecyclerView() {
-        binding.recycler.setHasFixedSize(true);
         binding.recycler.setItemAnimator(null);
         binding.recycler.setAdapter(adapter = new EpisodeAdapter(this, ViewType.GRID));
     }

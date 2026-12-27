@@ -43,6 +43,11 @@ final class MediaMetadataAggregator {
     private MediaMetadataAggregator() {
     }
 
+    static boolean willSupplement(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders) {
+        if (query == null || primaryProvider == null || primary == null || !needsSupplement(query, primary)) return false;
+        return !secondaryProviders(primaryProvider, orderedProviders, allProviders, primary.getComments().isEmpty()).isEmpty();
+    }
+
     static void aggregate(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, RequestScheduler.Priority priority, Callback callback) {
         if (callback == null) return;
         if (query == null || primaryProvider == null || primary == null || !needsSupplement(query, primary)) {

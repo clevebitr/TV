@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 import okhttp3.HttpUrl;
 import okhttp3.Request;
 
-/** 将英文资料字段机翻为中文：类型优先走内置词典，标题与简介走 MyMemory 免 Key 接口，人名保留原文。 */
+/** 将英文资料字段机翻为中文：类型优先走内置词典，简介与未匹配的类型走 MyMemory 免 Key 接口，标题与人名保留原文。 */
 final class MetadataTranslator {
 
     interface Callback {
@@ -42,7 +42,6 @@ final class MetadataTranslator {
     /** 需要在写入缓存前翻译时返回 true，供调用方决定是否先回调原文。 */
     static boolean willTranslate(@Nullable MediaMetadata metadata) {
         if (metadata == null || !MediaMetadataSetting.isTranslateEnabled()) return false;
-        if (needsTranslation(metadata.getTitle())) return true;
         if (needsTranslation(metadata.getOverview())) return true;
         for (String genre : metadata.getGenres()) {
             if (needsTranslation(genre)) return true;
@@ -59,15 +58,9 @@ final class MetadataTranslator {
             callback.onResult(metadata);
             return;
         }
-        String sourceTitle = metadata.getTitle();
-        translateText(sourceTitle, priority, translatedTitle -> {
-            String originalTitle = metadata.getOriginalTitle();
-            if (!translatedTitle.equals(sourceTitle) && originalTitle.isEmpty()) originalTitle = sourceTitle;
-            final String finalOriginal = originalTitle;
-            translateOverview(metadata.getOverview(), priority, translatedOverview -> translateGenres(metadata.getGenres(), priority, translatedGenres -> {
-                callback.onResult(rebuild(metadata, translatedTitle, finalOriginal, translatedOverview, translatedGenres));
-            }));
-        });
+        translateOverview(metadata.getOverview(), priority, translatedOverview -> translateGenres(metadata.getGenres(), priority, translatedGenres -> {
+            callback.onResult(rebuild(metadata, metadata.getTitle(), metadata.getOriginalTitle(), translatedOverview, translatedGenres));
+        }));
     }
 
     private static void translateText(String text, RequestScheduler.Priority priority, Consumer<String> done) {

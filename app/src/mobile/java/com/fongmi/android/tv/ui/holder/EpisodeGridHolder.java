@@ -46,7 +46,8 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         if (showImage) {
             binding.image.setImageDrawable(null);
             binding.image.setVisibility(View.VISIBLE);
-            ImgUtil.load(item.getName(), still, binding.image, true, () -> onImageFallback(still));
+            binding.imageLoading.setVisibility(View.VISIBLE);
+            ImgUtil.load(item.getName(), still, binding.image, true, () -> onImageFallback(still), () -> onImageLoaded(still));
             // 命中失败缓存的地址会同步回退，此时不再重复挂看门狗
             if (binding.image.getVisibility() == View.VISIBLE) {
                 pendingFallback = () -> {
@@ -58,6 +59,7 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         } else {
             Glide.with(binding.image).clear(binding.image);
             binding.image.setVisibility(View.GONE);
+            binding.imageLoading.setVisibility(View.GONE);
         }
         binding.getRoot().setOnClickListener(v -> listener.onItemClick(item));
     }
@@ -89,6 +91,15 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         }
         binding.title.setLayoutParams(params);
         binding.title.setMinHeight(!showImage && !showSubtitle ? ResUtil.dp2px(28) : 0);
+        binding.getRoot().requestLayout();
+    }
+
+    private void onImageLoaded(String still) {
+        if (!still.equals(binding.image.getTag())) return;
+        cancelWatchdog();
+        binding.imageLoading.setVisibility(View.GONE);
+        binding.getRoot().requestLayout();
+        binding.image.requestLayout();
     }
 
     private void onImageFallback(String still) {
@@ -96,6 +107,7 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         cancelWatchdog();
         binding.image.setImageDrawable(null);
         binding.image.setVisibility(View.GONE);
+        binding.imageLoading.setVisibility(View.GONE);
         applyLayout(false, binding.subtitle.getVisibility() == View.VISIBLE);
     }
 }

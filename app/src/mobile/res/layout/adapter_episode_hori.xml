@@ -22,6 +22,20 @@
         app:shapeAppearanceOverlay="@style/Vod.Grid.Large"
         tools:ignore="ContentDescription" />
 
+    <com.google.android.material.progressindicator.CircularProgressIndicator
+        android:id="@+id/imageLoading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        app:indicatorColor="@color/white_60"
+        app:indicatorSize="20dp"
+        app:layout_constraintBottom_toBottomOf="@id/image"
+        app:layout_constraintEnd_toEndOf="@id/image"
+        app:layout_constraintStart_toStartOf="@id/image"
+        app:layout_constraintTop_toTopOf="@id/image"
+        app:trackThickness="2dp"
+        tools:visibility="visible" />
+
     <com.google.android.material.textview.MaterialTextView
         android:id="@+id/title"
         android:layout_width="0dp"

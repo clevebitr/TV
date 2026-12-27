@@ -34,7 +34,7 @@ final class MetadataCache {
     }
 
     /** 详情缓存版本：新增字段（如分集资料、多源短评）或聚合补位规则变化时递增，旧缓存自动失效重新拉取。 */
-    static final String DETAIL_VERSION = "v6";
+    static final String DETAIL_VERSION = "v9";
 
     static String detailKey(String provider, String externalId, int season) {
         return "detail:" + DETAIL_VERSION + ":" + provider + ":" + externalId + (season > 0 ? ":s" + season : "");

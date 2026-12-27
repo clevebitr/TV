@@ -105,16 +105,19 @@ final class DoubanProvider implements MetadataProvider {
                 callback.onResult(null, true);
                 return;
             }
-            // 短评与演职员原名属于增强信息，单独请求失败时仍返回基础详情
+            // 短评、演职员原名与剧照属于增强信息，单独请求失败时仍返回基础详情
             boolean needCelebrities = needsCelebrities(root);
-            AtomicInteger pending = new AtomicInteger(needCelebrities ? 2 : 1);
+            boolean needPhotos = "tv".equals(type);
+            AtomicInteger pending = new AtomicInteger(1 + (needCelebrities ? 1 : 0) + (needPhotos ? 1 : 0));
             AtomicReference<List<MediaComment>> commentsRef = new AtomicReference<>(Collections.emptyList());
             AtomicReference<List<CastMember>> castRef = new AtomicReference<>(Collections.emptyList());
+            AtomicReference<List<EpisodeInfo>> episodesRef = new AtomicReference<>(Collections.emptyList());
             Runnable done = () -> {
                 if (pending.decrementAndGet() != 0) return;
                 try {
                     MediaMetadata.Builder builder = parseDetail(query, externalId, root, castRef.get());
                     builder.comments(commentsRef.get());
+                    builder.episodes(episodesRef.get());
                     callback.onResult(builder.build(), false);
                 } catch (Throwable ignored) {
                     callback.onResult(null, true);
@@ -128,36 +131,94 @@ final class DoubanProvider implements MetadataProvider {
                 castRef.set(cast);
                 done.run();
             });
+            if (needPhotos) fetchPhotos(type, externalId, JsonSupport.integer(root, "episodes_count"), priority, episodes -> {
+                episodesRef.set(episodes);
+                done.run();
+            });
         });
     }
 
-    /** 仅当条目包含非中国地区且演员名为中文时，才请求演职员表补拉丁原名，避免国产片多一次请求。 */
+    /** 基础详情演员只有姓名，演职员表用于补头像、角色与拉丁原名；无演员时跳过。 */
     private boolean needsCelebrities(JsonObject root) {
         if (root == null) return false;
         JsonArray actors = JsonSupport.arr(root, "actors");
-        if (actors == null || actors.isEmpty()) return false;
-        boolean hasCjkName = false;
-        for (JsonElement element : actors) {
-            if (element == null || !element.isJsonObject()) continue;
-            if (containsHan(JsonSupport.str(element.getAsJsonObject(), "name"))) {
-                hasCjkName = true;
-                break;
-            }
-        }
-        if (!hasCjkName) return false;
-        JsonArray countries = JsonSupport.arr(root, "countries");
-        if (countries == null || countries.isEmpty()) return true;
-        for (JsonElement element : countries) {
-            if (element == null || element.isJsonNull()) continue;
-            String country = element.isJsonPrimitive() ? element.getAsString().trim() : "";
-            if (!country.isEmpty() && !isChineseArea(country)) return true;
-        }
-        return false;
+        return actors != null && !actors.isEmpty();
     }
 
-    private static boolean isChineseArea(String country) {
-        return country.contains("中国") || country.contains("大陆") || country.contains("香港") || country.contains("台湾")
-                || country.equalsIgnoreCase("CN") || country.equalsIgnoreCase("HK") || country.equalsIgnoreCase("TW");
+    /** 豆瓣条目相册按 position 顺序作为分集剧照；仅剧集请求，失败回落为空列表。 */
+    private void fetchPhotos(String type, String externalId, int episodesCount, RequestScheduler.Priority priority, PhotoCallback callback) {
+        HttpUrl base = HttpUrl.parse(DETAIL_BASE + type + "/" + externalId + "/photos");
+        if (base == null) {
+            callback.onResult(Collections.emptyList());
+            return;
+        }
+        int count = episodesCount > 0 ? Math.min(episodesCount, 50) : 50;
+        HttpUrl url = base.newBuilder()
+                .addQueryParameter("start", "0")
+                .addQueryParameter("count", String.valueOf(Math.max(1, count)))
+                .build();
+        Request request = new Request.Builder()
+                .url(url)
+                .header("User-Agent", MOBILE_UA)
+                .header("Referer", "https://m.douban.com/" + type + "/subject/" + externalId + "/")
+                .header("Accept", "application/json")
+                .build();
+        RequestScheduler.get().enqueue(ID, "photos:" + externalId, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(Collections.emptyList());
+                return;
+            }
+            try {
+                callback.onResult(parsePhotos(body, episodesCount));
+            } catch (Throwable ignored) {
+                callback.onResult(Collections.emptyList());
+            }
+        });
+    }
+
+    private static List<EpisodeInfo> parsePhotos(String body, int episodesCount) {
+        JsonObject root = JsonSupport.parseObject(body);
+        JsonArray array = JsonSupport.arr(root, "photos");
+        if (array == null) return Collections.emptyList();
+        List<StillPhoto> photos = new ArrayList<>();
+        int order = 0;
+        for (JsonElement element : array) {
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            String still = photoUrl(item);
+            if (still.isEmpty()) continue;
+            int position = item.has("position") ? Math.max(0, JsonSupport.integer(item, "position")) : order;
+            photos.add(new StillPhoto(position, order++, still));
+        }
+        photos.sort((first, second) -> {
+            int compare = Integer.compare(first.position, second.position);
+            return compare != 0 ? compare : Integer.compare(first.order, second.order);
+        });
+        int limit = episodesCount > 0 ? Math.min(photos.size(), episodesCount) : photos.size();
+        List<EpisodeInfo> episodes = new ArrayList<>();
+        for (int i = 0; i < limit; i++) episodes.add(new EpisodeInfo(i + 1, "", photos.get(i).url, ""));
+        return episodes;
+    }
+
+    /** 豆瓣图片需要携带站内 Referer，复用 ImgUtil 的 @Referer= 头约定。 */
+    private static String photoUrl(JsonObject item) {
+        JsonObject image = JsonSupport.obj(item, "image");
+        if (image == null) return "";
+        String url = "";
+        for (String key : new String[]{"normal", "large", "small"}) {
+            JsonObject variant = JsonSupport.obj(image, key);
+            if (variant == null) continue;
+            url = JsonSupport.str(variant, "url");
+            if (!url.isEmpty()) break;
+        }
+        return doubanImage(url);
+    }
+
+    /** 豆瓣图床校验站内 Referer，统一追加 ImgUtil 的 @Referer= 头约定，避免 418。 */
+    private static String doubanImage(String url) {
+        String value = url == null ? "" : url.trim();
+        if (value.isEmpty() || value.contains("@Referer=")) return value;
+        return value + "@Referer=https://m.douban.com/";
     }
 
     private void fetchCelebrities(String type, String externalId, RequestScheduler.Priority priority, CelebrityCallback callback) {
@@ -205,7 +266,7 @@ final class DoubanProvider implements MetadataProvider {
             String avatar = null;
             JsonObject avatarObject = JsonSupport.obj(actor, "avatar");
             if (avatarObject != null) {
-                avatar = JsonSupport.firstNonEmpty(JsonSupport.str(avatarObject, "large"), JsonSupport.str(avatarObject, "normal"));
+                avatar = doubanImage(JsonSupport.firstNonEmpty(JsonSupport.str(avatarObject, "large"), JsonSupport.str(avatarObject, "normal")));
                 if (avatar.isEmpty()) avatar = null;
             }
             cast.add(new CastMember(name, original, role, avatar));
@@ -283,6 +344,13 @@ final class DoubanProvider implements MetadataProvider {
 
     private interface CelebrityCallback {
         void onResult(List<CastMember> cast);
+    }
+
+    private interface PhotoCallback {
+        void onResult(List<EpisodeInfo> episodes);
+    }
+
+    private record StillPhoto(int position, int order, String url) {
     }
 
     private void fetchComments(String type, String externalId, RequestScheduler.Priority priority, CommentCallback callback) {
@@ -380,7 +448,7 @@ final class DoubanProvider implements MetadataProvider {
                 if (!poster.isEmpty()) break;
             }
         }
-        if (poster != null && poster.isEmpty()) poster = null;
+        if (poster != null) poster = poster.isEmpty() ? null : doubanImage(poster);
 
         List<String> genres = new ArrayList<>();
         JsonArray genreArray = JsonSupport.arr(root, "genres");

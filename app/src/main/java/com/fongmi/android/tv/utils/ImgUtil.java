@@ -33,6 +33,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.net.HttpHeaders;
 
+import java.io.File;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -83,6 +84,11 @@ public class ImgUtil {
 
     /** 加载失败或已标记失败时执行 onFallback，供外部做文字按钮等降级展示。 */
     public static void load(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback) {
+        load(text, url, view, vod, onFallback, null);
+    }
+
+    /** onLoaded 在有效图片加载完成时执行，供外部收起加载指示器并触发重新布局。 */
+    public static void load(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
         view.setScaleType(vod ? CENTER_CROP : FIT_CENTER);
         if (!vod && TextUtils.isEmpty(url)) {
             Glide.with(view).clear(view);
@@ -97,12 +103,12 @@ public class ImgUtil {
             if (onFallback != null) onFallback.run();
             return;
         }
-        loadImage(text, url, view, vod, onFallback);
+        loadImage(text, url, view, vod, onFallback, onLoaded);
     }
 
-    private static void loadImage(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback) {
+    private static void loadImage(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
         try {
-            RequestBuilder<Drawable> builder = Glide.with(view).load(getUrl(url)).listener(getListener(text, url, view, vod, onFallback));
+            RequestBuilder<Drawable> builder = Glide.with(view).load(getUrl(url)).listener(getListener(text, url, view, vod, onFallback, onLoaded));
             if (vod) builder.centerCrop().into(view);
             else builder.fitCenter().into(view);
         } catch (Throwable e) {
@@ -113,12 +119,45 @@ public class ImgUtil {
 
     /** 预取到 Glide 磁盘缓存，供选集卡片滚动或打开选集弹窗时直接命中。 */
     public static void prefetch(String url) {
-        if (TextUtils.isEmpty(url) || FAILED.getIfPresent(url) != null) return;
+        prefetch(url, null);
+    }
+
+    /** 预取并回调完成状态；回调在主线程执行一次，用于驱动加载提示。 */
+    public static void prefetch(String url, @Nullable Runnable onComplete) {
+        if (TextUtils.isEmpty(url) || FAILED.getIfPresent(url) != null) {
+            if (onComplete != null) App.post(onComplete);
+            return;
+        }
         try {
             Object model = getUrl(url);
-            if (model == null) return;
-            Glide.with(App.get()).downloadOnly().load(model).preload();
+            if (model == null) {
+                if (onComplete != null) App.post(onComplete);
+                return;
+            }
+            RequestBuilder<File> builder = Glide.with(App.get()).downloadOnly().load(model);
+            if (onComplete == null) {
+                builder.preload();
+                return;
+            }
+            java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean(false);
+            Runnable finish = () -> {
+                if (done.compareAndSet(false, true)) App.post(onComplete);
+            };
+            builder.listener(new RequestListener<>() {
+                @Override
+                public boolean onLoadFailed(@Nullable GlideException e, Object model, @NonNull Target<File> target, boolean isFirstResource) {
+                    finish.run();
+                    return false;
+                }
+
+                @Override
+                public boolean onResourceReady(@NonNull File resource, Object model, Target<File> target, @NonNull DataSource dataSource, boolean isFirstResource) {
+                    finish.run();
+                    return false;
+                }
+            }).preload();
         } catch (Throwable ignored) {
+            if (onComplete != null) App.post(onComplete);
         }
     }
 
@@ -189,7 +228,7 @@ public class ImgUtil {
         if (onFallback != null) onFallback.run();
     }
 
-    private static RequestListener<Drawable> getListener(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback) {
+    private static RequestListener<Drawable> getListener(String text, String url, ImageView view, boolean vod, @Nullable Runnable onFallback, @Nullable Runnable onLoaded) {
         return new RequestListener<>() {
             @Override
             public boolean onLoadFailed(@Nullable GlideException e, Object model, @NonNull Target<Drawable> target, boolean isFirstResource) {
@@ -204,6 +243,7 @@ public class ImgUtil {
                     fallback(view, text, url, vod, onFallback);
                     return true;
                 }
+                if (onLoaded != null) onLoaded.run();
                 return false;
             }
         };

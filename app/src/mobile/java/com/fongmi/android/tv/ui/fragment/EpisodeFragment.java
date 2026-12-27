@@ -56,7 +56,6 @@ public class EpisodeFragment extends BaseFragment implements EpisodeAdapter.OnCl
     private void setRecyclerView() {
         EpisodeAdapter adapter;
         mColumn = getColumn();
-        mBinding.recycler.setHasFixedSize(true);
         mBinding.recycler.setItemAnimator(null);
         mBinding.recycler.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right - left != oldRight - oldLeft) updateAdaptiveGrid();

@@ -16,6 +16,9 @@ import com.github.catvod.net.OkHttp;
 
 import java.io.InputStream;
 
+import okhttp3.Dispatcher;
+import okhttp3.OkHttpClient;
+
 @GlideModule
 public class OkGlideModule extends AppGlideModule {
 
@@ -26,6 +29,11 @@ public class OkGlideModule extends AppGlideModule {
 
     @Override
     public void registerComponents(@NonNull Context context, @NonNull Glide glide, Registry registry) {
-        registry.replace(GlideUrl.class, InputStream.class, new OkHttpUrlLoader.Factory(OkHttp.client(6_000)));
+        // 限制图片并发，避免一次性加载多张豆瓣头像/剧照触发图床反爬
+        Dispatcher dispatcher = new Dispatcher();
+        dispatcher.setMaxRequests(8);
+        dispatcher.setMaxRequestsPerHost(4);
+        OkHttpClient client = OkHttp.client(6_000).newBuilder().dispatcher(dispatcher).build();
+        registry.replace(GlideUrl.class, InputStream.class, new OkHttpUrlLoader.Factory(client));
     }
 }

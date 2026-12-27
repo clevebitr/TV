@@ -886,7 +886,7 @@
     <string name="metadata_enrich">Auto enrich</string>
     <string name="metadata_enrich_summary">Fetch directors, cast, ratings and overview when opening details</string>
     <string name="metadata_translate">Translate English metadata</string>
-    <string name="metadata_translate_summary">Translate titles, overviews and genres from English sources into Chinese; person names stay as-is</string>
+    <string name="metadata_translate_summary">Translate overviews and genres from English sources into Chinese; titles and person names stay as-is</string>
     <string name="metadata_override">Prefer metadata</string>
     <string name="metadata_override_summary">Off: only fill missing fields</string>
     <string name="metadata_tmdb_enabled">TMDB</string>
@@ -914,6 +914,8 @@
     <string name="metadata_select_tv">Series</string>
     <string name="metadata_select_failed_sources">Some sources failed: %1$s</string>
     <string name="metadata_status_refreshing">Refreshing media info…</string>
+    <string name="metadata_status_supplementing">Supplementing media info from other sources…</string>
+    <string name="metadata_status_stills_loading">Loading stills…</string>
     <string name="metadata_no_rating">No rating</string>
     <string name="metadata_no_cast">No cast information</string>
     <string name="metadata_no_overview">No summary</string>

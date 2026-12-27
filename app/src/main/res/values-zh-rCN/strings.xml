@@ -847,7 +847,7 @@
     <string name="metadata_enrich">自动补全</string>
     <string name="metadata_enrich_summary">打开详情时自动补全导演、演员、评分与简介</string>
     <string name="metadata_translate">自动汉化英文资料</string>
-    <string name="metadata_translate_summary">英文源的标题、简介与类型自动翻译为中文，人名保留原文</string>
+    <string name="metadata_translate_summary">英文源的简介与类型自动翻译为中文，标题与人名保留原文</string>
     <string name="metadata_override">优先使用百科资料</string>
     <string name="metadata_override_summary">关闭时仅补全缺失字段</string>
     <string name="metadata_tmdb_enabled">TMDB</string>
@@ -875,6 +875,8 @@
     <string name="metadata_select_tv">剧集</string>
     <string name="metadata_select_failed_sources">部分来源请求失败：%1$s</string>
     <string name="metadata_status_refreshing">正在刷新影视资料…</string>
+    <string name="metadata_status_supplementing">正在多源补齐影视资料…</string>
+    <string name="metadata_status_stills_loading">正在加载剧照…</string>
     <string name="metadata_no_rating">暂无评分</string>
     <string name="metadata_no_cast">暂无演员信息</string>
     <string name="metadata_no_overview">暂无简介</string>
