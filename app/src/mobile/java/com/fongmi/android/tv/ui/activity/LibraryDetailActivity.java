@@ -719,7 +719,10 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
 
     private void updateMetadataStatus() {
         updateMetaSkeleton();
-        if (!MediaMetadataSetting.isEnrichEnabled()) {
+        boolean enrichEnabled = MediaMetadataSetting.isEnrichEnabled();
+        // 补全关闭时数据层 select 不会生效，改选入口随之隐藏，避免无效点击
+        mBinding.metadataSelect.setVisibility(enrichEnabled ? View.VISIBLE : View.GONE);
+        if (!enrichEnabled) {
             mBinding.posterStatus.setVisibility(View.GONE);
             mBinding.metadataStatusRow.setVisibility(View.GONE);
             return;
