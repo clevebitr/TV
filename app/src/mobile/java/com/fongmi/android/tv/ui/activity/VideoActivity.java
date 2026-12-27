@@ -75,7 +75,6 @@ import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Sub;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.metadata.CastMember;
-import com.fongmi.android.tv.metadata.MediaCandidate;
 import com.fongmi.android.tv.metadata.MediaComment;
 import com.fongmi.android.tv.metadata.MediaIdentity;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
@@ -128,8 +127,7 @@ import com.fongmi.android.tv.ui.dialog.DanmakuDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeGridDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeListDialog;
 import com.fongmi.android.tv.ui.dialog.InfoDialog;
-import com.fongmi.android.tv.ui.dialog.MetadataRetryDialog;
-import com.fongmi.android.tv.ui.dialog.MetadataSelectDialog;
+import com.fongmi.android.tv.ui.dialog.MetadataScrapeDialog;
 import com.fongmi.android.tv.ui.dialog.ParseDialog;
 import com.fongmi.android.tv.ui.dialog.ReceiveDialog;
 import com.fongmi.android.tv.ui.dialog.SpeedSettingDialog;
@@ -158,7 +156,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
-public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, MetadataSelectDialog.Listener, MetadataRetryDialog.Listener, SyncPlayManager.Listener {
+public class VideoActivity extends PlaybackActivity implements Clock.Callback, TouchInput.Listener, ControlDialog.Listener, ParseDialog.Listener, VodPlaybackHost, FlagAdapter.OnClickListener, EpisodeAdapter.OnClickListener, QualityAdapter.OnClickListener, QuickAdapter.OnClickListener, CastDialog.Listener, InfoDialog.Listener, MetadataScrapeDialog.Listener, SyncPlayManager.Listener {
 
     private ActivityVideoBinding mBinding;
     private VideoViewModel mViewModel;
@@ -187,7 +185,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private CastAdapter mCastAdapter;
     private CommentAdapter mCommentAdapter;
     private boolean mCommentsExpanded;
-    private boolean mMetadataSelectShown;
+    private boolean mMetadataScrapeShown;
     private GenreAdapter mGenreAdapter;
     private int metadataRequestToken;
     private boolean metadataLoading;
@@ -198,7 +196,6 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private boolean metadataFailed;
     private boolean metadataFinalized = true;
     private CharSequence metadataFailedText = "";
-    private String metadataRetrySource = "";
     private ValueAnimator skeletonAnimator;
     private int stillsBatch;
     private int stillsPending;
@@ -706,13 +703,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mBinding.more.setOnClickListener(view -> onMore());
         mBinding.metadata.actor.setOnClickListener(view -> onActor());
         mBinding.metadata.statusRow.setOnClickListener(view -> onMetadataStatusClick());
-        mBinding.metadata.retrySource.setOnClickListener(view -> showMetadataRetry());
         mBinding.metadata.refresh.setOnClickListener(view -> refreshMetadata());
         mBinding.metadata.commentsToggle.setOnClickListener(view -> {
             mCommentsExpanded = !mCommentsExpanded;
             renderComments(mCurrentMetadata);
         });
-        mBinding.metadata.select.setOnClickListener(view -> showMetadataSelect());
+        mBinding.metadata.select.setOnClickListener(view -> showMetadataScrape());
         mBinding.metadata.getRoot().setOnLongClickListener(view -> {
             refreshMetadata();
             return true;
@@ -1239,7 +1235,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         mCurrentVod = item;
         mCurrentMetadata = null;
         mCommentsExpanded = false;
-        mMetadataSelectShown = false;
+        mMetadataScrapeShown = false;
         metadataFinalized = false;
         stillsKey = "";
         MediaIdentity.of(item).prepare();
@@ -1256,7 +1252,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (!same) {
             mCurrentMetadata = null;
             mCommentsExpanded = false;
-            mMetadataSelectShown = false;
+            mMetadataScrapeShown = false;
             playbackDescription = "";
             stillsKey = "";
         }
@@ -1572,7 +1568,6 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         metadataFailed = false;
         metadataFinalized = false;
         metadataFailedText = "";
-        metadataRetrySource = "";
         cancelStillsLoading();
         updateMetadataStatus();
     }
@@ -1584,7 +1579,6 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         metadataNotFound = false;
         metadataFailed = false;
         metadataFailedText = "";
-        metadataRetrySource = "";
         cancelStillsLoading();
     }
 
@@ -1618,10 +1612,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (metadata != null) prefetchEpisodeStills(metadata);
         else cancelStillsLoading();
         if (metadata == null && MediaMetadataSetting.isEnrichEnabled()) {
-            // 自动匹配不到时弹一次候选面板，避免用户只能反复刷新猜结果
-            if (!mMetadataSelectShown) {
-                mMetadataSelectShown = true;
-                showMetadataSelect();
+            // 自动匹配不到时弹一次刮削面板，避免用户只能反复刷新猜结果
+            if (!mMetadataScrapeShown) {
+                mMetadataScrapeShown = true;
+                showMetadataScrape();
             }
         }
         updateMetadataStatus();
@@ -1668,39 +1662,55 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         App.removeCallbacks(mStillsWatchdog);
     }
 
-    /** 手动选择资料：锁定所选候选并重新拉取详情。 */
+    private void showMetadataScrape() {
+        if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
+        mMetadataScrapeShown = true;
+        MetadataScrapeDialog.create().vod(mCurrentVod).show(this);
+    }
+
+    private boolean acceptScrapeEvent(@Nullable Vod vod) {
+        return vod != null && mCurrentVod != null && isSameVod(vod, mCurrentVod) && !isFinishing() && !isDestroyed();
+    }
+
     @Override
-    public void onMetadataSelected(MediaCandidate candidate) {
-        if (mCurrentVod == null) return;
-        final int token = ++metadataRequestToken;
-        final Vod target = mCurrentVod;
+    public void onScrapeStarted(@Nullable Vod vod) {
+        if (!acceptScrapeEvent(vod) || !MediaMetadataSetting.isEnrichEnabled()) return;
+        metadataRequestToken++;
         beginMetadataRequest(R.string.metadata_status_loading);
-        MediaMetadataService.get().select(target, candidate, metadataCallback(token, target));
     }
 
-    private void showMetadataSelect() {
-        if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
-        MetadataSelectDialog.create().vod(mCurrentVod).show(this);
-    }
-
-    /** 打开指定源重试面板，只在失败或确实找不到资料时由状态行按钮触发。 */
-    private void showMetadataRetry() {
-        if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
-        MetadataRetryDialog.create().vod(mCurrentVod).show(this);
-    }
-
-    /** 指定源重试：只刷新所选来源的资料，失败保留当前展示并允许继续换来源重试。 */
     @Override
-    public void onMetadataRetryFrom(String providerId) {
-        if (mCurrentVod == null || !MediaMetadataSetting.isEnrichEnabled()) return;
-        if (TextUtils.isEmpty(providerId)) return;
-        final int token = ++metadataRequestToken;
-        final Vod target = mCurrentVod;
-        mMetadataSelectShown = false;
-        beginMetadataRequest(R.string.metadata_status_retrying_source);
-        metadataRetrySource = MediaMetadataService.get().sourceName(providerId);
+    public void onScrapeResult(@Nullable Vod vod, @NonNull com.fongmi.android.tv.metadata.MediaMetadata metadata) {
+        if (!acceptScrapeEvent(vod)) return;
+        applyMetadataResult(vod, metadata);
+    }
+
+    @Override
+    public void onScrapeSupplementing(@Nullable Vod vod, boolean supplementing) {
+        if (!acceptScrapeEvent(vod)) return;
+        metadataSupplementing = supplementing;
         updateMetadataStatus();
-        MediaMetadataService.get().retryFrom(target, providerId, metadataCallback(token, target));
+    }
+
+    @Override
+    public void onScrapeFailed(@Nullable Vod vod, @Nullable List<String> sources) {
+        if (!acceptScrapeEvent(vod)) return;
+        metadataLoading = false;
+        metadataSupplementing = false;
+        metadataNotFound = false;
+        metadataFailed = true;
+        metadataFailedText = failedStatusText(sources);
+        updateMetadataStatus();
+    }
+
+    @Override
+    public void onScrapeCompleted(@Nullable Vod vod) {
+        if (!acceptScrapeEvent(vod)) return;
+        metadataLoading = false;
+        metadataSupplementing = false;
+        metadataFinalized = true;
+        renderDetailContent(vod, mCurrentMetadata);
+        updateMetadataStatus();
     }
 
     @Override
@@ -1723,58 +1733,52 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (mBinding.metadata.statusRow.getVisibility() == View.VISIBLE && mBinding.metadata.statusProgress.getVisibility() == View.VISIBLE) return;
         final int token = ++metadataRequestToken;
         final Vod target = mCurrentVod;
-        mMetadataSelectShown = false;
+        mMetadataScrapeShown = false;
         beginMetadataRequest(R.string.metadata_status_refreshing);
         MediaMetadataService.get().refresh(target, metadataCallback(token, target));
     }
 
     private void updateMetadataStatus() {
         if (metadataLoading) {
-            showMetadataStatus(loadingStatusText(), true, false, false);
+            showMetadataStatus(loadingStatusText(), true, false);
             return;
         }
         if (metadataSupplementing) {
-            showMetadataStatus(getText(R.string.metadata_status_supplementing), true, false, false);
+            showMetadataStatus(getText(R.string.metadata_status_supplementing), true, false);
             return;
         }
         if (metadataStillsLoading) {
-            showMetadataStatus(getText(R.string.metadata_status_stills_loading), true, false, false);
+            showMetadataStatus(getText(R.string.metadata_status_stills_loading), true, false);
             return;
         }
         if (metadataNotFound) {
-            showMetadataStatus(getText(R.string.metadata_status_not_found_retry), false, true, true);
+            showMetadataStatus(getText(R.string.metadata_status_not_found_retry), false, true);
             return;
         }
         if (metadataFailed) {
-            showMetadataStatus(metadataFailedText, false, true, true);
+            showMetadataStatus(metadataFailedText, false, true);
             return;
         }
-        showMetadataStatus(null, false, false, false);
+        showMetadataStatus(null, false, false);
     }
 
-    /** 指定源重试的加载文案带上来源名，其余沿用固定文案。 */
+    /** 加载文案固定为资源字符串，旧指定源重试的来源名分支已随入口移除。 */
     private CharSequence loadingStatusText() {
         if (metadataLoadingText == 0) return "";
-        if (metadataLoadingText == R.string.metadata_status_retrying_source && !TextUtils.isEmpty(metadataRetrySource)) {
-            return getString(metadataLoadingText, metadataRetrySource);
-        }
         return getText(metadataLoadingText);
     }
 
-    /** 状态行只有失败/无可展示资料时才显示指定源重试按钮，正常加载与正常结果都隐藏。 */
-    private void showMetadataStatus(@Nullable CharSequence text, boolean loading, boolean clickable, boolean retryVisible) {
+    private void showMetadataStatus(@Nullable CharSequence text, boolean loading, boolean clickable) {
         if (text == null && !loading) {
             mBinding.metadata.statusRow.setVisibility(View.GONE);
             mBinding.metadata.statusRow.setClickable(false);
             // 进度圈必须一并隐藏，否则 refreshMetadata 的 guard 会一直拦掉刷新点击
             mBinding.metadata.statusProgress.setVisibility(View.GONE);
-            mBinding.metadata.retrySource.setVisibility(View.GONE);
             return;
         }
         mBinding.metadata.statusRow.setVisibility(View.VISIBLE);
         mBinding.metadata.statusProgress.setVisibility(loading ? View.VISIBLE : View.GONE);
         mBinding.metadata.statusText.setText(text);
-        mBinding.metadata.retrySource.setVisibility(retryVisible ? View.VISIBLE : View.GONE);
         mBinding.metadata.statusRow.setClickable(clickable);
     }
 

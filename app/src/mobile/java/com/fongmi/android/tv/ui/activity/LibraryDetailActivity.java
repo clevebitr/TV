@@ -37,7 +37,6 @@ import com.fongmi.android.tv.library.LibraryItem;
 import com.fongmi.android.tv.library.LibraryRepository;
 import com.fongmi.android.tv.metadata.CastMember;
 import com.fongmi.android.tv.metadata.EpisodeInfo;
-import com.fongmi.android.tv.metadata.MediaCandidate;
 import com.fongmi.android.tv.metadata.MediaMetadata;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.model.SiteViewModel;
@@ -50,7 +49,7 @@ import com.fongmi.android.tv.ui.base.BaseActivity;
 import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.ui.custom.MaxHeightRecyclerView;
 import com.fongmi.android.tv.ui.custom.SpaceItemDecoration;
-import com.fongmi.android.tv.ui.dialog.MetadataSelectDialog;
+import com.fongmi.android.tv.ui.dialog.MetadataScrapeDialog;
 import com.fongmi.android.tv.utils.ImgUtil;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -63,7 +62,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Infuse 风格影视库详情页：资料元数据、站点分集与现有播放器之间的独立展示层。 */
-public class LibraryDetailActivity extends BaseActivity implements MetadataSelectDialog.Listener {
+public class LibraryDetailActivity extends BaseActivity implements MetadataScrapeDialog.Listener {
 
     private ActivityLibraryDetailBinding mBinding;
     private SiteViewModel mViewModel;
@@ -89,7 +88,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
     private boolean mMetadataLoading;
     private boolean mMetadataSupplementing;
     private boolean mMetadataFailed;
-    /** 用户在本页发起过手动改选，站点分集晚到时不再触发自动补全覆盖选择结果。 */
+    /** 用户在本页通过刮削面板改选过资料，站点分集晚到时不再触发自动补全覆盖选择结果。 */
     private boolean mMetadataManuallySelected;
     /** 是否已为本站点详情发起过元数据请求，避免站点结果与手动刷新各自触发重复加载。 */
     private boolean mMetadataRequested;
@@ -147,7 +146,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
         bindSystemBars();
         bindScrollListeners();
         mBinding.play.setOnClickListener(view -> playCurrent());
-        mBinding.metadataSelect.setOnClickListener(view -> showMetadataSelect());
+        mBinding.metadataSelect.setOnClickListener(view -> showMetadataScrape());
         mBinding.refresh.setOnClickListener(view -> refresh());
         mBinding.posterStatus.setOnClickListener(view -> onMetadataStatusClick());
         mBinding.metadataStatusRow.setOnClickListener(view -> onMetadataStatusClick());
@@ -428,16 +427,20 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
         loadMetadata(true);
     }
 
-    /** 手动改选入口只在用户点击按钮时打开面板，不自动弹出打断当前展示。 */
-    private void showMetadataSelect() {
-        MetadataSelectDialog.create().vod(buildMetadataVod()).show(this);
+    /** 刮削面板入口只在用户点击按钮时打开，不自动弹出打断当前展示。 */
+    private void showMetadataScrape() {
+        if (!MediaMetadataSetting.isEnrichEnabled()) return;
+        MetadataScrapeDialog.create().vod(buildMetadataVod()).show(this);
     }
 
-    /** 手动选定候选：写入手动锁定并重拉详情，旧回调按代次与页面生命周期丢弃。 */
+    private boolean acceptScrapeEvent(@Nullable Vod vod) {
+        return vod != null && !isFinishing() && !isDestroyed();
+    }
+
     @Override
-    public void onMetadataSelected(@Nullable MediaCandidate candidate) {
-        if (candidate == null) return;
-        final int token = ++mMetadataToken;
+    public void onScrapeStarted(@Nullable Vod vod) {
+        if (!acceptScrapeEvent(vod) || !MediaMetadataSetting.isEnrichEnabled()) return;
+        mMetadataToken++;
         MediaMetadataService.get().cancel(mMetadataTag);
         mMetadataManuallySelected = true;
         mMetadataRequested = true;
@@ -446,61 +449,49 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataSelec
         mMetadataFailed = false;
         mMetadataFailedSources = null;
         updateMetadataStatus();
-        MediaMetadataService.get().select(buildMetadataVod(), candidate, new MediaMetadataService.Callback() {
-            @Override
-            public void onResult(@Nullable MediaMetadata metadata) {
-                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
-                if (metadata == null) {
-                    mMetadataFailed = true;
-                    updateMetadataStatus();
-                    return;
-                }
-                mMetadata = metadata;
-                mMetadataFailed = false;
-                mMetadataFailedSources = null;
-                String key = getHistoryKey();
-                LibraryRepository.forgetMetadata(key);
-                LibraryRepository.rememberMetadata(key, metadata);
-                // 海报墙据新资料刷新卡片封面与标题，旧预取晚到时按仓库内最新资料丢弃
-                RefreshEvent.history();
-                renderAll();
-                renderEpisodes();
-            }
+    }
 
-            @Override
-            public void onSupplementing() {
-                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
-                mMetadataSupplementing = true;
-                updateMetadataStatus();
-            }
+    @Override
+    public void onScrapeResult(@Nullable Vod vod, @NonNull MediaMetadata metadata) {
+        if (!acceptScrapeEvent(vod)) return;
+        mMetadata = metadata;
+        mMetadataFailed = false;
+        mMetadataFailedSources = null;
+        String key = getHistoryKey();
+        LibraryRepository.forgetMetadata(key);
+        LibraryRepository.rememberMetadata(key, metadata);
+        // 海报墙据新资料刷新卡片封面与标题，旧预取晚到时按仓库内最新资料丢弃
+        RefreshEvent.history();
+        renderAll();
+        renderEpisodes();
+    }
 
-            @Override
-            public void onSupplementFinished() {
-                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
-                mMetadataSupplementing = false;
-                updateMetadataStatus();
-            }
+    @Override
+    public void onScrapeSupplementing(@Nullable Vod vod, boolean supplementing) {
+        if (!acceptScrapeEvent(vod)) return;
+        mMetadataSupplementing = supplementing;
+        updateMetadataStatus();
+    }
 
-            @Override
-            public void onFailed(List<String> sources) {
-                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
-                // 失败只更新提示，保留已展示的旧资料供再次选择或刷新
-                mMetadataFailed = true;
-                mMetadataFailedSources = sources == null ? null : new ArrayList<>(sources);
-                mMetadataSupplementing = false;
-                updateMetadataStatus();
-            }
+    @Override
+    public void onScrapeFailed(@Nullable Vod vod, @Nullable List<String> sources) {
+        if (!acceptScrapeEvent(vod)) return;
+        // 失败只更新提示，保留已展示的旧资料供再次刮削或刷新
+        mMetadataLoading = false;
+        mMetadataSupplementing = false;
+        mMetadataFailed = true;
+        mMetadataFailedSources = sources == null ? null : new ArrayList<>(sources);
+        updateMetadataStatus();
+    }
 
-            @Override
-            public void onComplete() {
-                if (token != mMetadataToken || isFinishing() || isDestroyed()) return;
-                mMetadataLoading = false;
-                mMetadataSupplementing = false;
-                renderAll();
-                renderEpisodes();
-                restoreScrollIfNeeded();
-            }
-        });
+    @Override
+    public void onScrapeCompleted(@Nullable Vod vod) {
+        if (!acceptScrapeEvent(vod)) return;
+        mMetadataLoading = false;
+        mMetadataSupplementing = false;
+        renderAll();
+        renderEpisodes();
+        restoreScrollIfNeeded();
     }
 
     private void playCurrent() {

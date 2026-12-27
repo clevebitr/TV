@@ -30,7 +30,14 @@ public class MetadataCandidateAdapter extends RecyclerView.Adapter<MetadataCandi
     }
 
     public void addAll(List<MediaCandidate> items) {
-        List<MediaCandidate> next = items == null ? java.util.Collections.emptyList() : items;
+        List<MediaCandidate> next = new ArrayList<>();
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        if (items != null) {
+            for (MediaCandidate item : items) {
+                if (item == null) continue;
+                if (keys.add(keyOf(item))) next.add(item);
+            }
+        }
         int oldSize = mItems.size();
         if (next.size() >= oldSize && samePrefix(next)) {
             if (next.size() == oldSize) return;
@@ -41,6 +48,20 @@ public class MetadataCandidateAdapter extends RecyclerView.Adapter<MetadataCandi
         mItems.clear();
         mItems.addAll(next);
         notifyDataSetChanged();
+    }
+
+    public void clear() {
+        if (mItems.isEmpty()) return;
+        mItems.clear();
+        notifyDataSetChanged();
+    }
+
+    /** 候选去重键：有外部 ID 时按来源与外部 ID，否则回退来源、片名与年份。 */
+    public static String keyOf(MediaCandidate item) {
+        if (item == null) return "";
+        String id = item.getExternalId();
+        if (!TextUtils.isEmpty(id)) return item.getProvider() + "|" + id;
+        return item.getProvider() + "|" + item.getSource() + "|" + item.getTitle() + "|" + item.getYear();
     }
 
     /** 增量结果只会在尾部追加，前缀条目未变化时不整表重绑，避免闪烁。 */
