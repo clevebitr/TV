@@ -666,6 +666,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         danmakuPlayer = new DanmakuPlayer(mBinding.danmakuView);
         danmakuPlayer.setConfig(DanmakuSetting.getConfig());
         danmakuPlayer.setEnabled(DanmakuSetting.isShow());
+        danmakuPlayer.setFullscreen(isFullscreen());
         SyncPlayManager.get().setHudEnabled(isFullscreen() && !isInPictureInPictureMode());
         renderFallbackName(getName());
         checkId();
@@ -2850,6 +2851,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
 
     private void setFullscreen(boolean fullscreen) {
         Util.toggleFullscreen(this, this.fullscreen = fullscreen);
+        if (danmakuPlayer != null) danmakuPlayer.setFullscreen(fullscreen);
         SyncPlayManager.get().setHudEnabled(fullscreen && !isInPictureInPictureMode());
         if (!fullscreen) applyTransportMode(false);
         if (lastBars != null) applyStatusInsets(lastBars, lastCutout);

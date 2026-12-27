@@ -49,7 +49,8 @@
 ### 渲染与同步
 
 - `DanmakuPlayer` 在 `@id/video` 容器内挂载 `DanmakuView`（index 在 `PlayerView` 之后、其他叠层之前），
-  非可点击、不可聚焦，并按视频宽高比设置上下或左右黑边偏移。
+  非可点击、不可聚焦；非全屏按视频宽高比设置上下或左右黑边偏移，全屏则铺满整屏并随屏幕高度
+  自动重算滚动区域与最大行数。
 - 弹幕时间轴不交给 DFM 内部计时：主线程用 `Choreographer` 每帧读取 `Player.getCurrentPosition()`，
   扣除 `timeOffsetMs` 后写入 volatile，`DanmakuContext.timeSource` 让绘制线程直接读取该值。
   因此暂停、缓冲、seek、倍速与一起看 tempo 都自然对齐，且不跨线程调用 Player。

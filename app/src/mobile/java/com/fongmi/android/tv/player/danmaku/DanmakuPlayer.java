@@ -126,6 +126,7 @@ public final class DanmakuPlayer {
     private boolean started;
     private boolean enabled = true;
     private boolean layerVisible = true;
+    private boolean fullscreen;
     private boolean prepared;
     private boolean ready;
     private boolean loading;
@@ -275,6 +276,14 @@ public final class DanmakuPlayer {
         if (layerVisible == visible) return;
         layerVisible = visible;
         updateVisibility();
+    }
+
+    /** 全屏时弹幕层改用整屏高度，行数与滚动区域随之重算；非全屏仍贴合视频画面。 */
+    public void setFullscreen(boolean fullscreen) {
+        if (this.fullscreen == fullscreen) return;
+        this.fullscreen = fullscreen;
+        applyVideoBounds();
+        if (context != null && config != null) applyMaxLines(config, view.getResources().getDisplayMetrics().density);
     }
 
     public void setVideoSize(VideoSize size) {
@@ -614,6 +623,8 @@ public final class DanmakuPlayer {
         return output.toString("UTF-8");
     }
 
+    // 全屏弹幕铺满整屏并重算行数
+    // agents see: .agents/memories/codes/danmaku-DanmakuPlayer#全屏弹幕铺满整屏
     private void applyVideoBounds() {
         if (!boundsUpdating.compareAndSet(false, true)) return;
         try {
@@ -623,7 +634,8 @@ public final class DanmakuPlayer {
             int containerHeight = parent.getHeight();
             if (containerWidth <= 0 || containerHeight <= 0) return;
             int left = 0, top = 0, right = 0, bottom = 0;
-            if (videoWidth > 0 && videoHeight > 0) {
+            // 全屏不按视频比例裁剪弹幕层，让黑边区域也能参与弹幕排布
+            if (!fullscreen && videoWidth > 0 && videoHeight > 0) {
                 float videoRatio = (float) videoWidth / videoHeight;
                 float containerRatio = (float) containerWidth / containerHeight;
                 if (containerRatio > videoRatio) {

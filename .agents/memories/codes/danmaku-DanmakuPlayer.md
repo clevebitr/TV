@@ -23,6 +23,13 @@ Media3 的 `Player` 应在应用主线程访问，而 DFM 的 `syncTimer` 运行
 `applyVideoBounds` 通过布局监听重算 margin。`applyMaxLines` 依赖 `view.getHeight()`，首次
 `startPrepared` 时高度可能为 0，所以布局监听中也需要重新应用最大行数，否则滚动区域设置不生效。
 
+## 全屏弹幕铺满整屏
+
+全屏时不再按视频宽高比给 `DanmakuView` 留黑边，弹幕层铺满整个屏幕容器，使黑边区域也能参与
+排布；`applyMaxLines` 随整屏高度自动计算滚动区域与各类型最大行数。非全屏仍按视频比例收缩，
+避免小窗或平板分栏里弹幕跑到画面外的黑边上。`setFullscreen` 切换后立即重算 margin 与行数，
+后续尺寸变化由布局监听兜底。
+
 ## 类型显隐需要重建解析结果
 
 DFM 只提供顶部/底部/滚动/特殊类型的过滤接口，定位弹幕与池类型（字幕/特效）没有独立过滤器。
