@@ -1,5 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
+import com.fongmi.android.tv.utils.Formatters;
 import com.github.catvod.utils.Json;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -83,17 +84,6 @@ final class JsonSupport {
         }
     }
 
-    static boolean bool(JsonObject object, String key, boolean fallback) {
-        if (object == null) return fallback;
-        try {
-            JsonElement element = object.get(key);
-            if (element == null || element.isJsonNull()) return fallback;
-            return element.getAsBoolean();
-        } catch (Exception ignored) {
-            return fallback;
-        }
-    }
-
     static JsonObject obj(JsonObject object, String key) {
         if (object == null) return null;
         JsonElement element = object.get(key);
@@ -129,7 +119,7 @@ final class JsonSupport {
     static String formatEpochDate(long seconds) {
         if (seconds <= 0) return "";
         try {
-            return java.time.Instant.ofEpochSecond(seconds).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString();
+            return Formatters.DATE.format(java.time.Instant.ofEpochSecond(seconds).atZone(java.time.ZoneId.systemDefault()));
         } catch (Exception ignored) {
             return "";
         }

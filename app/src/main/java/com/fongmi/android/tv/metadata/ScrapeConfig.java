@@ -69,11 +69,6 @@ public final class ScrapeConfig {
             return this;
         }
 
-        public Builder addSecondary(String providerId) {
-            if (providerId != null && !providerId.trim().isEmpty()) secondaryOrder.add(providerId.trim());
-            return this;
-        }
-
         public Builder overrideExisting(boolean value) {
             this.overrideExisting = value;
             return this;

@@ -3,6 +3,7 @@ package com.fongmi.android.tv.metadata;
 import android.util.Log;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,8 +25,8 @@ final class MetadataUtil {
         if (!text.isEmpty()) collection.add(text);
     }
 
-    /** 取开头连续数字作为分钟数；无数字或溢出返回 0。 */
-    static int parseMinutes(String text) {
+    /** 取开头连续数字：时长、集数等带单位字段共用；无数字或溢出返回 0。 */
+    static int parseLeadingInt(String text) {
         if (text == null || text.isEmpty()) return 0;
         StringBuilder digits = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {
@@ -37,9 +38,21 @@ final class MetadataUtil {
         try {
             return Integer.parseInt(digits.toString());
         } catch (Exception e) {
-            Log.w(TAG, "解析时长失败: " + text, e);
+            Log.w(TAG, "解析前导数字失败: " + text, e);
             return 0;
         }
+    }
+
+    /** 拼接非空字符串列表，空值跳过，不含分隔符时返回空串。 */
+    static String join(List<String> values, String separator) {
+        if (values == null || values.isEmpty()) return "";
+        StringBuilder builder = new StringBuilder();
+        for (String value : values) {
+            if (value == null || value.isEmpty()) continue;
+            if (builder.length() > 0) builder.append(separator);
+            builder.append(value);
+        }
+        return builder.toString();
     }
 
     /** 从标题、备注或站点编号中提取内嵌的 IMDb 编号。 */

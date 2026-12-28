@@ -197,30 +197,80 @@ final class TitleMatcher {
         return value;
     }
 
-    static String countryName(String code) {
-        if (code == null) return "";
-        return switch (code.trim().toUpperCase(Locale.ROOT)) {
-            case "CN" -> "中国大陆";
-            case "HK" -> "中国香港";
-            case "TW" -> "中国台湾";
-            case "US" -> "美国";
-            case "JP" -> "日本";
-            case "KR" -> "韩国";
-            case "GB", "UK" -> "英国";
-            case "FR" -> "法国";
-            case "DE" -> "德国";
-            case "IT" -> "意大利";
-            case "ES" -> "西班牙";
-            case "CA" -> "加拿大";
-            case "AU" -> "澳大利亚";
-            case "IN" -> "印度";
-            case "TH" -> "泰国";
-            case "RU" -> "俄罗斯";
-            case "NZ" -> "新西兰";
-            case "SG" -> "新加坡";
-            case "MY" -> "马来西亚";
-            default -> code.trim();
-        };
+    /** 国家/地区名归一化：同时接受 ISO 两位码与英文全称，输出中文地区名。 */
+    static String countryName(String value) {
+        if (value == null) return "";
+        String text = value.trim();
+        if (text.isEmpty()) return "";
+        String lower = text.toLowerCase(Locale.ROOT);
+        switch (lower) {
+            case "united states", "united states of america", "usa", "us":
+                return "美国";
+            case "united kingdom", "uk", "great britain", "gb":
+                return "英国";
+            case "china", "people's republic of china", "cn":
+                return "中国大陆";
+            case "hong kong", "hk":
+                return "中国香港";
+            case "taiwan", "tw":
+                return "中国台湾";
+            case "japan", "jp":
+                return "日本";
+            case "south korea", "korea", "kr":
+                return "韩国";
+            case "france", "fr":
+                return "法国";
+            case "germany", "de":
+                return "德国";
+            case "italy", "it":
+                return "意大利";
+            case "spain", "es":
+                return "西班牙";
+            case "canada", "ca":
+                return "加拿大";
+            case "australia", "au":
+                return "澳大利亚";
+            case "india", "in":
+                return "印度";
+            case "thailand", "th":
+                return "泰国";
+            case "russia", "ru":
+                return "俄罗斯";
+            case "new zealand", "nz":
+                return "新西兰";
+            case "singapore", "sg":
+                return "新加坡";
+            case "malaysia", "my":
+                return "马来西亚";
+            case "ireland":
+                return "爱尔兰";
+            case "mexico":
+                return "墨西哥";
+            case "brazil":
+                return "巴西";
+            case "sweden":
+                return "瑞典";
+            case "denmark":
+                return "丹麦";
+            case "norway":
+                return "挪威";
+            case "finland":
+                return "芬兰";
+            case "netherlands":
+                return "荷兰";
+            case "belgium":
+                return "比利时";
+            case "switzerland":
+                return "瑞士";
+            case "poland":
+                return "波兰";
+            case "turkey":
+                return "土耳其";
+            case "argentina":
+                return "阿根廷";
+            default:
+                return text;
+        }
     }
 
     /** 标题可信度：主标题与别名分别对照候选标题、原名的最高归一化相似度，口径与计分相同。 */

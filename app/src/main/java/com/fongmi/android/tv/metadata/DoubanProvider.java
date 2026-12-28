@@ -536,7 +536,7 @@ final class DoubanProvider implements MetadataProvider {
         if (durations != null) {
             for (JsonElement element : durations) {
                 if (element == null || element.isJsonNull()) continue;
-                runtime = MetadataUtil.parseMinutes(element.getAsString());
+                runtime = MetadataUtil.parseLeadingInt(element.getAsString());
                 if (runtime > 0) break;
             }
         }
@@ -554,7 +554,7 @@ final class DoubanProvider implements MetadataProvider {
                 .posterUrl(poster)
                 .backdropUrl(null)
                 .year(year)
-                .area(join(countries, " / "))
+                .area(MetadataUtil.join(countries, " / "))
                 .genres(genres)
                 .directors(directors)
                 .writers(new ArrayList<>())
@@ -578,13 +578,4 @@ final class DoubanProvider implements MetadataProvider {
         void onResult(List<MediaComment> comments);
     }
 
-    private static String join(List<String> values, String separator) {
-        StringBuilder builder = new StringBuilder();
-        for (String value : values) {
-            if (value == null || value.isEmpty()) continue;
-            if (builder.length() > 0) builder.append(separator);
-            builder.append(value);
-        }
-        return builder.toString();
-    }
 }

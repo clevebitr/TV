@@ -13,7 +13,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.AdapterMetadataScrapeSourceBinding;
 import com.fongmi.android.tv.metadata.MetadataCapability;
-import com.fongmi.android.tv.metadata.MetadataProviderInfo;
+import com.fongmi.android.tv.metadata.MetadataProviderState;
 import com.fongmi.android.tv.metadata.ScrapeSourceInfo;
 import com.fongmi.android.tv.metadata.ScrapeStep;
 import com.google.android.material.color.MaterialColors;
@@ -75,7 +75,7 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         ScrapeSourceInfo item = mItems.get(position);
         Context context = holder.itemView.getContext();
-        boolean available = item.getState() == MetadataProviderInfo.State.AVAILABLE;
+        boolean available = item.getState() == MetadataProviderState.AVAILABLE;
         boolean primary = item.getRole() == ScrapeSourceInfo.Role.PRIMARY;
         boolean secondary = item.getRole() == ScrapeSourceInfo.Role.SECONDARY;
         boolean busyThis = mBusy && item.getProviderId().equals(mBusyProviderId);

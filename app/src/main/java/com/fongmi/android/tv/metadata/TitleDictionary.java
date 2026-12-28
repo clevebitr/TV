@@ -3,11 +3,10 @@ package com.fongmi.android.tv.metadata;
 import android.util.Log;
 
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
+import com.github.catvod.utils.Task;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -43,11 +42,6 @@ public final class TitleDictionary {
     private static final double DOUBAN_ALIAS_THRESHOLD = 0.9;
     /** 译名链整体超时，避免某个源不可达拖慢搜索。 */
     private static final long RESOLVE_TIMEOUT_MS = 2500L;
-    private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "title-dictionary");
-        thread.setDaemon(true);
-        return thread;
-    });
 
     private TitleDictionary() {
     }
@@ -118,9 +112,9 @@ public final class TitleDictionary {
             if (pending != null) pending.cancel(false);
             if (callback != null) callback.onResult(alias == null ? "" : alias);
         };
-        timeout.set(TIMER.schedule(() -> once.onResult(""), RESOLVE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        timeout.set(Task.scheduler().schedule(() -> once.onResult(""), RESOLVE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
         // 缓存查询与整条解析链都在后台线程执行，调用线程（含主线程）不做任何 I/O
-        TIMER.execute(() -> {
+        Task.execute(() -> {
             try {
                 start(keyword, direction, contextYear, contextType, priority, once);
             } catch (Exception e) {
@@ -342,16 +336,13 @@ public final class TitleDictionary {
     /** 纯中文别名：至少含一个汉字，除汉字外只允许数字、标点与空白，排除外文原名。 */
     static boolean isPureChineseAlias(String text) {
         if (text == null) return false;
-        boolean han = false;
+        if (!TitleMatcher.containsCjk(text)) return false;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) {
-                han = true;
-                continue;
-            }
+            if (c >= 0x4E00 && c <= 0x9FFF) continue;
             if (Character.isLetter(c)) return false;
         }
-        return han;
+        return true;
     }
 
 }

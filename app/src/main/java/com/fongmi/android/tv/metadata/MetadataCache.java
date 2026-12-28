@@ -7,9 +7,8 @@ import androidx.annotation.Nullable;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.MediaMetadataCache;
 import com.fongmi.android.tv.db.AppDatabase;
+import com.github.catvod.utils.Crypto;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -113,20 +112,8 @@ final class MetadataCache {
     private static String keywordHash(String keyword) {
         String normalized = TitleMatcher.normalize(keyword);
         if (normalized.isEmpty()) return "0";
-        try {
-            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(normalized.getBytes(StandardCharsets.UTF_8));
-            char[] hex = new char[16];
-            char[] digits = "0123456789abcdef".toCharArray();
-            for (int i = 0; i < 8; i++) {
-                int value = bytes[i] & 0xFF;
-                hex[i * 2] = digits[value >>> 4];
-                hex[i * 2 + 1] = digits[value & 0x0F];
-            }
-            return new String(hex);
-        } catch (Exception e) {
-            Log.w(TAG, "计算关键词哈希失败", e);
-            return Integer.toHexString(normalized.hashCode());
-        }
+        String hash = Crypto.sha256(normalized);
+        return hash.length() >= 16 ? hash.substring(0, 16) : hash;
     }
 
     static String stillsMissKey(String provider, String queryKey) {
@@ -511,10 +498,6 @@ final class MetadataCache {
         } catch (Exception e) {
             Log.w(TAG, "清空缓存失败", e);
         }
-    }
-
-    static void clearMemory() {
-        l1().clear();
     }
 
     private static Map<String, CacheEntry> l1() {

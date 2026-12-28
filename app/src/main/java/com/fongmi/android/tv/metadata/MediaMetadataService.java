@@ -72,15 +72,6 @@ public final class MediaMetadataService {
         orchestrator.refresh(vod, callback);
     }
 
-    /**
-     * 指定来源重试：只刷新该来源的搜索、映射、未命中与对应详情，其它来源缓存不受影响；
-     * 该来源优先且失败可回落其它来源，成功后写入随详情 TTL 过期的主源偏好而不是永久锁定。
-     * 没有任何结果时不回调 null，UI 保留当前已展示资料并通过 {@link Callback#onFailed} 回报失败。
-     */
-    public void retryFrom(Vod vod, String providerId, Callback callback) {
-        orchestrator.retryFrom(vod, providerId, callback);
-    }
-
     /** 汇总全部启用数据源的候选条目，供手动选择面板使用。 */
     public void candidates(Vod vod, CandidatesCallback callback) {
         candidates(vod, null, callback);
@@ -144,11 +135,6 @@ public final class MediaMetadataService {
 
     public void cancel(Object tag) {
         orchestrator.cancel(tag);
-    }
-
-    /** 指定源重试面板展示的来源、可用状态、能力与上次失败标记。 */
-    public List<MetadataProviderInfo> providers(Vod vod) {
-        return orchestrator.providerInfos(vod);
     }
 
     /** 来源显示名，供重试中的状态提示使用。 */

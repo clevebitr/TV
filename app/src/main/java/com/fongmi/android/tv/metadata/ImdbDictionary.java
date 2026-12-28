@@ -3,6 +3,7 @@ package com.fongmi.android.tv.metadata;
 import android.util.Log;
 
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
+import com.github.catvod.utils.Task;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -13,10 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
-import okhttp3.HttpUrl;
 import okhttp3.Request;
 
 /**
@@ -34,7 +32,6 @@ final class ImdbDictionary {
     }
 
     private static final String TAG = "ImdbDictionary";
-    private static final String OMDB_BASE = "https://www.omdbapi.com/";
     /** 豆瓣/中文标题与候选标题的最低匹配分，低于该值不采用，避免误写 IMDb 编号。 */
     private static final double LOOKUP_THRESHOLD = 72.0;
 
@@ -47,11 +44,6 @@ final class ImdbDictionary {
             return size() > MEMORY_MAX;
         }
     };
-    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "imdb-dictionary");
-        thread.setDaemon(true);
-        return thread;
-    });
 
     private ImdbDictionary() {
     }
@@ -108,7 +100,7 @@ final class ImdbDictionary {
             pending.add(callback);
             IN_FLIGHT.put(key, pending);
         }
-        EXECUTOR.execute(() -> start(cleanTitle, english, year, mediaType, priority, key));
+        Task.executeSerial(() -> start(cleanTitle, english, year, mediaType, priority, key));
     }
 
     private static void start(String title, String english, int year, String mediaType, RequestScheduler.Priority priority, String key) {
@@ -372,21 +364,15 @@ final class ImdbDictionary {
             callback.onResult("", true);
             return;
         }
-        if (!OmdbProvider.acquireRequest(apiKey)) {
+        if (!OmdbApi.acquireRequest(apiKey)) {
             callback.onResult("", false);
             return;
         }
-        HttpUrl base = HttpUrl.parse(OMDB_BASE);
-        if (base == null) {
+        Request request = OmdbApi.searchRequest(apiKey, keyword, mediaType);
+        if (request == null) {
             callback.onResult("", false);
             return;
         }
-        HttpUrl.Builder builder = base.newBuilder()
-                .addQueryParameter("apikey", apiKey)
-                .addQueryParameter("s", keyword);
-        if ("tv".equals(mediaType)) builder.addQueryParameter("type", "series");
-        else if ("movie".equals(mediaType)) builder.addQueryParameter("type", "movie");
-        Request request = new Request.Builder().url(builder.build()).header("Accept", "application/json").build();
         RequestScheduler.get().enqueue(OmdbProvider.ID, "imdb-search:" + TitleMatcher.normalize(keyword) + ":" + year + ":" + mediaType, priority, request, (body, failed) -> {
             if (failed || body == null) {
                 callback.onResult("", false);
@@ -398,9 +384,9 @@ final class ImdbDictionary {
                     callback.onResult("", false);
                     return;
                 }
-                if (!"True".equalsIgnoreCase(JsonSupport.str(root, "Response"))) {
-                    OmdbProvider.noteApiError(apiKey, root);
-                    callback.onResult("", !OmdbProvider.isApiError(root));
+                if (!OmdbApi.isResponseOk(root)) {
+                    OmdbApi.noteApiError(apiKey, root);
+                    callback.onResult("", !OmdbApi.isApiError(root));
                     return;
                 }
                 callback.onResult(pickOmdbId(root, keyword, year, mediaType), true);
@@ -420,12 +406,12 @@ final class ImdbDictionary {
         for (JsonElement element : search) {
             if (element == null || !element.isJsonObject()) continue;
             JsonObject item = element.getAsJsonObject();
-            String id = MetadataUtil.normalizeImdbId(field(item, "imdbID"));
+            String id = MetadataUtil.normalizeImdbId(OmdbApi.field(item, "imdbID"));
             if (id.isEmpty()) continue;
-            String title = field(item, "Title");
-            String type = field(item, "Type");
+            String title = OmdbApi.field(item, "Title");
+            String type = OmdbApi.field(item, "Type");
             String candidateType = "series".equalsIgnoreCase(type) ? "tv" : "movie";
-            int candidateYear = TitleMatcher.parseYear(field(item, "Year"));
+            int candidateYear = TitleMatcher.parseYear(OmdbApi.field(item, "Year"));
             double score = TitleMatcher.lookupScore(normalizedKeyword, title, "", candidateYear, candidateType, mediaType, year);
             if (score <= bestScore) continue;
             bestScore = score;
@@ -494,11 +480,6 @@ final class ImdbDictionary {
             }
         }
         return "";
-    }
-
-    private static String field(JsonObject root, String key) {
-        String value = JsonSupport.str(root, key);
-        return value.equalsIgnoreCase("N/A") ? "" : value;
     }
 
     private static final class TmdbHit {

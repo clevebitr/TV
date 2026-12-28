@@ -12,12 +12,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+
+import com.github.catvod.utils.Task;
 
 /**
  * 跨源聚合补位：主源结果先展示，再按策略顺序向其它可用源补齐缺失字段。
@@ -67,12 +67,6 @@ final class MediaMetadataAggregator {
     private static final int MAX_CAST = 20;
     private static final int MAX_COMMENTS = 15;
 
-    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "metadata-aggregate-watchdog");
-        thread.setDaemon(true);
-        return thread;
-    });
-
     private MediaMetadataAggregator() {
     }
 
@@ -86,10 +80,6 @@ final class MediaMetadataAggregator {
         if (!overrideExisting && !MetadataEnrichmentPolicy.needsSupplement(query, primary)) return false;
         List<MetadataProvider> secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, orderedProviders, allProviders, MetadataEnrichmentPolicy.supplementPriorities(query, primary), config);
         return !secondaries.isEmpty();
-    }
-
-    static void aggregate(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, RequestScheduler.Priority priority, SearchInvoker searchInvoker, Callback callback) {
-        aggregate(query, primaryProvider, primary, orderedProviders, allProviders, priority, searchInvoker, null, callback);
     }
 
     static void aggregate(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, RequestScheduler.Priority priority, SearchInvoker searchInvoker, @Nullable ScrapeConfig config, Callback callback) {
@@ -125,7 +115,7 @@ final class MediaMetadataAggregator {
             }
             callback.onResult(new Result(metadata, new ArrayList<>(failed), new ArrayList<>(attempted), outcomeCopy, MetadataEnrichmentPolicy.needsKeySupplement(query, metadata)));
         };
-        watchdog.set(WATCHDOG.schedule(finish, MetadataEnrichmentPolicy.AGGREGATE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        watchdog.set(Task.scheduler().schedule(finish, MetadataEnrichmentPolicy.AGGREGATE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
         try {
             tryNext(query, primaryProvider, secondaries, 0, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
         } catch (Exception e) {
@@ -323,11 +313,6 @@ final class MediaMetadataAggregator {
             }
         }
         return changed ? builder.build() : current;
-    }
-
-    /** 仅接收异步增强字段（短评、演员与剧照），不覆盖主来源基础字段与已翻译字段。 */
-    static MediaMetadata applyEnhancementOnly(@Nullable MediaMetadata current, @Nullable MediaMetadata enhanced) {
-        return applyEnhancementOnly(current, enhanced, enhanced == null ? null : enhanced.getProvider());
     }
 
     static MediaMetadata applyEnhancementOnly(@Nullable MediaMetadata current, @Nullable MediaMetadata enhanced, @Nullable String providerId) {

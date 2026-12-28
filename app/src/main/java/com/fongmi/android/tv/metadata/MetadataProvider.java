@@ -32,11 +32,6 @@ interface MetadataProvider {
         return true;
     }
 
-    /** 该来源是否能返回用户短评，聚合只向具备短评能力的来源补评价。 */
-    default boolean providesReviews() {
-        return capabilities().contains(MetadataCapability.REVIEWS);
-    }
-
     /** 该来源的详情是否会先回调基础结果，再异步回调增强资料；聚合等场景据此等待增强完成。 */
     default boolean hasAsyncEnhancement() {
         return capabilities().contains(MetadataCapability.ASYNC_ENHANCEMENT);

@@ -230,14 +230,12 @@ final class MetadataTranslator {
         if (text == null) return false;
         String trimmed = text.trim();
         if (trimmed.isEmpty()) return false;
-        boolean hasLetter = false;
-        boolean hasHan = false;
+        if (TitleMatcher.containsCjk(trimmed)) return false;
         for (int i = 0; i < trimmed.length(); i++) {
             char c = trimmed.charAt(i);
-            if (c >= 0x4E00 && c <= 0x9FFF) hasHan = true;
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) hasLetter = true;
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return true;
         }
-        return hasLetter && !hasHan;
+        return false;
     }
 
     private static String mapGenre(String genre) {

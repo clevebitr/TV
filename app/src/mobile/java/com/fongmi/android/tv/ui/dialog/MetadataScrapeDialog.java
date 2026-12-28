@@ -21,7 +21,7 @@ import com.fongmi.android.tv.databinding.DialogMetadataScrapeBinding;
 import com.fongmi.android.tv.metadata.MediaCandidate;
 import com.fongmi.android.tv.metadata.MediaMetadata;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
-import com.fongmi.android.tv.metadata.MetadataProviderInfo;
+import com.fongmi.android.tv.metadata.MetadataProviderState;
 import com.fongmi.android.tv.metadata.ScrapeConfig;
 import com.fongmi.android.tv.metadata.ScrapeSourceInfo;
 import com.fongmi.android.tv.metadata.ScrapeState;
@@ -347,7 +347,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
     @Override
     public void onSetPrimary(ScrapeSourceInfo item) {
         if (operationRunning || item == null || vod == null) return;
-        if (item.getState() != MetadataProviderInfo.State.AVAILABLE) return;
+        if (item.getState() != MetadataProviderState.AVAILABLE) return;
         runOperation(true, item.getProviderId(), callback -> MediaMetadataService.get().setPrimarySource(vod, item.getProviderId(), callback));
     }
 
@@ -363,7 +363,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
     @Override
     public void onSecondaryToggle(ScrapeSourceInfo item, boolean enabled) {
         if (operationRunning || state == null || item == null || vod == null) return;
-        if (item.getRole() == ScrapeSourceInfo.Role.PRIMARY || item.getState() != MetadataProviderInfo.State.AVAILABLE) return;
+        if (item.getRole() == ScrapeSourceInfo.Role.PRIMARY || item.getState() != MetadataProviderState.AVAILABLE) return;
         List<String> order = secondaryOrder();
         String providerId = item.getProviderId();
         if (enabled) {
@@ -390,7 +390,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
     @Override
     public void onRetry(ScrapeSourceInfo item, ScrapeStep step) {
         if (operationRunning || item == null || step == null || vod == null) return;
-        if (item.getState() != MetadataProviderInfo.State.AVAILABLE) return;
+        if (item.getState() != MetadataProviderState.AVAILABLE) return;
         runOperation(true, item.getProviderId(), callback -> MediaMetadataService.get().retryProvider(vod, item.getProviderId(), step, callback));
     }
 

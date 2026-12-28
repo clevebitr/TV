@@ -135,19 +135,9 @@ final class WikidataProvider implements MetadataProvider {
             String title = WikidataApi.pickLabel(JsonSupport.obj(entity, "labels"), LABEL_ORDER);
             if (title.isEmpty()) continue;
             int year = TitleMatcher.parseYear(claimTime(claims, "P577"));
-            MetadataCandidate candidate = new MetadataCandidate();
-            candidate.provider = ID;
-            candidate.externalId = entry.getKey();
-            candidate.mediaType = mediaType;
-            candidate.title = title;
-            candidate.originalTitle = "";
+            MetadataCandidate candidate = MetadataCandidate.of(query, ID, entry.getKey(), mediaType, title, "", year, "");
             candidate.imdbId = MetadataUtil.normalizeImdbId(claimString(claims, "P345"));
-            candidate.year = year;
-            candidate.area = "";
-            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, "");
-            candidate.score = TitleMatcher.score(query, title, "", year, mediaType, "");
             if (!query.imdbId.isEmpty() && query.imdbId.equals(candidate.imdbId)) candidate.score = Math.max(candidate.score, 100.0);
-            candidate.season = query.season;
             candidates.add(candidate);
         }
         return candidates;
@@ -173,7 +163,7 @@ final class WikidataProvider implements MetadataProvider {
         item.wikiTitle = JsonSupport.str(zhwiki, "title");
 
         item.year = TitleMatcher.parseYear(claimTime(claims, "P577"));
-        item.runtime = parseQuantity(claimQuantity(claims, "P2047"));
+        item.runtime = MetadataUtil.parseLeadingInt(claimQuantity(claims, "P2047"));
         item.poster = imageUrl(claimString(claims, "P18"));
         item.imdbId = MetadataUtil.normalizeImdbId(claimString(claims, "P345"));
 
@@ -275,7 +265,7 @@ final class WikidataProvider implements MetadataProvider {
                 .posterUrl(item.poster.isEmpty() ? null : item.poster)
                 .backdropUrl(null)
                 .year(item.year > 0 ? String.valueOf(item.year) : "")
-                .area(join(item.countries, " / "))
+                .area(MetadataUtil.join(item.countries, " / "))
                 .genres(new ArrayList<>(new LinkedHashSet<>(item.genres)))
                 .directors(new ArrayList<>(new LinkedHashSet<>(item.directors)))
                 .writers(new ArrayList<>(new LinkedHashSet<>(item.writers)))
@@ -374,38 +364,12 @@ final class WikidataProvider implements MetadataProvider {
                 .toString();
     }
 
-    private static int parseQuantity(String amount) {
-        if (amount == null || amount.isEmpty()) return 0;
-        StringBuilder digits = new StringBuilder();
-        for (int i = 0; i < amount.length(); i++) {
-            char c = amount.charAt(i);
-            if (c >= '0' && c <= '9') digits.append(c);
-            else if (digits.length() > 0) break;
-        }
-        if (digits.length() == 0) return 0;
-        try {
-            return Integer.parseInt(digits.toString());
-        } catch (Exception e) {
-            Log.w(TAG, "解析时长数量失败: " + amount, e);
-            return 0;
-        }
-    }
-
     private static void addMapped(List<String> target, String value) {
         if (value == null) return;
         String text = value.trim();
         if (!text.isEmpty() && !target.contains(text)) target.add(text);
     }
 
-    private static String join(List<String> values, String separator) {
-        StringBuilder builder = new StringBuilder();
-        for (String value : values) {
-            if (value == null || value.isEmpty()) continue;
-            if (builder.length() > 0) builder.append(separator);
-            builder.append(value);
-        }
-        return builder.toString();
-    }
 
     private static final class ParsedItem {
 

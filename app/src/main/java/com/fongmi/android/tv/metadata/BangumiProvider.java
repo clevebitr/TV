@@ -207,18 +207,7 @@ final class BangumiProvider implements MetadataProvider {
             int year = TitleMatcher.parseYear(date);
             String platform = JsonSupport.str(item, "platform");
             String mediaType = platform.contains("剧场") || platform.contains("电影") ? "movie" : "tv";
-            MetadataCandidate candidate = new MetadataCandidate();
-            candidate.provider = ID;
-            candidate.externalId = id;
-            candidate.mediaType = mediaType;
-            candidate.title = title;
-            candidate.originalTitle = name;
-            candidate.year = year;
-            candidate.area = "";
-            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, name);
-            candidate.score = TitleMatcher.score(query, title, name, year, mediaType, "");
-            candidate.season = query.season;
-            candidates.add(candidate);
+            candidates.add(MetadataCandidate.of(query, ID, id, mediaType, title, name, year, ""));
         }
         return candidates;
     }
@@ -261,7 +250,7 @@ final class BangumiProvider implements MetadataProvider {
         Set<String> companies = new LinkedHashSet<>();
         List<CastMember> cast = new ArrayList<>();
         String area = "";
-        int runtime = parseDuration(JsonSupport.str(root, "duration"));
+        int runtime = MetadataUtil.parseLeadingInt(JsonSupport.str(root, "duration"));
 
         JsonArray infobox = JsonSupport.arr(root, "infobox");
         if (infobox != null) {
@@ -280,10 +269,10 @@ final class BangumiProvider implements MetadataProvider {
                 } else if (normalizedKey.contains("动画制作") || normalizedKey.contains("制作公司") || normalizedKey.contains("出品") || normalizedKey.contains("发行") || normalizedKey.equals("制作") || normalizedKey.equals("製作")) {
                     for (String value : values) MetadataUtil.addUnique(companies, value);
                 } else if (normalizedKey.contains("国家") || normalizedKey.contains("地区")) {
-                    if (area.isEmpty()) area = join(values, " / ");
+                    if (area.isEmpty()) area = MetadataUtil.join(values, " / ");
                 } else if (normalizedKey.contains("片长") || normalizedKey.contains("时长")) {
                     if (runtime <= 0) for (String value : values) {
-                        runtime = parseDuration(value);
+                        runtime = MetadataUtil.parseLeadingInt(value);
                         if (runtime > 0) break;
                     }
                 } else if (normalizedKey.contains("主演") || normalizedKey.contains("声优") || normalizedKey.contains("配音")) {
@@ -349,30 +338,4 @@ final class BangumiProvider implements MetadataProvider {
         }
     }
 
-    private static int parseDuration(String value) {
-        if (value == null || value.isEmpty()) return 0;
-        StringBuilder digits = new StringBuilder();
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c >= '0' && c <= '9') digits.append(c);
-            else if (digits.length() > 0) break;
-        }
-        if (digits.length() == 0) return 0;
-        try {
-            return Integer.parseInt(digits.toString());
-        } catch (Exception e) {
-            Log.w(TAG, "解析时长失败: " + value, e);
-            return 0;
-        }
-    }
-
-    private static String join(List<String> values, String separator) {
-        StringBuilder builder = new StringBuilder();
-        for (String value : values) {
-            if (value == null || value.isEmpty()) continue;
-            if (builder.length() > 0) builder.append(separator);
-            builder.append(value);
-        }
-        return builder.toString();
-    }
 }

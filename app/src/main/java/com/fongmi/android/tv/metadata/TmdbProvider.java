@@ -225,18 +225,7 @@ final class TmdbProvider implements MetadataProvider {
         List<MetadataCandidate> candidates = new ArrayList<>();
         for (TmdbApi.SearchItem item : items) {
             if (item.id.isEmpty()) continue;
-            MetadataCandidate candidate = new MetadataCandidate();
-            candidate.provider = ID;
-            candidate.externalId = item.id;
-            candidate.mediaType = type;
-            candidate.title = item.title;
-            candidate.originalTitle = item.originalTitle;
-            candidate.year = item.year;
-            candidate.area = item.area;
-            candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, item.title, item.originalTitle);
-            candidate.score = TitleMatcher.score(query, item.title, item.originalTitle, item.year, type, item.area);
-            candidate.season = query.season;
-            candidates.add(candidate);
+            candidates.add(MetadataCandidate.of(query, ID, item.id, type, item.title, item.originalTitle, item.year, item.area));
         }
         return candidates;
     }
@@ -274,7 +263,7 @@ final class TmdbProvider implements MetadataProvider {
                 }
             }
         }
-        String area = join(areaList, " / ");
+        String area = MetadataUtil.join(areaList, " / ");
 
         List<String> genres = new ArrayList<>();
         JsonArray genreArray = JsonSupport.arr(root, "genres");
@@ -359,7 +348,7 @@ final class TmdbProvider implements MetadataProvider {
                                 if (roleElement != null && roleElement.isJsonObject()) MetadataUtil.addUnique(roleNames, JsonSupport.str(roleElement.getAsJsonObject(), "character"));
                                 if (roleNames.size() >= 2) break;
                             }
-                            role = join(roleNames, " / ");
+                            role = MetadataUtil.join(roleNames, " / ");
                         }
                     }
                     String avatar = JsonSupport.imageUrl(IMAGE_BASE, JsonSupport.str(person, "profile_path"));
@@ -489,13 +478,4 @@ final class TmdbProvider implements MetadataProvider {
         return value.equals("screenplay") || value.equals("writer") || value.equals("story") || value.equals("teleplay") || value.equals("author") || value.equals("screen story") || value.equals("series writer");
     }
 
-    private static String join(List<String> values, String separator) {
-        StringBuilder builder = new StringBuilder();
-        for (String value : values) {
-            if (value == null || value.isEmpty()) continue;
-            if (builder.length() > 0) builder.append(separator);
-            builder.append(value);
-        }
-        return builder.toString();
-    }
 }

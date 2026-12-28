@@ -55,19 +55,6 @@ final class MetadataEnrichmentPolicy {
         return result;
     }
 
-    /** 指定源重试：目标来源优先，失败后按常规顺序并补齐其余可用源回落，不会一次失败就无路可走。 */
-    static List<MetadataProvider> retryOrder(VodQuery query, @Nullable MetadataProvider target, List<MetadataProvider> allProviders) {
-        List<MetadataProvider> result = new ArrayList<>();
-        if (target != null && target.isAvailable()) result.add(target);
-        for (MetadataProvider provider : primaryOrder(query, allProviders, null)) {
-            if (!result.contains(provider)) result.add(provider);
-        }
-        for (MetadataProvider provider : allProviders) {
-            if (provider != null && provider.isAvailable() && !result.contains(provider)) result.add(provider);
-        }
-        return result;
-    }
-
     /** 候补源顺序：条目已有保存配置时严格按配置启用顺序尝试全部启用来源，否则按能力优先最多 3 个。 */
     static List<MetadataProvider> secondaryOrder(MetadataProvider primaryProvider, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, List<MetadataCapability> priorities) {
         return secondaryOrder(primaryProvider, orderedProviders, allProviders, priorities, null);
@@ -152,12 +139,6 @@ final class MetadataEnrichmentPolicy {
             if (info != null && isBlank(info.getStillUrl())) return true;
         }
         return false;
-    }
-
-    /** 严格筛选候补候选：委托统一候选评估器，保留旧调用入口。 */
-    @Nullable
-    static MetadataCandidate pickStrictCandidate(VodQuery query, @Nullable List<MetadataCandidate> candidates) {
-        return MetadataCandidateEvaluator.pickStrict(query, candidates);
     }
 
     private static void addAvailable(List<MetadataProvider> result, @Nullable MetadataProvider provider) {

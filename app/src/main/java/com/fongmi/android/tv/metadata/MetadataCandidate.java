@@ -21,4 +21,20 @@ final class MetadataCandidate {
     /** 命中该候选时实际使用的搜索方向与关键词，供详情未命中缓存沿用同一轮上下文。 */
     String searchDirection;
     String searchKeyword;
+
+    /** 按统一口径构造候选：标题相似度、综合评分与季号沿用查询，避免各 Provider 各写一套。 */
+    static MetadataCandidate of(VodQuery query, String providerId, String externalId, String mediaType, String title, String originalTitle, int year, String area) {
+        MetadataCandidate candidate = new MetadataCandidate();
+        candidate.provider = providerId;
+        candidate.externalId = externalId;
+        candidate.mediaType = mediaType;
+        candidate.title = title == null ? "" : title;
+        candidate.originalTitle = originalTitle == null ? "" : originalTitle;
+        candidate.year = year;
+        candidate.area = area == null ? "" : area;
+        candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, candidate.title, candidate.originalTitle);
+        candidate.score = TitleMatcher.score(query, candidate.title, candidate.originalTitle, year, mediaType, candidate.area);
+        candidate.season = query == null ? 0 : query.season;
+        return candidate;
+    }
 }

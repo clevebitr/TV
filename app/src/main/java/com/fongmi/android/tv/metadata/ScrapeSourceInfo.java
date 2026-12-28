@@ -30,7 +30,7 @@ public final class ScrapeSourceInfo {
 
     private final String providerId;
     private final String sourceName;
-    private final MetadataProviderInfo.State state;
+    private final MetadataProviderState state;
     private final Role role;
     private final int secondaryOrder;
     private final boolean enabled;
@@ -40,10 +40,10 @@ public final class ScrapeSourceInfo {
     private final String statusText;
     private final List<String> fields;
 
-    ScrapeSourceInfo(String providerId, String sourceName, MetadataProviderInfo.State state, Role role, int secondaryOrder, boolean enabled, Set<MetadataCapability> capabilities, boolean lastFailed, Status status, String statusText, List<String> fields) {
+    ScrapeSourceInfo(String providerId, String sourceName, MetadataProviderState state, Role role, int secondaryOrder, boolean enabled, Set<MetadataCapability> capabilities, boolean lastFailed, Status status, String statusText, List<String> fields) {
         this.providerId = providerId == null ? "" : providerId;
         this.sourceName = sourceName == null ? "" : sourceName;
-        this.state = state == null ? MetadataProviderInfo.State.DISABLED : state;
+        this.state = state == null ? MetadataProviderState.DISABLED : state;
         this.role = role == null ? Role.INACTIVE : role;
         this.secondaryOrder = secondaryOrder;
         this.enabled = enabled;
@@ -62,7 +62,7 @@ public final class ScrapeSourceInfo {
         return sourceName;
     }
 
-    public MetadataProviderInfo.State getState() {
+    public MetadataProviderState getState() {
         return state;
     }
 
