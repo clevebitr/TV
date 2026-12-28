@@ -68,12 +68,14 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 - `MetadataScrapeChain` 是唯一执行链，固定阶段顺序：
   `BINDING`（锁定/条目映射/映射详情命中）→ `SEARCH`（按主源顺序串行搜索）→ `DETAIL`（详情）→
   `ENHANCE`（异步增强）→ `AGGREGATE`（候补源顺序补位）→ `TRANSLATE`（译文）→ `STILLS`（分集剧照回退）→
-  `COMMIT`（单点写缓存与回调）；每次推进同步写入 `MetadataOperation.Phase` 便于定位。
+  `COMMIT`（单点写缓存与回调）；每次阶段变化写入 `MetadataOperation.Phase` 并输出调试日志，面板模式从
+  `SEARCH`/`AGGREGATE` 进入。
 - 面板来源搜索统一由 `searchScrape` 处理候选/失败/无结果诊断；详情与异步增强统一由 `collectDetail`
   （基于 `MetadataDetailSession`）收集最终结果；主来源结果统一由 `applyPrimaryResult` 落盘投递；
   最终发布统一走 `finalizeScrapeResult`（翻译后 `publishResult`）。
-- 所有阶段回调先校验操作令牌（`cancelled`/`completed`）；草稿合并、详情缓存写入与结果投递只在
-  `commitDraft`/`publishMain` 单点完成，缓存写入在操作锁内按版本顺序执行，避免并发写回乱序。
+- 所有阶段回调先校验操作令牌（`cancelled`/`completed`）；草稿变更在操作锁内串行，详情缓存落盘与结果投递统一经
+  `commitDraft`/`mergeEnhanced`/`applyPrimaryResult`/`publishResult`，Room 写入在独立写锁内按草稿版本顺序执行，
+  不阻塞状态读取且避免并发写回乱序。
 - `MetadataDetailSession` 统一 `provider.detail` 调用：结果单次投递、增强回调转发、增强看门狗兜底；
   主链、候补聚合、剧照回退与面板重试共用同一会话实现。`MediaMetadataAggregator` 只保留合并与字段来源纯函数，不发请求。
 - `MetadataEnrichmentPolicy` 集中主源顺序、候补/剧照来源选择、缺口判定、尝试上限与各阶段超时常量。
@@ -158,7 +160,8 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 ### 调度与取消
 
 - `RequestScheduler` 每来源独立令牌桶与单并发（TMDB 4 req/s、TVmaze 2 req/s、豆瓣/AniList/OMDb 0.5 req/s，其余 1 req/s），
-  队列内按优先级排序（当前观看 > 手动刷新 > 预取）；连接与读取超时 8 秒，429 遵循 `Retry-After`，
+  队列内按优先级排序（当前观看 > 手动刷新 > 预取），同键合并且更高优先级调用会提升排队权重；
+  请求回调交回 `Task` 线程池执行，不占用来源请求 worker；连接与读取超时 8 秒，429 遵循 `Retry-After`，
   5xx/IO 指数退避最多重试 2 次，连续失败熔断 30 秒，401/403/418/451 直接计入熔断；
   调度键由 `MetadataCache.searchScheduleKey`/`searchEntitiesScheduleKey` 基于 `query.searchKey` 生成，
   别名解析用 `alias:<keyword>`；`cancel`/`cancelPrefix` 在来源 lane 锁内移除排队/在途任务并取消在途 `Call`，
