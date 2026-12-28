@@ -156,7 +156,8 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 
 ### 缓存与绑定
 
-- 详情缓存键 `detail:v10:<provider>:<externalId>[:s季号]`，DTO 携带字段来源映射；默认 TTL 14 天（设置 1~180 天），
+- 详情缓存键 `detail:v10:<provider>:<externalId>[:s季号]`，Gson 直接按模型字段名序列化（读取经 Builder 重建清洗），
+  不再维护独立 DTO；`MediaMetadata` 与 Builder、`MetadataCandidate`、`ScrapeConfig` 字段名受 ProGuard 保护；默认 TTL 14 天（设置 1~180 天），
   搜索 24 小时，搜索与详情空结果 1 小时，别名与 IMDb 30 天（确认无结果 6 小时），剧照未命中 1 小时。
 - 搜索与未命中键按方向与实际关键词区分：`search:v6:<provider>:<queryKey>:<main|alias>:<hash>`、`miss:v6:...`；
   `hash` 为归一化关键词 `Crypto.sha256` 前 16 位十六进制；清理按来源与 `queryKey` 前缀走 Room `deleteByPrefix`。
@@ -165,7 +166,7 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
   详情成功写 `itemmap`；`resetEntry` 清锁定、`itemcfg`、全部来源映射/搜索/未命中/剧照未命中及相关详情缓存；
   `clearCache` 清内存 L1、Room 全表与诊断记忆。
 - 内存 L1（128 条）+ Room L2；候选与映射缓存包含评分、`titleSimilarity`、`indexHit`、`manual`、`searchDirection`、
-  `searchKeyword`、`titleSeason` 与 `confidence`；详情 DTO 携带字段来源与 `matchConfidence`；候选只认显式 `manual` 标记，
+  `searchKeyword`、`titleSeason` 与 `confidence`；详情携带字段来源与 `matchConfidence`；候选只认显式 `manual` 标记，
   不再把旧缓存满分组合推定为手动候选。
 - `MediaMetadataService.peekCached` 只读缓存但可能访问 Room，UI 需在后台线程调用。
 
