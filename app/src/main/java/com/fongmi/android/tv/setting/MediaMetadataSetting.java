@@ -151,4 +151,31 @@ public class MediaMetadataSetting {
         return getCacheDays() * 24L * 60L * 60L * 1000L;
     }
 
+
+    // OMDb 每日免费额度计数：集中由设置类读写，避免业务包直接操作 Prefers。
+    private static final String KEY_OMDB_QUOTA_DATE = "metadata_omdb_quota_date";
+    private static final String KEY_OMDB_QUOTA_COUNT = "metadata_omdb_quota_count";
+    private static final String KEY_OMDB_QUOTA_KEY = "metadata_omdb_quota_key";
+
+    public static String getOmdbQuotaDate() {
+        return Prefers.getString(KEY_OMDB_QUOTA_DATE, "");
+    }
+
+    public static String getOmdbQuotaKey() {
+        return Prefers.getString(KEY_OMDB_QUOTA_KEY, "");
+    }
+
+    public static int getOmdbQuotaCount() {
+        return Prefers.getInt(KEY_OMDB_QUOTA_COUNT, 0);
+    }
+
+    public static void putOmdbQuotaCount(int count) {
+        Prefers.put(KEY_OMDB_QUOTA_COUNT, count);
+    }
+
+    public static void putOmdbQuota(String date, String key, int count) {
+        Prefers.put(KEY_OMDB_QUOTA_DATE, date);
+        Prefers.put(KEY_OMDB_QUOTA_KEY, key);
+        Prefers.put(KEY_OMDB_QUOTA_COUNT, count);
+    }
 }

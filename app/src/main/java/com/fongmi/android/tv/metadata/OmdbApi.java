@@ -1,8 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
+import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import android.util.Log;
 
-import com.github.catvod.utils.Prefers;
 import com.google.gson.JsonObject;
 
 import java.time.LocalDate;
@@ -20,9 +20,6 @@ final class OmdbApi {
     static final int DAILY_FREE_LIMIT = 1000;
     private static final int DAILY_RESERVE = 50;
     private static final int DAILY_REQUEST_CAP = DAILY_FREE_LIMIT - DAILY_RESERVE;
-    private static final String PREF_QUOTA_DATE = "metadata_omdb_quota_date";
-    private static final String PREF_QUOTA_COUNT = "metadata_omdb_quota_count";
-    private static final String PREF_QUOTA_KEY = "metadata_omdb_quota_key";
     private static final Object QUOTA_LOCK = new Object();
     /** 记录已确认无效的 Key，同一 Key 不再重复发起请求；用户更换 Key 后自动失效。 */
     private static volatile String invalidKey = "";
@@ -120,27 +117,23 @@ final class OmdbApi {
     private static boolean consumeQuotaLocked(String key) {
         String today = LocalDate.now().toString();
         String fingerprint = Integer.toHexString(key.hashCode());
-        String date = Prefers.getString(PREF_QUOTA_DATE, "");
-        String storedKey = Prefers.getString(PREF_QUOTA_KEY, "");
-        int count = Prefers.getInt(PREF_QUOTA_COUNT, 0);
+        String date = MediaMetadataSetting.getOmdbQuotaDate();
+        String storedKey = MediaMetadataSetting.getOmdbQuotaKey();
+        int count = MediaMetadataSetting.getOmdbQuotaCount();
         if (!today.equals(date) || !fingerprint.equals(storedKey)) {
             date = today;
             count = 0;
-            Prefers.put(PREF_QUOTA_DATE, date);
-            Prefers.put(PREF_QUOTA_KEY, fingerprint);
-            Prefers.put(PREF_QUOTA_COUNT, 0);
+            MediaMetadataSetting.putOmdbQuota(date, fingerprint, 0);
         }
         if (count >= DAILY_REQUEST_CAP) return false;
-        Prefers.put(PREF_QUOTA_COUNT, count + 1);
+        MediaMetadataSetting.putOmdbQuotaCount(count + 1);
         return true;
     }
 
     private static void exhaustQuota(String key) {
         if (isTestKey(key)) return;
         synchronized (QUOTA_LOCK) {
-            Prefers.put(PREF_QUOTA_DATE, LocalDate.now().toString());
-            Prefers.put(PREF_QUOTA_KEY, Integer.toHexString(key.hashCode()));
-            Prefers.put(PREF_QUOTA_COUNT, DAILY_REQUEST_CAP);
+            MediaMetadataSetting.putOmdbQuota(LocalDate.now().toString(), Integer.toHexString(key.hashCode()), DAILY_REQUEST_CAP);
         }
     }
 }

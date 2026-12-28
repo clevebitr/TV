@@ -5,6 +5,7 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.github.catvod.utils.Task;
@@ -58,6 +59,14 @@ final class MetadataEnrichmentOrchestrator {
     private final MetadataCacheLookup lookup = new MetadataCacheLookup(providers);
 
     // ---------------------------------------------------------------- 公开入口
+    private static VodQuery queryOf(Vod vod) {
+        return VodQuery.from(vod, VodConfig.getCid());
+    }
+
+    private static VodQuery queryOfKeyword(Vod vod, String keyword) {
+        return VodQuery.fromKeyword(vod, keyword, VodConfig.getCid());
+    }
+
 
     void load(Vod vod, MediaMetadataService.Callback callback, @Nullable Object tag, RequestScheduler.Priority priority) {
         start(vod, callback, tag, priority, Mode.AUTO, null, null);
@@ -78,7 +87,7 @@ final class MetadataEnrichmentOrchestrator {
             postEmpty(callback);
             return;
         }
-        VodQuery query = VodQuery.from(vod);
+        VodQuery query = queryOf(vod);
         if (!query.isValid()) {
             postEmpty(callback);
             return;
@@ -126,7 +135,7 @@ final class MetadataEnrichmentOrchestrator {
     /** 刮削面板：异步读取条目配置、来源状态、当前资料与字段来源，结果在主线程回调。 */
     void scrapeState(Vod vod, MediaMetadataService.ScrapeStateCallback callback) {
         if (callback == null) return;
-        VodQuery query = VodQuery.from(vod);
+        VodQuery query = queryOf(vod);
         if (!query.isValid()) {
             App.post(() -> {
                 try {
@@ -158,7 +167,7 @@ final class MetadataEnrichmentOrchestrator {
     /** 保存条目级刮削配置并回传当前缓存资料，不主动发网络请求。 */
     void saveScrapeConfig(Vod vod, ScrapeConfig config, MediaMetadataService.Callback callback) {
         if (callback == null) return;
-        VodQuery query = VodQuery.from(vod);
+        VodQuery query = queryOf(vod);
         if (!query.isValid()) {
             postEmpty(callback);
             return;
@@ -196,7 +205,7 @@ final class MetadataEnrichmentOrchestrator {
 
     void resetEntry(Vod vod, MediaMetadataService.Callback callback, @Nullable Object tag) {
         if (callback == null) return;
-        VodQuery query = VodQuery.from(vod);
+        VodQuery query = queryOf(vod);
         if (!query.isValid() || !MediaMetadataSetting.isEnrichEnabled()) {
             postEmpty(callback);
             return;
@@ -220,7 +229,7 @@ final class MetadataEnrichmentOrchestrator {
 
     void candidates(Vod vod, @Nullable String keyword, MediaMetadataService.CandidatesCallback callback, @Nullable Object tag) {
         if (callback == null) return;
-        VodQuery query = keyword == null || keyword.trim().isEmpty() ? VodQuery.from(vod) : VodQuery.fromKeyword(vod, keyword);
+        VodQuery query = keyword == null || keyword.trim().isEmpty() ? queryOf(vod) : queryOfKeyword(vod, keyword);
         if (!query.isValid()) {
             postEmptyCandidates(callback);
             return;
@@ -281,7 +290,7 @@ final class MetadataEnrichmentOrchestrator {
     @Nullable
     MediaMetadata peekCached(Vod vod) {
         if (vod == null || !MediaMetadataSetting.isEnrichEnabled()) return null;
-        VodQuery query = VodQuery.from(vod);
+        VodQuery query = queryOf(vod);
         if (!query.isValid()) return null;
         return lookup.peekCached(query, lookup.primaryOrder(query));
     }
@@ -296,7 +305,7 @@ final class MetadataEnrichmentOrchestrator {
 
     private void start(Vod vod, MediaMetadataService.Callback callback, @Nullable Object tag, RequestScheduler.Priority priority, Mode mode, @Nullable String retryProviderId, @Nullable ScrapeStep retryStep) {
         if (callback == null) return;
-        VodQuery query = VodQuery.from(vod);
+        VodQuery query = queryOf(vod);
         if (!query.isValid() || !MediaMetadataSetting.isEnrichEnabled()) {
             postEmpty(callback);
             return;

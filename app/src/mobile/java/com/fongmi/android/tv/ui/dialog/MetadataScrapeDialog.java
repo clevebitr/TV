@@ -413,7 +413,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         } else {
             order.remove(providerId);
         }
-        saveConfig(order, state.getOverrideExisting());
+        saveConfig(order, state.isOverrideExisting());
     }
 
     @Override
@@ -426,7 +426,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         if (index < 0 || target < 0 || target >= order.size()) return;
         String moved = order.remove(index);
         order.add(target, moved);
-        saveConfig(order, state.getOverrideExisting());
+        saveConfig(order, state.isOverrideExisting());
     }
 
     @Override
@@ -592,7 +592,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         binding.fieldsEmpty.setVisibility(hasFields ? View.GONE : View.VISIBLE);
         binding.fieldsRecycler.setVisibility(hasFields ? View.VISIBLE : View.GONE);
         suppressOverrideChange = true;
-        binding.overrideSwitch.setChecked(state != null && state.getOverrideExisting());
+        binding.overrideSwitch.setChecked(state != null && state.isOverrideExisting());
         suppressOverrideChange = false;
         if (clearBusyAfterState) {
             clearBusyAfterState = false;

@@ -15,7 +15,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 内存 L1 + Room L2 缓存。 */
+/**
+ * 内存 L1 + Room L2 缓存。
+ * 缓存 JSON 按模型字段名直接读写，字段名与 Builder 必须保持一致。
+ */
+// agents see: .agents/memories/codes/metadata-MetadataCache.md#模型字段直接序列化
 final class MetadataCache {
 
     private static final String TAG = "MetadataCache";
@@ -522,61 +526,15 @@ final class MetadataCache {
         put(detailKey(metadata.getProvider(), metadata.getExternalId(), metadata.getSeason()), metadata.getProvider(), metadata.getExternalId(), KIND_DETAIL, payload, metadata.getFetchedAt() > 0 ? metadata.getFetchedAt() : now, now + ttl);
     }
 
+    /**
+     * 详情缓存直接按模型字段名序列化：写入读 {@link MediaMetadata} 字段，读取反序列化到 Builder 字段并重建，
+     * 字段名与 Builder 保持一致即可自动映射，无需维护 DTO 副本。
+     */
     static MediaMetadata parseDetail(CacheEntry entry) {
         if (entry == null || entry.payloadJson == null || entry.payloadJson.isEmpty()) return null;
         try {
-            DetailDto dto = App.gson().fromJson(entry.payloadJson, DetailDto.class);
-            if (dto == null) return null;
-            List<CastMember> cast = new ArrayList<>();
-            if (dto.cast != null) {
-                for (CastDto item : dto.cast) {
-                    if (item == null) continue;
-                    cast.add(new CastMember(item.name, item.originalName, item.role, item.avatarUrl));
-                }
-            }
-            List<MediaComment> comments = new ArrayList<>();
-            if (dto.comments != null) {
-                for (CommentDto item : dto.comments) {
-                    if (item == null) continue;
-                    comments.add(new MediaComment(item.author, item.content, item.rating, item.time, item.votes));
-                }
-            }
-            List<EpisodeInfo> episodes = new ArrayList<>();
-            if (dto.episodes != null) {
-                for (EpisodeDto item : dto.episodes) {
-                    if (item == null || item.number <= 0) continue;
-                    episodes.add(new EpisodeInfo(item.number, item.title, item.stillUrl, item.airDate));
-                }
-            }
-            return MediaMetadata.builder()
-                    .title(dto.title)
-                    .originalTitle(dto.originalTitle)
-                    .overview(dto.overview)
-                    .posterUrl(dto.posterUrl)
-                    .backdropUrl(dto.backdropUrl)
-                    .year(dto.year)
-                    .area(dto.area)
-                    .genres(dto.genres)
-                    .directors(dto.directors)
-                    .writers(dto.writers)
-                    .productionCompanies(dto.productionCompanies)
-                    .cast(cast)
-                    .comments(comments)
-                    .episodes(episodes)
-                    .season(dto.season)
-                    .rating(dto.rating)
-                    .ratingCount(dto.ratingCount)
-                    .ratingSource(dto.ratingSource)
-                    .contentRating(dto.contentRating)
-                    .runtimeMinutes(dto.runtimeMinutes)
-                    .provider(dto.provider)
-                    .externalId(dto.externalId)
-                    .imdbId(dto.imdbId)
-                    .attribution(dto.attribution)
-                    .fetchedAt(dto.fetchedAt)
-                    .fieldSources(dto.fieldSources)
-                    .matchConfidence(parseConfidence(dto.matchConfidence))
-                    .build();
+            MediaMetadata.Builder builder = App.gson().fromJson(entry.payloadJson, MediaMetadata.Builder.class);
+            return builder == null ? null : builder.build();
         } catch (Exception e) {
             Log.w(TAG, "解析详情缓存失败: " + entry.cacheKey, e);
             return null;
@@ -599,31 +557,30 @@ final class MetadataCache {
     static MetadataCandidate parseCandidate(CacheEntry entry) {
         if (entry == null || entry.payloadJson == null || entry.payloadJson.isEmpty()) return null;
         try {
-            CandidateDto dto = App.gson().fromJson(entry.payloadJson, CandidateDto.class);
-            if (dto == null || dto.externalId == null || dto.externalId.isEmpty()) return null;
-            MetadataCandidate candidate = new MetadataCandidate();
-            candidate.provider = dto.provider;
-            candidate.externalId = dto.externalId;
-            candidate.imdbId = dto.imdbId;
-            candidate.mediaType = dto.mediaType;
-            candidate.title = dto.title;
-            candidate.originalTitle = dto.originalTitle;
-            candidate.year = dto.year;
-            candidate.season = dto.season;
-            candidate.titleSeason = dto.titleSeason;
-            candidate.area = dto.area;
-            candidate.score = dto.score;
-            candidate.titleSimilarity = dto.titleSimilarity;
-            candidate.indexHit = dto.indexHit;
-            candidate.manual = dto.manual;
-            candidate.searchDirection = dto.searchDirection == null ? "" : dto.searchDirection;
-            candidate.searchKeyword = dto.searchKeyword == null ? "" : dto.searchKeyword;
-            candidate.confidence = parseConfidence(dto.confidence);
-            return candidate;
+            return normalizeCandidate(App.gson().fromJson(entry.payloadJson, MetadataCandidate.class));
         } catch (Exception e) {
             Log.w(TAG, "解析候选缓存失败: " + entry.cacheKey, e);
             return null;
         }
+    }
+
+    /** 补齐旧缓存缺省字段并过滤非法候选，供候选缓存解析与单测共用。 */
+    static MetadataCandidate normalizeCandidate(@Nullable MetadataCandidate candidate) {
+        if (candidate == null || candidate.externalId == null || candidate.externalId.isEmpty()) return null;
+        candidate.provider = nonNull(candidate.provider);
+        candidate.imdbId = nonNull(candidate.imdbId);
+        candidate.mediaType = nonNull(candidate.mediaType);
+        candidate.title = nonNull(candidate.title);
+        candidate.originalTitle = nonNull(candidate.originalTitle);
+        candidate.area = nonNull(candidate.area);
+        candidate.searchDirection = nonNull(candidate.searchDirection);
+        candidate.searchKeyword = nonNull(candidate.searchKeyword);
+        if (candidate.confidence == null) candidate.confidence = MatchConfidence.HIGH;
+        return candidate;
+    }
+
+    private static String nonNull(@Nullable String value) {
+        return value == null ? "" : value;
     }
 
     static void putMiss(String provider, String queryKey, String direction, String keyword) {
@@ -636,107 +593,26 @@ final class MetadataCache {
         return entry != null && entry.isFresh(System.currentTimeMillis());
     }
 
-    private static MatchConfidence parseConfidence(@Nullable String value) {
-        if (value == null || value.isEmpty()) return MatchConfidence.HIGH;
-        try {
-            return MatchConfidence.valueOf(value);
-        } catch (Exception e) {
-            return MatchConfidence.HIGH;
-        }
-    }
-
     private static String encodeCandidate(MetadataCandidate candidate) {
-        CandidateDto dto = new CandidateDto();
-        dto.provider = candidate.provider;
-        dto.externalId = candidate.externalId;
-        dto.imdbId = candidate.imdbId;
-        dto.mediaType = candidate.mediaType;
-        dto.title = candidate.title;
-        dto.originalTitle = candidate.originalTitle;
-        dto.year = candidate.year;
-        dto.season = candidate.season;
-        dto.titleSeason = candidate.titleSeason;
-        dto.area = candidate.area;
-        dto.score = candidate.score;
-        dto.titleSimilarity = candidate.titleSimilarity;
-        dto.indexHit = candidate.indexHit;
-        dto.manual = candidate.manual;
-        dto.searchDirection = candidate.searchDirection;
-        dto.searchKeyword = candidate.searchKeyword;
-        dto.confidence = (candidate.confidence == null ? MatchConfidence.HIGH : candidate.confidence).name();
-        return App.gson().toJson(dto);
+        return App.gson().toJson(candidate);
     }
 
     private static String encodeDetail(MediaMetadata metadata) {
-        DetailDto dto = new DetailDto();
-        dto.title = metadata.getTitle();
-        dto.originalTitle = metadata.getOriginalTitle();
-        dto.overview = metadata.getOverview();
-        dto.posterUrl = metadata.getPosterUrl();
-        dto.backdropUrl = metadata.getBackdropUrl();
-        dto.year = metadata.getYear();
-        dto.area = metadata.getArea();
-        dto.genres = metadata.getGenres();
-        dto.directors = metadata.getDirectors();
-        dto.writers = metadata.getWriters();
-        dto.productionCompanies = metadata.getProductionCompanies();
-        dto.cast = new ArrayList<>();
-        for (CastMember member : metadata.getCast()) {
-            CastDto item = new CastDto();
-            item.name = member.getName();
-            item.originalName = member.getOriginalName();
-            item.role = member.getRole();
-            item.avatarUrl = member.getAvatarUrl();
-            dto.cast.add(item);
-        }
-        dto.comments = new ArrayList<>();
-        for (MediaComment comment : metadata.getComments()) {
-            CommentDto item = new CommentDto();
-            item.author = comment.getAuthor();
-            item.content = comment.getContent();
-            item.rating = comment.getRating();
-            item.time = comment.getTime();
-            item.votes = comment.getVotes();
-            dto.comments.add(item);
-        }
-        dto.episodes = new ArrayList<>();
-        for (EpisodeInfo info : metadata.getEpisodes()) {
-            EpisodeDto item = new EpisodeDto();
-            item.number = info.getNumber();
-            item.title = info.getTitle();
-            item.stillUrl = info.getStillUrl();
-            item.airDate = info.getAirDate();
-            dto.episodes.add(item);
-        }
-        dto.season = metadata.getSeason();
-        dto.rating = metadata.getRating();
-        dto.ratingCount = metadata.getRatingCount();
-        dto.ratingSource = metadata.getRatingSource();
-        dto.contentRating = metadata.getContentRating();
-        dto.runtimeMinutes = metadata.getRuntimeMinutes();
-        dto.provider = metadata.getProvider();
-        dto.externalId = metadata.getExternalId();
-        dto.imdbId = metadata.getImdbId();
-        dto.attribution = metadata.getAttribution();
-        dto.fetchedAt = metadata.getFetchedAt();
-        dto.fieldSources = metadata.getFieldSources();
-        dto.matchConfidence = metadata.getMatchConfidence().name();
-        return App.gson().toJson(dto);
+        return App.gson().toJson(metadata);
     }
 
     private static String encodeScrapeConfig(ScrapeConfig config) {
-        ScrapeConfigDto dto = new ScrapeConfigDto();
-        dto.secondaryOrder = new ArrayList<>(config.getSecondaryOrder());
-        dto.overrideExisting = config.isOverrideExisting();
-        return App.gson().toJson(dto);
+        return App.gson().toJson(config);
     }
 
     @Nullable
     private static ScrapeConfig parseScrapeConfig(CacheEntry entry) {
         try {
-            ScrapeConfigDto dto = App.gson().fromJson(entry.payloadJson, ScrapeConfigDto.class);
-            if (dto == null) return null;
-            return new ScrapeConfig(dto.secondaryOrder, dto.overrideExisting);
+            ScrapeConfig config = App.gson().fromJson(entry.payloadJson, ScrapeConfig.class);
+            if (config == null) return null;
+            // 走一遍 setter 清洗旧缓存中可能为 null 或重复的顺序列表
+            config.setSecondaryOrder(config.getSecondaryOrder());
+            return config;
         } catch (Exception e) {
             Log.w(TAG, "解析条目配置缓存失败: " + entry.cacheKey, e);
             return null;
@@ -770,86 +646,4 @@ final class MetadataCache {
         }
     }
 
-    private static final class CandidateDto {
-
-        String provider;
-        String externalId;
-        String imdbId;
-        String mediaType;
-        String title;
-        String originalTitle;
-        int year;
-        int season;
-        int titleSeason;
-        String area;
-        double score;
-        double titleSimilarity;
-        boolean indexHit;
-        boolean manual;
-        String searchDirection;
-        String searchKeyword;
-        String confidence;
-    }
-
-    private static final class CastDto {
-
-        String name;
-        String originalName;
-        String role;
-        String avatarUrl;
-    }
-
-    private static final class EpisodeDto {
-
-        int number;
-        String title;
-        String stillUrl;
-        String airDate;
-    }
-
-    private static final class CommentDto {
-
-        String author;
-        String content;
-        Double rating;
-        String time;
-        int votes;
-    }
-
-    private static final class DetailDto {
-
-        String title;
-        String originalTitle;
-        String overview;
-        String posterUrl;
-        String backdropUrl;
-        String year;
-        String area;
-        List<String> genres;
-        List<String> directors;
-        List<String> writers;
-        List<String> productionCompanies;
-        List<CastDto> cast;
-        List<CommentDto> comments;
-        List<EpisodeDto> episodes;
-        int season;
-        Double rating;
-        int ratingCount;
-        String ratingSource;
-        String contentRating;
-        int runtimeMinutes;
-        String provider;
-        String externalId;
-        String imdbId;
-        String attribution;
-        long fetchedAt;
-        Map<String, String> fieldSources;
-        String matchConfidence;
-    }
-
-    private static final class ScrapeConfigDto {
-
-        List<String> secondaryOrder;
-        boolean overrideExisting;
-    }
 }

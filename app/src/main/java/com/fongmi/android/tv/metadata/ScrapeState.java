@@ -60,7 +60,7 @@ public final class ScrapeState {
         return primarySourceName;
     }
 
-    public boolean getOverrideExisting() {
+    public boolean isOverrideExisting() {
         return overrideExisting;
     }
 

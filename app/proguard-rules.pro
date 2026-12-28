@@ -3,6 +3,16 @@
 
 -keep class com.fongmi.android.tv.bean.** { *; }
 
+# 影视资料缓存按字段名直接由 Gson 序列化，模型字段名不得混淆
+-keep class com.fongmi.android.tv.metadata.MediaMetadata { *; }
+-keep class com.fongmi.android.tv.metadata.MediaMetadata$Builder { *; }
+-keep class com.fongmi.android.tv.metadata.CastMember { *; }
+-keep class com.fongmi.android.tv.metadata.MediaComment { *; }
+-keep class com.fongmi.android.tv.metadata.EpisodeInfo { *; }
+-keep class com.fongmi.android.tv.metadata.MatchConfidence { *; }
+-keep class com.fongmi.android.tv.metadata.MetadataCandidate { *; }
+-keep class com.fongmi.android.tv.metadata.ScrapeConfig { *; }
+
 -keep class com.fongmi.android.tv.ui.activity.WebActivity {
   public static boolean openWeb(java.lang.String);
   public static java.lang.String getUserAgent();
