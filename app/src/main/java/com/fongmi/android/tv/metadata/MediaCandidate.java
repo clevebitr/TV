@@ -95,4 +95,25 @@ public final class MediaCandidate {
     public String getArea() {
         return area;
     }
+
+    /** 匹配综合分，供面板排序与置信度展示。 */
+    public double getScore() {
+        return score;
+    }
+
+    public double getTitleSimilarity() {
+        return titleSimilarity;
+    }
+
+    public boolean isIndexHit() {
+        return indexHit;
+    }
+
+    public String getSearchDirection() {
+        return searchDirection;
+    }
+
+    public String getSearchKeyword() {
+        return searchKeyword;
+    }
 }

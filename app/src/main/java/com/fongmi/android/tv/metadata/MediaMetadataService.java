@@ -170,4 +170,9 @@ public final class MediaMetadataService {
     public void clearCache() {
         orchestrator.clearCache();
     }
+
+    /** 后台清理过期缓存与旧版本遗留键，冷启动调用，不阻塞主线程。 */
+    public void pruneCache() {
+        orchestrator.pruneCache();
+    }
 }

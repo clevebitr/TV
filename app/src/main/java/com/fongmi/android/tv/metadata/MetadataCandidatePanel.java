@@ -22,9 +22,12 @@ final class MetadataCandidatePanel {
 
     private static final String TAG = "MetadataCandidatePanel";
     private static final int CANDIDATE_LIMIT = 30;
+    /** 面板累积缓冲上限：按分数取前 30 条展示，避免先到低分候选挤掉后到的更高分候选。 */
+    private static final int CANDIDATE_BUFFER = 200;
 
     private final MetadataEnrichmentOrchestrator orch;
     private final VodQuery query;
+    private final String diagnosticKey;
     private final VodQuery scopedQuery;
     private final List<MetadataProvider> providers;
     private final MediaMetadataService.CandidatesCallback callback;
@@ -42,6 +45,7 @@ final class MetadataCandidatePanel {
     MetadataCandidatePanel(MetadataEnrichmentOrchestrator orch, VodQuery query, List<MetadataProvider> providers, MediaMetadataService.CandidatesCallback callback, long sessionId, @Nullable Object tag) {
         this.orch = orch;
         this.query = query;
+        this.diagnosticKey = query.key + "|panel";
         this.scopedQuery = query.forSearchScope("panel" + sessionId + ":");
         this.providers = providers;
         this.callback = callback;
@@ -81,18 +85,18 @@ final class MetadataCandidatePanel {
                     appendCandidatesLocked(provider, outcome.candidates);
                 }
                 if (outcome.failed) {
-                    orch.diagnostics().recordFailure(query.key, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索失败");
+                    orch.diagnostics().recordFailure(diagnosticKey, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索失败");
                 } else if (outcome.candidates == null || outcome.candidates.isEmpty()) {
-                    orch.diagnostics().recordNoResult(query.key, provider.id(), "无匹配候选");
+                    orch.diagnostics().recordNoResult(diagnosticKey, provider.id(), "无匹配候选");
                 } else {
-                    orch.diagnostics().recordSuccess(query.key, provider.id(), "候选面板命中");
+                    orch.diagnostics().recordSuccess(diagnosticKey, provider.id(), "候选面板命中");
                 }
                 onProviderCandidates();
             }));
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Log.w(TAG, "面板候选搜索异常: " + provider.id() + " " + query.key, e);
             if (cancelled.get()) return;
-            orch.diagnostics().recordFailure(query.key, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索异常");
+            orch.diagnostics().recordFailure(diagnosticKey, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索异常");
             onProviderFailed(provider);
         }
     }
@@ -102,7 +106,7 @@ final class MetadataCandidatePanel {
         synchronized (stateLock) {
             recordFailedSourceLocked(provider);
         }
-        orch.diagnostics().recordFailure(query.key, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索失败");
+        orch.diagnostics().recordFailure(diagnosticKey, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索失败");
         onProviderCandidates();
     }
 
@@ -111,7 +115,7 @@ final class MetadataCandidatePanel {
         if (candidates == null || candidates.isEmpty()) return;
         String sourceName = provider.sourceName();
         for (MetadataCandidate candidate : candidates) {
-            if (accepted.size() >= CANDIDATE_LIMIT) break;
+            if (accepted.size() >= CANDIDATE_BUFFER) break;
             if (candidate == null) continue;
             List<String> keys = MetadataSearchEngine.dedupeKeys(candidate);
             if (keys.isEmpty()) continue;
@@ -128,6 +132,14 @@ final class MetadataCandidatePanel {
         }
     }
 
+    /** 按分数降序取前 N 条（同分保持到达顺序），让高分候选不再被慢源挤掉。 */
+    private List<MediaCandidate> topCandidatesLocked() {
+        List<MediaCandidate> sorted = new ArrayList<>(accepted);
+        sorted.sort((first, second) -> Double.compare(second.getScore(), first.getScore()));
+        if (sorted.size() <= CANDIDATE_LIMIT) return sorted;
+        return new ArrayList<>(sorted.subList(0, CANDIDATE_LIMIT));
+    }
+
     private void recordFailedSourceLocked(MetadataProvider provider) {
         if (provider == null) return;
         String name = provider.sourceName();
@@ -140,7 +152,7 @@ final class MetadataCandidatePanel {
         List<String> failed;
         int stamp;
         synchronized (stateLock) {
-            merged = new ArrayList<>(accepted);
+            merged = topCandidatesLocked();
             failed = new ArrayList<>(failedSources);
             stamp = version.incrementAndGet();
         }
@@ -150,7 +162,7 @@ final class MetadataCandidatePanel {
                 try {
                     callback.onResult(merged);
                     callback.onFailedSources(failed);
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Log.w(TAG, "候选面板回调异常", e);
                 }
             });
@@ -185,7 +197,7 @@ final class MetadataCandidatePanel {
             App.post(() -> {
                 try {
                     callback.onComplete();
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Log.w(TAG, "候选面板取消回调异常", e);
                 }
             });

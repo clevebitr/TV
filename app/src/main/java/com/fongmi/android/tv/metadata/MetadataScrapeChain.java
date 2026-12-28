@@ -100,6 +100,10 @@ final class MetadataScrapeChain {
     private final MetadataEnrichmentOrchestrator orch;
     private final MetadataCacheLookup lookup;
     private final MetadataOperation op;
+    /** 详情缓存落盘锁：草稿变更在 stateLock 内串行，Room 写入在独立写锁内按版本顺序执行，不阻塞状态读写。 */
+    private final Object writeLock = new Object();
+    private long draftRevision;
+    private long flushedRevision;
 
     MetadataScrapeChain(MetadataEnrichmentOrchestrator orch, MetadataOperation op) {
         this.orch = orch;
@@ -120,19 +124,22 @@ final class MetadataScrapeChain {
             }
             switch (op.mode) {
                 case RETRY_PROVIDER:
+                    phase(MetadataOperation.Phase.SEARCH);
                     runRetry();
                     return;
                 case SET_PRIMARY:
+                    phase(MetadataOperation.Phase.SEARCH);
                     runSetPrimary();
                     return;
                 case REAGGREGATE:
+                    phase(MetadataOperation.Phase.AGGREGATE);
                     runReaggregate();
                     return;
                 default:
                     phase(MetadataOperation.Phase.BINDING);
                     runAuto();
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Log.w(TAG, "资料任务执行异常: " + op.query.key, e);
             finishWithoutResult();
         }
@@ -145,7 +152,20 @@ final class MetadataScrapeChain {
     }
 
     private void phase(MetadataOperation.Phase value) {
+        MetadataOperation.Phase previous = op.phase;
+        if (previous == value) return;
         op.phase = value;
+        Log.d(TAG, "阶段推进: " + op.query.key + " " + previous + " -> " + value);
+    }
+
+    /** 详情缓存落盘：按草稿版本顺序写入，较早版本的慢写不会覆盖较新版本。 */
+    private void flushDetail(@Nullable MediaMetadata metadata, long revision) {
+        if (metadata == null) return;
+        synchronized (writeLock) {
+            if (revision < flushedRevision) return;
+            flushedRevision = revision;
+            MetadataCache.putDetail(metadata, ttl());
+        }
     }
 
     private long ttl() {
@@ -175,11 +195,12 @@ final class MetadataScrapeChain {
         }
     }
 
-    /** 单点提交：在操作锁内写草稿与详情缓存，锁外按变更情况投递，避免并发写回乱序。 */
+    /** 单点提交：操作锁内更新草稿与版本号，锁外按版本顺序落盘并按变更情况投递。 */
     private MediaMetadata commitDraft(@Nullable MediaMetadata metadata, boolean deliver) {
         if (metadata == null) return null;
         MediaMetadata snapshot;
         boolean shouldDeliver;
+        long revision;
         synchronized (op.stateLock) {
             if (op.isAborted()) return null;
             op.draft = metadata;
@@ -187,8 +208,9 @@ final class MetadataScrapeChain {
             op.emitted = true;
             shouldDeliver = deliver && op.lastDelivered != metadata;
             if (deliver) op.lastDelivered = metadata;
-            MetadataCache.putDetail(metadata, ttl());
+            revision = ++draftRevision;
         }
+        flushDetail(snapshot, revision);
         if (shouldDeliver) orch.deliverResult(op, snapshot);
         return snapshot;
     }
@@ -198,6 +220,7 @@ final class MetadataScrapeChain {
         if (enhanced == null || aborted()) return;
         MediaMetadata snapshot;
         boolean shouldDeliver;
+        long revision;
         synchronized (op.stateLock) {
             if (op.isAborted()) return;
             MediaMetadata before = op.draft;
@@ -210,8 +233,9 @@ final class MetadataScrapeChain {
             op.emitted = true;
             shouldDeliver = deliver && op.lastDelivered != merged;
             if (deliver) op.lastDelivered = merged;
-            MetadataCache.putDetail(merged, ttl());
+            revision = ++draftRevision;
         }
+        flushDetail(snapshot, revision);
         if (shouldDeliver) orch.deliverResult(op, snapshot);
     }
 
@@ -226,8 +250,9 @@ final class MetadataScrapeChain {
         orch.deliverResult(op, metadata);
     }
 
-    /** 主来源结果就绪后的统一落盘与投递：更新草稿上下文、写详情缓存并回调。 */
+    /** 主来源结果就绪后的统一落盘与投递：操作锁内更新草稿上下文，锁外按版本写缓存并回调。 */
     private void applyPrimaryResult(MetadataProvider provider, VodQuery detailQuery, List<MetadataProvider> providers, MediaMetadata primary) {
+        long revision;
         synchronized (op.stateLock) {
             if (op.isAborted()) return;
             op.draft = primary;
@@ -236,8 +261,9 @@ final class MetadataScrapeChain {
             op.providers = providers;
             op.emitted = true;
             op.lastDelivered = primary;
-            MetadataCache.putDetail(primary, ttl());
+            revision = ++draftRevision;
         }
+        flushDetail(primary, revision);
         orch.deliverResult(op, primary);
     }
 
@@ -961,6 +987,7 @@ final class MetadataScrapeChain {
     private void collectDetail(MetadataProvider provider, VodQuery detailQuery, String externalId, boolean enhancementOnly, @Nullable MediaMetadata baseline, CollectCallback callback) {
         phase(MetadataOperation.Phase.DETAIL);
         boolean await = provider.hasAsyncEnhancement();
+        if (await && enhancementOnly) phase(MetadataOperation.Phase.ENHANCE);
         AtomicReference<MediaMetadata> acc = new AtomicReference<>(enhancementOnly ? baseline : null);
         AtomicBoolean settled = new AtomicBoolean();
         runDetail(provider, detailQuery, externalId, await, new DetailOutcome() {
@@ -972,6 +999,7 @@ final class MetadataScrapeChain {
                     return;
                 }
                 if (!enhancementOnly) acc.set(metadata);
+                if (await) phase(MetadataOperation.Phase.ENHANCE);
                 if (!await && settled.compareAndSet(false, true)) callback.onResult(acc.get(), false);
             }
 

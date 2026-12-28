@@ -274,6 +274,10 @@ final class MetadataEnrichmentOrchestrator {
         MetadataCache.clear();
     }
 
+    void pruneCache() {
+        MetadataCache.prune();
+    }
+
     @Nullable
     MediaMetadata peekCached(Vod vod) {
         if (vod == null || !MediaMetadataSetting.isEnrichEnabled()) return null;
@@ -414,7 +418,7 @@ final class MetadataEnrichmentOrchestrator {
                 if (listener.cancelled) return;
                 try {
                     action.accept(listener);
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Log.w(TAG, scene, e);
                 }
             });
@@ -427,7 +431,7 @@ final class MetadataEnrichmentOrchestrator {
             if (listener.cancelled) return;
             try {
                 listener.callback.onResult(metadata);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 Log.w(TAG, "资料结果回调异常", e);
             }
         });
@@ -438,7 +442,7 @@ final class MetadataEnrichmentOrchestrator {
             try {
                 callback.onResult(null);
                 callback.onComplete();
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 Log.w(TAG, "回传空结果异常", e);
             }
         });
@@ -449,7 +453,7 @@ final class MetadataEnrichmentOrchestrator {
             try {
                 callback.onResult(Collections.emptyList());
                 callback.onComplete();
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 Log.w(TAG, "候选面板空回调异常", e);
             }
         });

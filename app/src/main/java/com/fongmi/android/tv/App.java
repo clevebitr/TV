@@ -16,12 +16,14 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.os.HandlerCompat;
 
+import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.receiver.RuntimeReceiver;
 import com.fongmi.android.tv.ui.dialog.SpiderDialog;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.RuntimeInstaller;
 import com.fongmi.hook.Hook;
 import com.github.catvod.Runtime;
+import com.github.catvod.utils.Task;
 import com.github.catvod.utils.RuntimeModule;
 import com.google.gson.Gson;
 
@@ -97,6 +99,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
         initRuntime();
         Notify.createChannel();
         registerActivityLifecycleCallbacks(this);
+        Task.execute(() -> MediaMetadataService.get().pruneCache());
     }
 
     private void initRuntime() {

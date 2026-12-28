@@ -48,7 +48,7 @@ final class MetadataDetailSession {
         MetadataDetailSession session = new MetadataDetailSession(listener, awaitEnhancement, enhancementTimeoutMs);
         try {
             provider.detail(query, externalId, priority, session.callback());
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Log.w(TAG, "来源详情调用异常: " + provider.id() + " " + query.key, e);
             session.fail();
         }
@@ -61,7 +61,7 @@ final class MetadataDetailSession {
                 if (!resultDelivered.compareAndSet(false, true)) return;
                 try {
                     listener.onResult(metadata, failed);
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Log.w(TAG, "详情结果回调异常", e);
                 }
                 afterResult(metadata, failed);
@@ -72,7 +72,7 @@ final class MetadataDetailSession {
                 if (enhanced == null || enhancementNotified.get()) return;
                 try {
                     listener.onEnhanced(enhanced);
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Log.w(TAG, "详情增强回调异常", e);
                 }
             }
@@ -107,7 +107,7 @@ final class MetadataDetailSession {
         if (future != null) future.cancel(false);
         try {
             listener.onEnhancementFinished();
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Log.w(TAG, "增强结束回调异常", e);
         }
     }
@@ -116,7 +116,7 @@ final class MetadataDetailSession {
         if (!resultDelivered.compareAndSet(false, true)) return;
         try {
             listener.onResult(null, true);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Log.w(TAG, "详情失败回调异常", e);
         }
     }

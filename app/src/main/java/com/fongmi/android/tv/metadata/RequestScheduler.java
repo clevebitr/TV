@@ -5,6 +5,7 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 
 import com.github.catvod.net.OkHttp;
+import com.github.catvod.utils.Task;
 
 import java.io.IOException;
 import java.time.ZonedDateTime;
@@ -164,11 +165,20 @@ final class RequestScheduler {
                 Job existing = inFlight.get(key);
                 if (existing != null) {
                     if (callback != null) existing.callbacks.add(callback);
+                    raisePriority(existing, priority);
                     return;
                 }
                 inFlight.put(key, job);
                 queue.offer(job);
             }
+        }
+
+        /** 同一请求被更高优先级调用方复用时提升排队权重，避免预取任务拖住当前观看请求。 */
+        private void raisePriority(Job job, Priority priority) {
+            if (priority == null || job.priority.weight <= priority.weight) return;
+            boolean queued = queue.remove(job);
+            job.priority = priority;
+            if (queued) queue.offer(job);
         }
 
         private void run() {
@@ -192,17 +202,23 @@ final class RequestScheduler {
                         callbacks = cancelled ? null : new ArrayList<>(job.callbacks);
                     }
                     if (cancelled || callbacks == null) continue;
-                    for (Callback callback : callbacks) {
-                        try {
-                            callback.onResult(outcome.body, !outcome.success);
-                        } catch (Exception e) {
-                            Log.w(TAG, "调度回调执行异常: " + job.key, e);
+                    final List<Callback> pending = callbacks;
+                    final String body = outcome.body;
+                    final boolean failed = !outcome.success;
+                    // 回调与解析交回共享线程池执行，避免占用该来源唯一的请求 worker
+                    Task.execute(() -> {
+                        for (Callback callback : pending) {
+                            try {
+                                callback.onResult(body, failed);
+                            } catch (Throwable e) {
+                                Log.w(TAG, "调度回调执行异常: " + job.key, e);
+                            }
                         }
-                    }
+                    });
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Log.w(TAG, "调度线程循环异常: " + provider, e);
                 }
             }
@@ -347,7 +363,7 @@ final class RequestScheduler {
     private static final class Job {
 
         final String key;
-        final Priority priority;
+        volatile Priority priority;
         final long sequence;
         final Request request;
         final List<Callback> callbacks = new ArrayList<>();
