@@ -101,11 +101,12 @@
 
 - 影视资料统一走 `metadata.MediaMetadataService`（`load`/`refresh`/`prefetch`/`peekCached`/`select`/
   `candidates`/`scrapeState`/`retryProvider`/`setPrimarySource`/`reaggregate`/`saveScrapeConfig`/`resetEntry`/
-  `cancel`/`clearCache`），页面会话通过 `tag` 绑定并在销毁时调用 `cancel(tag)`；
+  `cancel`/`clearCache`），页面会话通过 `tag` 绑定并在销毁时调用 `cancel(tag)`；`clearCache` 在后台取消全部活动任务并清空缓存；
   缓存键、匹配准入、阶段管线、聚合与调度规则见 `media-metadata.md`；不要绕过服务直接请求资料源。
 - `metadata.MediaIdentity`：清洗后的片名、季、集、年份与译名/IMDb 预取，字幕与弹幕搜索的预填内容取自它。
 - `metadata.TitleDictionary`：双向译名解析；`metadata.ImdbDictionary`：IMDb 编号解析与回写；
-  `setting.MediaMetadataSetting`：只读写开关、Key 与缓存天数等偏好；清除缓存由设置页调用 `MediaMetadataService.clearCache()`。
+  `setting.MediaMetadataSetting`：只读写开关、Key 与缓存天数等偏好；清除缓存由设置页调用异步 `MediaMetadataService.clearCache()`，
+  完成后清理 `LibraryRepository` 进程内资料缓存并触发 `RefreshEvent.history()`。
 - 字幕：`api.SubtitleApi`、`SubtitleQuery`、`SubtitleServiceSource`、`player.subtitle.ExternalSubtitleOverlay`、
   `SubtitleSetting`、`SubtitleCache`，细节见 `subtitle-style.md`。
 - 弹幕：`api.DanmakuApi`、`setting.DanmakuSetting`/`DanmakuConfig`、`player/danmaku/DanmakuFetcher`/

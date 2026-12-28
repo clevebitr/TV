@@ -71,4 +71,11 @@ public final class LibraryRepository {
             MEMORY.remove(key);
         }
     }
+
+    /** 清空进程内资料缓存，配合资料库清空后刷新展示，避免继续使用旧资料。 */
+    public static void clearMemoryMetadata() {
+        synchronized (MEMORY) {
+            MEMORY.clear();
+        }
+    }
 }

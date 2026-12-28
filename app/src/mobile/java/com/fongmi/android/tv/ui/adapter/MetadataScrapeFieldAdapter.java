@@ -35,7 +35,7 @@ public class MetadataScrapeFieldAdapter extends RecyclerView.Adapter<MetadataScr
             for (ScrapeSourceInfo source : state.getSources()) sourceNames.put(source.getProviderId(), source.getSourceName());
             Set<String> missingFields = new HashSet<>(state.getMissingFields());
             MediaMetadata metadata = state.getMetadata();
-            for (String key : MetadataFieldLabels.keyFields()) {
+            for (String key : MetadataFieldLabels.keyFields(state)) {
                 boolean missing = metadata == null || missingFields.contains(key);
                 String source = "";
                 if (!missing) {

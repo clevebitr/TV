@@ -2,7 +2,9 @@ package com.fongmi.android.tv.metadata;
 
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.Vod;
+import com.github.catvod.utils.Task;
 
 import java.util.List;
 
@@ -69,7 +71,12 @@ public final class MediaMetadataService {
 
     /** 手动刷新：优先重拉当前主源详情并重新聚合补位，不换源；已手动锁定的条目只重拉详情。 */
     public void refresh(Vod vod, Callback callback) {
-        orchestrator.refresh(vod, callback);
+        orchestrator.refresh(vod, callback, null);
+    }
+
+    /** 带会话标签的手动刷新：页面销毁时可通过 cancel(tag) 取消在途详情与聚合。 */
+    public void refresh(Vod vod, Callback callback, Object tag) {
+        orchestrator.refresh(vod, callback, tag);
     }
 
     /** 汇总全部启用数据源的候选条目，供手动选择面板使用。 */
@@ -130,7 +137,11 @@ public final class MediaMetadataService {
 
     /** 保存条目级候补顺序与覆盖开关并回传当前缓存资料；不主动发网络请求。 */
     public void saveScrapeConfig(Vod vod, ScrapeConfig config, Callback callback) {
-        orchestrator.saveScrapeConfig(vod, config, callback);
+        orchestrator.saveScrapeConfig(vod, config, callback, null);
+    }
+
+    public void saveScrapeConfig(Vod vod, ScrapeConfig config, Callback callback, Object tag) {
+        orchestrator.saveScrapeConfig(vod, config, callback, tag);
     }
 
     /** 清除条目锁定/配置/映射/搜索未命中与相关详情缓存，再按 AUTO 重新自动刮削。 */
@@ -167,8 +178,16 @@ public final class MediaMetadataService {
         return orchestrator.sourceName(providerId);
     }
 
+    /** 后台清空资料缓存并取消全部活动任务；可选回调在主线程执行，便于页面在清理后刷新。 */
     public void clearCache() {
-        orchestrator.clearCache();
+        clearCache(null);
+    }
+
+    public void clearCache(@Nullable Runnable onComplete) {
+        Task.execute(() -> {
+            orchestrator.clearCache();
+            if (onComplete != null) App.post(onComplete);
+        });
     }
 
     /** 后台清理过期缓存与旧版本遗留键，冷启动调用，不阻塞主线程。 */

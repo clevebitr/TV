@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** 搜索包装模式：主链、候补/剧照严格筛选与面板准入。 */
 enum SearchMode {
@@ -46,9 +47,15 @@ final class SearchRequest {
     final SearchMode mode;
     final boolean readCache;
     final boolean writeCache;
+    /** 无操作对象的请求（如候选面板）可传入会话取消标记，取消后不再启动后续搜索或处理迟到结果。 */
+    final BooleanSupplier cancelled;
     final SearchCallback callback;
 
     SearchRequest(MetadataOperation operation, AliasResolver aliasResolver, MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchMode mode, boolean readCache, boolean writeCache, SearchCallback callback) {
+        this(operation, aliasResolver, provider, query, priority, mode, readCache, writeCache, null, callback);
+    }
+
+    SearchRequest(MetadataOperation operation, AliasResolver aliasResolver, MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchMode mode, boolean readCache, boolean writeCache, BooleanSupplier cancelled, SearchCallback callback) {
         this.operation = operation;
         this.aliasResolver = aliasResolver;
         this.provider = provider;
@@ -57,6 +64,7 @@ final class SearchRequest {
         this.mode = mode;
         this.readCache = readCache;
         this.writeCache = writeCache;
+        this.cancelled = cancelled;
         this.callback = callback;
     }
 }

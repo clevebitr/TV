@@ -2,7 +2,6 @@ package com.fongmi.android.tv.ui.activity;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.res.Configuration;
 import android.os.Bundle;
 import android.text.StaticLayout;
 import android.text.TextUtils;
@@ -67,6 +66,8 @@ import java.util.Map;
 /** Infuse 风格影视库详情页：资料元数据、站点分集与现有播放器之间的独立展示层。 */
 public class LibraryDetailActivity extends BaseActivity implements MetadataScrapeDialog.Listener {
 
+    private static final int COMMENT_PREVIEW = 2;
+
     private ActivityLibraryDetailBinding mBinding;
     private SiteViewModel mViewModel;
     private GenreAdapter mGenreAdapter;
@@ -104,6 +105,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
     private String mSelectedFlagName = "";
     private boolean mOverviewExpanded;
     private boolean mOverviewCollapsible;
+    private boolean mCommentsExpanded;
     private int mRestoreScrollY;
     private int mRestoreLeftScrollY;
     private boolean mScrollRestored;
@@ -162,6 +164,10 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
             mOverviewExpanded = !mOverviewExpanded;
             renderOverview();
         });
+        mBinding.commentsToggle.setOnClickListener(view -> {
+            mCommentsExpanded = !mCommentsExpanded;
+            renderComments();
+        });
         mViewModel = new ViewModelProvider(this).get(SiteViewModel.class);
         mViewModel.getResult().observe(this, this::onSiteResult);
         mMetadata = LibraryRepository.rememberedMetadata(getHistoryKey());
@@ -194,8 +200,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
         mBinding.genres.addItemDecoration(new SpaceItemDecoration(8));
         mBinding.genres.setAdapter(mGenreAdapter = new GenreAdapter());
         mBinding.castList.setItemAnimator(null);
-        int screenWidthDp = getResources().getConfiguration().screenWidthDp;
-        if (screenWidthDp >= 600) {
+        if (isWindowAtLeastMedium()) {
             mCastColumns = estimateCastColumns();
             mBinding.castList.setLayoutManager(new GridLayoutManager(this, mCastColumns));
             mBinding.castList.addItemDecoration(new SpaceItemDecoration(mCastColumns, 8));
@@ -418,7 +423,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
                 restoreScrollIfNeeded();
             }
         };
-        if (forceRefresh) MediaMetadataService.get().refresh(vod, callback);
+        if (forceRefresh) MediaMetadataService.get().refresh(vod, callback, mMetadataTag);
         else MediaMetadataService.get().load(vod, callback, mMetadataTag);
     }
 
@@ -667,15 +672,27 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
     private void renderOverview() {
         boolean override = MediaMetadataSetting.isOverride();
         String overview = pick(mDetailVod == null ? "" : text(mDetailVod.getContent()), mMetadata == null ? "" : text(mMetadata.getOverview()), override);
+        boolean enrich = MediaMetadataSetting.isEnrichEnabled();
+        boolean hasOverview = !overview.isEmpty();
+        boolean loading = mMetadataLoading && enrich && !hasOverview;
         mBinding.overview.setText(overview);
         mBinding.overview.setMaxLines(mOverviewExpanded ? Integer.MAX_VALUE : 4);
-        mBinding.overviewSection.setVisibility(overview.isEmpty() ? View.GONE : View.VISIBLE);
+        mBinding.overview.setVisibility(hasOverview ? View.VISIBLE : View.GONE);
+        mBinding.overviewSkeleton.setVisibility(loading ? View.VISIBLE : View.GONE);
+        mBinding.overviewEmpty.setVisibility(!hasOverview && !loading && enrich ? View.VISIBLE : View.GONE);
+        mBinding.overviewSection.setVisibility(hasOverview || loading || enrich ? View.VISIBLE : View.GONE);
         mBinding.overview.setTag(overview);
-        mBinding.overview.post(() -> updateOverviewToggle(overview));
+        if (hasOverview) {
+            mBinding.overview.post(() -> updateOverviewToggle(overview));
+        } else {
+            mOverviewCollapsible = false;
+            mBinding.overviewToggle.setVisibility(View.GONE);
+        }
     }
 
     private void updateOverviewToggle(String overview) {
         if (mBinding == null || !TextUtils.equals(overview, String.valueOf(mBinding.overview.getTag()))) return;
+        if (TextUtils.isEmpty(overview)) return;
         int width = mBinding.overview.getWidth() - mBinding.overview.getTotalPaddingLeft() - mBinding.overview.getTotalPaddingRight();
         boolean collapsible = width > 0 && isOverviewCollapsible(overview, width);
         mOverviewCollapsible = collapsible;
@@ -715,20 +732,58 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
     }
 
     private void renderCast() {
+        boolean enrich = MediaMetadataSetting.isEnrichEnabled();
+        boolean loading = mMetadataLoading && enrich;
+        boolean hasSiteActor = !sanitizeActor(mDetailVod == null ? "" : mDetailVod.getActor()).isEmpty();
         if (!shouldUseCastList()) {
             mCastAdapter.addAll(null);
-            mBinding.castSection.setVisibility(View.GONE);
+            mBinding.castList.setVisibility(View.GONE);
+            mBinding.castSkeleton.setVisibility(View.GONE);
+            mBinding.castEmpty.setVisibility(View.GONE);
+            if (hasSiteActor) {
+                mBinding.castSection.setVisibility(View.GONE);
+            } else if (loading) {
+                mBinding.castSkeleton.setVisibility(View.VISIBLE);
+                mBinding.castSection.setVisibility(View.VISIBLE);
+            } else if (enrich) {
+                mBinding.castEmpty.setVisibility(View.VISIBLE);
+                mBinding.castSection.setVisibility(View.VISIBLE);
+            } else {
+                mBinding.castSection.setVisibility(View.GONE);
+            }
             return;
         }
         List<CastMember> cast = mMetadata.getCast();
         int max = mCastColumns > 0 ? mCastColumns * 2 : 12;
         mCastAdapter.addAll(cast.size() > max ? cast.subList(0, max) : cast);
+        mBinding.castList.setVisibility(View.VISIBLE);
+        mBinding.castSkeleton.setVisibility(View.GONE);
+        mBinding.castEmpty.setVisibility(View.GONE);
         mBinding.castSection.setVisibility(View.VISIBLE);
     }
 
     private void renderComments() {
         mCommentAdapter.addAll(mMetadata == null ? null : mMetadata.getComments());
-        mBinding.commentsSection.setVisibility(mCommentAdapter.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean enrich = MediaMetadataSetting.isEnrichEnabled();
+        boolean loading = mMetadataLoading && enrich;
+        boolean hasComments = !mCommentAdapter.isEmpty();
+        if (hasComments) {
+            mBinding.commentsSection.setVisibility(View.VISIBLE);
+            mBinding.comments.setVisibility(View.VISIBLE);
+            mBinding.commentsSkeleton.setVisibility(View.GONE);
+            mBinding.commentsEmpty.setVisibility(View.GONE);
+            boolean collapsible = mCommentAdapter.total() > COMMENT_PREVIEW;
+            if (!collapsible) mCommentsExpanded = false;
+            mCommentAdapter.setLimit(mCommentsExpanded ? 0 : COMMENT_PREVIEW);
+            mBinding.commentsToggle.setVisibility(collapsible ? View.VISIBLE : View.GONE);
+            mBinding.commentsToggle.setText(mCommentsExpanded ? R.string.detail_comments_collapse : R.string.detail_comments_expand);
+            return;
+        }
+        mBinding.comments.setVisibility(View.GONE);
+        mBinding.commentsToggle.setVisibility(View.GONE);
+        mBinding.commentsSkeleton.setVisibility(loading ? View.VISIBLE : View.GONE);
+        mBinding.commentsEmpty.setVisibility(!loading && enrich ? View.VISIBLE : View.GONE);
+        mBinding.commentsSection.setVisibility(loading || enrich ? View.VISIBLE : View.GONE);
     }
 
     private void renderAttribution() {
@@ -898,20 +953,20 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
                 .show();
     }
 
+    private boolean isSplitLayout() {
+        return findViewById(R.id.leftScroll) != null;
+    }
+
     private int estimateEpisodeColumns() {
-        Configuration config = getResources().getConfiguration();
-        int widthDp = config.screenWidthDp;
-        boolean wideLand = config.orientation == Configuration.ORIENTATION_LANDSCAPE && widthDp >= 600 && config.screenHeightDp >= 480;
-        int availableDp = wideLand ? Math.round(widthDp * 0.58f) - 32 : widthDp - 24;
+        int widthDp = Math.max(1, getWindowWidthDp());
+        int availableDp = isSplitLayout() ? Math.round(widthDp * 0.58f) - 32 : widthDp - 24;
         int widthPx = Math.round(Math.max(1, availableDp) * getResources().getDisplayMetrics().density);
         return calculateEpisodeColumns(widthPx);
     }
 
     private int estimateCastColumns() {
-        Configuration config = getResources().getConfiguration();
-        int widthDp = config.screenWidthDp;
-        boolean wideLand = config.orientation == Configuration.ORIENTATION_LANDSCAPE && widthDp >= 600 && config.screenHeightDp >= 480;
-        float availableDp = wideLand ? widthDp * 0.58f - 32f : widthDp - 32f;
+        int widthDp = Math.max(1, getWindowWidthDp());
+        float availableDp = isSplitLayout() ? widthDp * 0.58f - 32f : widthDp - 32f;
         return Math.max(4, Math.min(6, Math.round(availableDp / 96f)));
     }
 
@@ -921,7 +976,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
 
     private void updateEpisodeColumns() {
         int width = mBinding.episodes.getWidth();
-        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+        if (width <= 0) return;
         int columns = calculateEpisodeColumns(width);
         if (columns == mEpisodeColumns) return;
         mEpisodeColumns = columns;

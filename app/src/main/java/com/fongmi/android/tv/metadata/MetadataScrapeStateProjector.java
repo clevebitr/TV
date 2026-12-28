@@ -52,7 +52,7 @@ final class MetadataScrapeStateProjector {
             sources.add(new ScrapeSourceInfo(id, provider.sourceName(), state, role, secondaryOrder, enabled, provider.capabilities(), lastFailed, status, fields));
         }
         MetadataProvider primary = lookup.providerById(primaryId);
-        return new ScrapeState(primaryId, primary == null ? "" : primary.sourceName(), config != null && config.isOverrideExisting(), sources, metadata);
+        return new ScrapeState(primaryId, primary == null ? "" : primary.sourceName(), config != null && config.isOverrideExisting(), sources, metadata, query.mediaType, config == null ? null : config.getSecondaryOrder());
     }
 
     private static Map<String, List<String>> fieldsByProvider(MediaMetadata metadata) {

@@ -71,7 +71,6 @@ final class MetadataOperation {
     VodQuery detailQuery;
     MetadataProvider primary;
     List<MetadataProvider> providers;
-    final Set<String> attemptedProviders = new LinkedHashSet<>();
 
     MetadataOperation(long id, VodQuery query, MetadataEnrichmentOrchestrator.Mode mode, RequestScheduler.Priority priority, @Nullable String retryProviderId, @Nullable ScrapeStep retryStep) {
         this.id = id;

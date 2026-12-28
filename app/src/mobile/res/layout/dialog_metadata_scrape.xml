@@ -24,7 +24,7 @@
     <com.google.android.material.tabs.TabLayout
         android:id="@+id/tabs"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
+        android:layout_height="48dp"
         android:background="@color/transparent"
         app:tabContentStart="16dp"
         app:tabIndicatorAnimationMode="elastic"
@@ -222,6 +222,17 @@
                 android:orientation="vertical"
                 android:paddingTop="8dp"
                 android:paddingBottom="24dp">
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="24dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="24dp"
+                    android:paddingBottom="4dp"
+                    android:text="@string/metadata_scrape_config_hint"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp" />
 
                 <com.google.android.material.progressindicator.CircularProgressIndicator
                     android:id="@+id/sourcesProgress"

@@ -135,57 +135,34 @@
             </FrameLayout>
         </androidx.appcompat.widget.LinearLayoutCompat>
 
-        <HorizontalScrollView
-            android:id="@+id/actionsScroll"
+        <com.google.android.flexbox.FlexboxLayout
+            android:id="@+id/actionsRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:overScrollMode="never"
-            android:scrollbars="none"
-            android:visibility="gone">
+            app:alignItems="center"
+            app:flexWrap="wrap"
+            app:justifyContent="flex_start">
 
-            <androidx.appcompat.widget.LinearLayoutCompat
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/primaryButton"
+                style="@style/MetadataScrapeActionButton"
+                android:layout_marginEnd="4dp"
+                android:text="@string/metadata_scrape_primary"
+                android:visibility="gone" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/primaryButton"
-                    style="@style/MetadataScrapeActionButton"
-                    android:text="@string/metadata_scrape_primary"
-                    android:visibility="gone" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/candidatesButton"
+                style="@style/MetadataScrapeActionButton"
+                android:layout_marginEnd="4dp"
+                android:text="@string/metadata_scrape_view_candidates"
+                android:visibility="gone" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/candidatesButton"
-                    style="@style/MetadataScrapeActionButton"
-                    android:text="@string/metadata_scrape_view_candidates"
-                    android:visibility="gone" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/retryAll"
-                    style="@style/MetadataScrapeActionButton"
-                    android:text="@string/metadata_scrape_step_all"
-                    android:visibility="gone" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/retrySearch"
-                    style="@style/MetadataScrapeActionButton"
-                    android:text="@string/metadata_scrape_step_search"
-                    android:visibility="gone" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/retryDetail"
-                    style="@style/MetadataScrapeActionButton"
-                    android:text="@string/metadata_scrape_step_detail"
-                    android:visibility="gone" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/retryEnhancement"
-                    style="@style/MetadataScrapeActionButton"
-                    android:text="@string/metadata_scrape_step_enhancement"
-                    android:visibility="gone" />
-            </androidx.appcompat.widget.LinearLayoutCompat>
-        </HorizontalScrollView>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/retryButton"
+                style="@style/MetadataScrapeActionButton"
+                android:text="@string/metadata_scrape_retry"
+                android:visibility="gone" />
+        </com.google.android.flexbox.FlexboxLayout>
     </androidx.appcompat.widget.LinearLayoutCompat>
 </com.google.android.material.card.MaterialCardView>

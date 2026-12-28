@@ -79,12 +79,17 @@ final class MediaMetadataAggregator {
         return changed ? builder.build() : current;
     }
 
-    /** 仅接收异步增强字段（短评、演员与剧照），不覆盖主来源基础字段与已翻译字段。 */
+    /** 仅接收异步增强字段（短评、演员、剧照与 IMDb 编号），不覆盖主来源基础字段与已翻译字段。 */
     static MediaMetadata applyEnhancementOnly(@Nullable MediaMetadata current, @Nullable MediaMetadata enhanced, @Nullable String providerId) {
         if (current == null || enhanced == null) return current;
         String source = isBlank(providerId) ? enhanced.getProvider() : providerId;
         MediaMetadata.Builder builder = current.toBuilder();
         boolean changed = false;
+        if (isBlank(current.getImdbId()) && !isBlank(enhanced.getImdbId())) {
+            builder.imdbId(enhanced.getImdbId());
+            setSource(builder, MediaMetadata.FIELD_IMDB_ID, source);
+            changed = true;
+        }
         if (!enhanced.getCast().isEmpty()) {
             List<CastMember> cast = mergeCast(enhanced.getCast(), current.getCast());
             if (!castEquals(current.getCast(), cast)) {

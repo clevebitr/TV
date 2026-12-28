@@ -24,30 +24,43 @@ public final class ScrapeState {
     private final List<ScrapeSourceInfo> sources;
     @Nullable
     private final MediaMetadata metadata;
+    private final List<String> criticalFields;
     private final List<String> missingFields;
     private final Map<String, String> fieldSources;
+    @Nullable
+    private final List<String> secondaryOrder;
 
-    ScrapeState(String primaryProviderId, String primarySourceName, boolean overrideExisting, @Nullable List<ScrapeSourceInfo> sources, @Nullable MediaMetadata metadata) {
+    ScrapeState(String primaryProviderId, String primarySourceName, boolean overrideExisting, @Nullable List<ScrapeSourceInfo> sources, @Nullable MediaMetadata metadata, @Nullable String mediaType, @Nullable List<String> secondaryOrder) {
         this.primaryProviderId = primaryProviderId == null ? "" : primaryProviderId;
         this.primarySourceName = primarySourceName == null ? "" : primarySourceName;
         this.overrideExisting = overrideExisting;
         this.sources = sources == null || sources.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(sources));
         this.metadata = metadata;
-        this.missingFields = Collections.unmodifiableList(computeMissingFields(metadata));
+        this.criticalFields = Collections.unmodifiableList(computeCriticalFields(mediaType));
+        this.missingFields = Collections.unmodifiableList(computeMissingFields(mediaType, metadata, criticalFields));
         this.fieldSources = metadata == null || metadata.getFieldSources().isEmpty()
                 ? Collections.emptyMap()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(metadata.getFieldSources()));
+        this.secondaryOrder = secondaryOrder == null ? null : Collections.unmodifiableList(new ArrayList<>(secondaryOrder));
     }
 
-    /** 补全页展示与字段缺口判定共用的关键字段清单，避免 UI 重复维护。 */
+    /** 兼容旧调用的全量关键字段清单；按媒体类型适用的字段以实例 {@link #getCriticalFields()} 为准。 */
     public static List<String> criticalFields() {
         return MISSING_FIELD_KEYS;
     }
 
-    private static List<String> computeMissingFields(@Nullable MediaMetadata metadata) {
-        List<String> missing = new ArrayList<>();
+    private static List<String> computeCriticalFields(@Nullable String mediaType) {
+        List<String> fields = new ArrayList<>();
         for (String key : MISSING_FIELD_KEYS) {
-            if (metadata == null || !metadata.hasFieldValue(key)) missing.add(key);
+            if (MetadataEnrichmentPolicy.isKeyFieldApplicable(mediaType, key)) fields.add(key);
+        }
+        return fields;
+    }
+
+    private static List<String> computeMissingFields(@Nullable String mediaType, @Nullable MediaMetadata metadata, List<String> fields) {
+        List<String> missing = new ArrayList<>();
+        for (String key : fields) {
+            if (MetadataEnrichmentPolicy.isKeyFieldMissing(mediaType, metadata, key)) missing.add(key);
         }
         return missing;
     }
@@ -73,8 +86,19 @@ public final class ScrapeState {
         return metadata;
     }
 
+    /** 当前媒体类型适用的关键字段清单：电影不包含分集字段。 */
+    public List<String> getCriticalFields() {
+        return criticalFields;
+    }
+
     public List<String> getMissingFields() {
         return missingFields;
+    }
+
+    /** 用户已保存的完整候补顺序（含停用/缺 Key 来源）；未保存条目配置时为 null。 */
+    @Nullable
+    public List<String> getSecondaryOrder() {
+        return secondaryOrder;
     }
 
     public Map<String, String> getFieldSources() {

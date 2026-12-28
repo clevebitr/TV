@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 import okhttp3.Call;
 import okhttp3.OkHttpClient;
@@ -29,12 +30,24 @@ import okhttp3.ResponseBody;
 final class RequestScheduler {
 
     enum Priority {
-        CURRENT(0), MANUAL(1), PREFETCH(2);
+        /** 面板候选搜索：用户主动触发，临时高于后台自动任务与普通手动刷新。 */
+        PANEL(-1),
+        CURRENT(0),
+        MANUAL(1),
+        PREFETCH(2);
 
         final int weight;
 
         Priority(int weight) {
             this.weight = weight;
+        }
+
+        boolean isHigherThan(Priority other) {
+            return other != null && weight < other.weight;
+        }
+
+        static int compare(Priority first, Priority second) {
+            return Integer.compare(first.weight, second.weight);
         }
     }
 
@@ -47,6 +60,8 @@ final class RequestScheduler {
     private static final int MAX_RETRIES = 2;
     private static final int CIRCUIT_FAILURE_THRESHOLD = 3;
     private static final long CIRCUIT_OPEN_MS = 30_000L;
+    /** 取消检查分片：令牌桶与重试退避按该粒度醒来检查取消标记，避免取消后仍占住来源 lane。 */
+    private static final long CANCEL_POLL_MS = 100L;
 
     private static final RequestScheduler INSTANCE = new RequestScheduler();
 
@@ -126,13 +141,22 @@ final class RequestScheduler {
         return base + jitter;
     }
 
-    private static void sleepQuietly(long millis) {
-        if (millis <= 0) return;
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+    /** 可取消等待：按分片休眠并检查取消，取消或中断时返回 false，交由调用方立即退出。 */
+    private static boolean waitCancellable(long millis, Job job) {
+        if (job.cancelled) return false;
+        long remaining = Math.max(0L, millis);
+        while (remaining > 0) {
+            if (job.cancelled) return false;
+            long slice = Math.min(remaining, CANCEL_POLL_MS);
+            try {
+                Thread.sleep(slice);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            remaining -= slice;
         }
+        return !job.cancelled;
     }
 
     private final class Lane {
@@ -140,7 +164,7 @@ final class RequestScheduler {
         final String provider;
         final TokenBucket bucket;
         final PriorityBlockingQueue<Job> queue = new PriorityBlockingQueue<>(16, (a, b) -> {
-            int compare = Integer.compare(a.priority.weight, b.priority.weight);
+            int compare = Priority.compare(a.priority, b.priority);
             return compare != 0 ? compare : Long.compare(a.sequence, b.sequence);
         });
         final Map<String, Job> inFlight = new HashMap<>();
@@ -177,7 +201,7 @@ final class RequestScheduler {
 
         /** 同一请求被更高优先级调用方复用时提升排队权重，避免预取任务拖住当前观看请求。 */
         private void raisePriority(Job job, Priority priority) {
-            if (priority == null || job.priority.weight <= priority.weight) return;
+            if (priority == null || !priority.isHigherThan(job.priority)) return;
             boolean queued = queue.remove(job);
             job.priority = priority;
             if (queued) queue.offer(job);
@@ -215,7 +239,7 @@ final class RequestScheduler {
                                 if (job.cancelled) return;
                                 try {
                                     callback.onResult(body, failed);
-                                } catch (Throwable e) {
+                                } catch (Exception e) {
                                     Log.w(TAG, "调度回调执行异常: " + job.key, e);
                                 }
                             }
@@ -273,6 +297,7 @@ final class RequestScheduler {
         }
 
         private Outcome executeWithRetry(Job job) {
+            if (job.cancelled) return Outcome.failure();
             long now = System.currentTimeMillis();
             if (circuitOpenUntil > now) return Outcome.failure();
             if (circuitOpenUntil > 0 && now >= circuitOpenUntil) {
@@ -283,16 +308,18 @@ final class RequestScheduler {
             Outcome last = Outcome.failure();
             int lastCode = 0;
             Exception lastError = null;
+            boolean authFailure = false;
             int attempts = MAX_RETRIES + 1;
             for (int attempt = 0; attempt < attempts; attempt++) {
                 if (job.cancelled) return Outcome.failure();
+                boolean acquired;
                 try {
-                    bucket.acquire();
+                    acquired = bucket.acquire(() -> job.cancelled);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return Outcome.failure();
                 }
-                if (job.cancelled) return Outcome.failure();
+                if (!acquired || job.cancelled) return Outcome.failure();
                 Response response = null;
                 Call call = client.newCall(request);
                 job.call = call;
@@ -318,21 +345,21 @@ final class RequestScheduler {
                         if (attempt < attempts - 1) {
                             long retryAfter = parseRetryAfter(response.header("Retry-After"));
                             Log.w(TAG, "请求被限流: provider=" + provider + " host=" + request.url().host() + " code=429");
-                            sleepQuietly(retryAfter > 0 ? retryAfter : backoffMillis(attempt));
+                            if (!waitCancellable(retryAfter > 0 ? retryAfter : backoffMillis(attempt), job)) return Outcome.failure();
                             continue;
                         }
                         break;
                     }
                     if (code >= 500) {
                         if (attempt < attempts - 1) {
-                            sleepQuietly(backoffMillis(attempt));
+                            if (!waitCancellable(backoffMillis(attempt), job)) return Outcome.failure();
                             continue;
                         }
                         break;
                     }
                     // 401/403 多为无效 Key 或拒绝访问，418/451 多为反爬拦截，直接触发本 Provider 熔断
                     if (code == 401 || code == 403 || code == 418 || code == 451) {
-                        consecutiveFailures = CIRCUIT_FAILURE_THRESHOLD - 1;
+                        authFailure = true;
                         break;
                     }
                     Log.w(TAG, "请求失败: provider=" + provider + " host=" + request.url().host() + " code=" + code + " key=" + job.key);
@@ -342,7 +369,7 @@ final class RequestScheduler {
                     last = Outcome.failure();
                     lastError = e;
                     if (attempt < attempts - 1) {
-                        sleepQuietly(backoffMillis(attempt));
+                        if (!waitCancellable(backoffMillis(attempt), job)) return Outcome.failure();
                         continue;
                     }
                     break;
@@ -363,16 +390,22 @@ final class RequestScheduler {
                 }
             }
             if (job.cancelled) return Outcome.failure();
+            boolean circuitOpened = false;
+            synchronized (lock) {
+                if (job.cancelled) return Outcome.failure();
+                if (authFailure) consecutiveFailures = CIRCUIT_FAILURE_THRESHOLD - 1;
+                consecutiveFailures++;
+                if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) {
+                    circuitOpenUntil = System.currentTimeMillis() + CIRCUIT_OPEN_MS;
+                    circuitOpened = true;
+                }
+            }
             if (lastCode > 0) {
                 Log.w(TAG, "请求失败: provider=" + provider + " host=" + request.url().host() + " code=" + lastCode + " key=" + job.key);
             } else if (lastError != null) {
                 Log.w(TAG, "请求异常: provider=" + provider + " host=" + request.url().host() + " key=" + job.key, lastError);
             }
-            consecutiveFailures++;
-            if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) {
-                circuitOpenUntil = System.currentTimeMillis() + CIRCUIT_OPEN_MS;
-                Log.w(TAG, "来源熔断: provider=" + provider + " " + CIRCUIT_OPEN_MS + "ms");
-            }
+            if (circuitOpened) Log.w(TAG, "来源熔断: provider=" + provider + " " + CIRCUIT_OPEN_MS + "ms");
             return last;
         }
     }
@@ -414,8 +447,9 @@ final class RequestScheduler {
         }
     }
 
-    private static final class TokenBucket {
+    static final class TokenBucket {
 
+        private static final long WAIT_POLL_MS = 100L;
         private final double rate;
         private final double capacity;
         private double tokens;
@@ -428,8 +462,10 @@ final class RequestScheduler {
             this.lastNanos = System.nanoTime();
         }
 
-        void acquire() throws InterruptedException {
+        /** 取令牌；等待期间按分片检查取消，取消时返回 false 且不消耗令牌。 */
+        boolean acquire(BooleanSupplier cancelled) throws InterruptedException {
             while (true) {
+                if (cancelled != null && cancelled.getAsBoolean()) return false;
                 long waitMillis;
                 synchronized (this) {
                     long now = System.nanoTime();
@@ -438,12 +474,19 @@ final class RequestScheduler {
                     tokens = Math.min(capacity, tokens + elapsed * rate);
                     if (tokens >= 1.0) {
                         tokens -= 1.0;
-                        return;
+                        return true;
                     }
                     double seconds = (1.0 - tokens) / rate;
                     waitMillis = Math.max(1L, (long) Math.ceil(seconds * 1000.0));
                 }
-                Thread.sleep(waitMillis);
+                long remaining = waitMillis;
+                while (remaining > 0) {
+                    if (cancelled != null && cancelled.getAsBoolean()) return false;
+                    long slice = Math.min(remaining, WAIT_POLL_MS);
+                    Thread.sleep(slice);
+                    remaining -= slice;
+                }
+                if (cancelled != null && cancelled.getAsBoolean()) return false;
             }
         }
     }

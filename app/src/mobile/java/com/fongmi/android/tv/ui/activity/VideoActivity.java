@@ -188,6 +188,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private boolean mCommentsExpanded;
     private boolean mMetadataScrapeShown;
     private GenreAdapter mGenreAdapter;
+    private final Object mMetadataTag = new Object();
     private int metadataRequestToken;
     private boolean metadataLoading;
     private int metadataLoadingText;
@@ -1493,7 +1494,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (item == null) return;
         final int token = ++metadataRequestToken;
         final Vod target = item;
-        MediaMetadataService.get().load(item, metadataCallback(token, target));
+        MediaMetadataService.get().load(item, metadataCallback(token, target), mMetadataTag);
     }
 
     private MediaMetadataService.Callback metadataCallback(int token, Vod target) {
@@ -1742,7 +1743,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         final Vod target = mCurrentVod;
         mMetadataScrapeShown = false;
         beginMetadataRequest(R.string.metadata_status_refreshing);
-        MediaMetadataService.get().refresh(target, metadataCallback(token, target));
+        MediaMetadataService.get().refresh(target, metadataCallback(token, target), mMetadataTag);
     }
 
     private void updateMetadataStatus() {
@@ -1883,9 +1884,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         renderComments(metadata);
         updateMetadataFields();
         String attribution = metadata == null ? "" : metadata.getAttribution();
+        boolean showAttribution = !TextUtils.isEmpty(attribution);
         mBinding.metadata.attribution.setText(attribution);
-        mBinding.metadata.attribution.setVisibility(TextUtils.isEmpty(attribution) ? View.GONE : View.VISIBLE);
-        mBinding.metadata.footerRow.setVisibility(metadata != null ? View.VISIBLE : View.GONE);
+        mBinding.metadata.attribution.setVisibility(showAttribution ? View.VISIBLE : View.GONE);
+        // 补全关闭时刮削与刷新均不生效，隐藏两个操作，仅保留仍需要的署名
+        mBinding.metadata.select.setVisibility(enrich ? View.VISIBLE : View.GONE);
+        mBinding.metadata.refresh.setVisibility(enrich ? View.VISIBLE : View.GONE);
+        mBinding.metadata.footerRow.setVisibility(metadata != null && (enrich || showAttribution) ? View.VISIBLE : View.GONE);
         String poster = metadata == null || metadata.getPosterUrl() == null ? "" : metadata.getPosterUrl();
         poster = pick(item.getPic(), poster, override);
         if (poster.isEmpty() && metadata != null && metadata.getBackdropUrl() != null) poster = metadata.getBackdropUrl();
@@ -1940,8 +1945,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         if (mCommentAdapter == null) return;
         List<MediaComment> comments = metadata == null ? null : metadata.getComments();
         mCommentAdapter.addAll(comments);
+        boolean enrich = MediaMetadataSetting.isEnrichEnabled();
         boolean hasComments = !mCommentAdapter.isEmpty();
-        boolean loading = MediaMetadataSetting.isEnrichEnabled() && !metadataFinalized;
+        boolean loading = enrich && !metadataFinalized;
         if (hasComments) {
             mBinding.metadata.commentsSection.setVisibility(View.VISIBLE);
             mBinding.metadata.comments.setVisibility(View.VISIBLE);
@@ -1955,10 +1961,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             return;
         }
         mBinding.metadata.comments.setVisibility(View.GONE);
-        mBinding.metadata.commentsEmpty.setVisibility(View.GONE);
         mBinding.metadata.commentsToggle.setVisibility(View.GONE);
         mBinding.metadata.commentsSkeleton.setVisibility(loading ? View.VISIBLE : View.GONE);
-        mBinding.metadata.commentsSection.setVisibility(loading ? View.VISIBLE : View.GONE);
+        mBinding.metadata.commentsEmpty.setVisibility(!loading && enrich ? View.VISIBLE : View.GONE);
+        mBinding.metadata.commentsSection.setVisibility(loading || enrich ? View.VISIBLE : View.GONE);
     }
 
     /** 评分卡与类型标签共处一行，整行随两者（含占位）可见性切换。 */
@@ -3406,6 +3412,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     protected void onDestroy() {
         metadataRequestToken++;
+        MediaMetadataService.get().cancel(mMetadataTag);
         cancelStillsLoading();
         mCurrentVod = null;
         mCurrentMetadata = null;

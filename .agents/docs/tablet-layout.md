@@ -84,6 +84,9 @@ Medium/Expanded 使用 `NavigationRailView` 与可用双栏；播放页窗口宽
 
 `ResUtil.capContentWidth` 以当前窗口宽度判断，不读取整屏尺寸。
 
+影视资料刮削面板在横屏全屏（视频页全屏播放）启用 Material3 侧边面板；其余场景沿用
+Material3 底部面板默认宽度，不改写根布局宽度，避免超出面板容器后被左右裁切。
+
 ### 全屏与画中画
 
 进入全屏或画中画时播放器铺满，`updateTabletChrome` 把右侧面板与信息区设为不可见；

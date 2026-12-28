@@ -2,6 +2,7 @@ package com.fongmi.android.tv.ui.adapter;
 
 import android.content.Context;
 
+import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 
 import com.fongmi.android.tv.R;
@@ -16,9 +17,14 @@ public final class MetadataFieldLabels {
     private MetadataFieldLabels() {
     }
 
-    /** 补全页展示的关键字段顺序，直接复用刮削状态的关键字段清单。 */
+    /** 全量关键字段顺序，供未指定媒体类型的调用兼容使用。 */
     public static List<String> keyFields() {
         return ScrapeState.criticalFields();
+    }
+
+    /** 补全页展示的关键字段顺序，按条目媒体类型过滤不适用字段。 */
+    public static List<String> keyFields(@Nullable ScrapeState state) {
+        return state == null ? ScrapeState.criticalFields() : state.getCriticalFields();
     }
 
     public static String name(Context context, String key) {

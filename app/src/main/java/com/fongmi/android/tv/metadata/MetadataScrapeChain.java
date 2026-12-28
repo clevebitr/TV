@@ -10,7 +10,6 @@ import com.github.catvod.utils.Task;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
@@ -143,7 +142,7 @@ final class MetadataScrapeChain {
                     phase(MetadataOperation.Phase.BINDING);
                     runAuto();
             }
-        } catch (Throwable e) {
+        } catch (Exception e) {
             Log.w(TAG, "资料任务执行异常: " + op.query.key, e);
             finishWithoutResult();
         }
@@ -613,9 +612,6 @@ final class MetadataScrapeChain {
                 }
             }
         }
-        synchronized (op.stateLock) {
-            op.attemptedProviders.add(provider.id());
-        }
         try {
             MetadataSearchEngine.search(new SearchRequest(op, op.aliasResolver, provider, op.query, op.priority, SearchMode.STRICT, true, true, outcome -> {
                 if (aborted() || ctx.finished.get()) return;
@@ -722,14 +718,12 @@ final class MetadataScrapeChain {
         VodQuery detailQuery;
         MetadataProvider primary;
         List<MetadataProvider> providers;
-        Set<String> attempted;
         StillsContext ctx = null;
         synchronized (op.stateLock) {
             if (op.isAborted() || op.stillsStarted) return;
             detailQuery = op.detailQuery;
             primary = op.primary;
             providers = op.providers;
-            attempted = new LinkedHashSet<>(op.attemptedProviders);
         }
         if (detailQuery == null || !MetadataEnrichmentPolicy.needsEpisodeStills(detailQuery, current)) {
             finishOperation();
@@ -737,11 +731,8 @@ final class MetadataScrapeChain {
         }
         List<MetadataProvider> ordered = providers == null ? lookup.primaryOrder(op.query) : providers;
         List<MetadataProvider> sources = MetadataEnrichmentPolicy.stillsOrder(primary, ordered, orch.allProviders(), itemConfig());
-        List<MetadataProvider> filtered = new ArrayList<>();
-        for (MetadataProvider provider : sources) {
-            if (!attempted.contains(provider.id())) filtered.add(provider);
-        }
-        if (filtered.isEmpty()) {
+        // 成功拿到详情的聚合来源已写 stills-miss，失败/超时来源保留剧照回退机会，由 runStillsStep 按 stills-miss 跳过
+        if (sources.isEmpty()) {
             finishOperation();
             return;
         }
@@ -750,7 +741,7 @@ final class MetadataScrapeChain {
             op.stillsStarted = true;
         }
         phase(MetadataOperation.Phase.STILLS);
-        ctx = new StillsContext(detailQuery, filtered);
+        ctx = new StillsContext(detailQuery, sources);
         StillsContext target = ctx;
         target.watchdog.set(Task.scheduler().schedule(() -> finishStills(target), MetadataEnrichmentPolicy.STILLS_TIMEOUT_MS, TimeUnit.MILLISECONDS));
         Task.execute(() -> runStillsStep(target, 0));
@@ -1205,19 +1196,45 @@ final class MetadataScrapeChain {
             finishWithoutResult();
             return;
         }
-        VodQuery query = op.query;
-        VodQuery detailQuery = baseline.getSeason() > 0 ? query.withSeason(baseline.getSeason())
-                : (current.mapping != null ? query.withSeason(effectiveSeason(query, current.mapping)) : query);
-        MediaMetadata ensured = MediaMetadataAggregator.ensureFieldSources(baseline, primaryProvider.id());
-        List<MetadataProvider> providers = lookup.primaryOrder(op.query);
-        synchronized (op.stateLock) {
-            if (op.isAborted()) return;
-            op.draft = ensured;
-            op.detailQuery = detailQuery;
-            op.primary = primaryProvider;
-            op.providers = providers;
+        if (!primaryProvider.isAvailable()) {
+            MetadataSourceDiagnostics.State state = primaryProvider.requiresKey() && !primaryProvider.hasKey() ? MetadataSourceDiagnostics.State.MISSING_KEY : MetadataSourceDiagnostics.State.DISABLED;
+            failScrape(primaryProvider.id(), state, state == MetadataSourceDiagnostics.State.MISSING_KEY ? "未配置 Key" : "来源已关闭");
+            return;
         }
-        startSupplement(primaryProvider, detailQuery, providers, ensured);
+        final MetadataProvider targetProvider = primaryProvider;
+        VodQuery query = op.query;
+        MetadataCandidate mapping = current.mapping != null && targetProvider.id().equals(current.mapping.provider)
+                ? current.mapping
+                : lookup.resolveProviderMapping(query, targetProvider, current);
+        String externalId = baseline.getExternalId();
+        if (isBlank(externalId) && mapping != null) externalId = mapping.externalId;
+        if (isBlank(externalId)) {
+            failScrape(targetProvider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "缺少主来源映射");
+            return;
+        }
+        int season = baseline.getSeason() > 0 ? baseline.getSeason() : effectiveSeason(query, mapping);
+        VodQuery detailQuery = mapping != null ? detailQueryFor(query, mapping, season) : query.withSeason(season);
+        String targetExternalId = externalId;
+        // 关闭候补或覆盖开关后旧字段要能回退，重新聚合必须先拉主来源详情作为干净基线
+        collectDetail(targetProvider, detailQuery, targetExternalId, false, null, (detail, failed) -> {
+            if (aborted()) return;
+            if (detail == null) {
+                failScrape(targetProvider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "重新聚合主来源详情失败");
+                return;
+            }
+            rememberImdb(detailQuery, detail);
+            MediaMetadata primary = applyConfidence(MediaMetadataAggregator.tagFieldSources(detail, targetProvider.id()), mapping);
+            markSuccess(targetProvider.id(), "重新聚合主来源详情成功");
+            List<MetadataProvider> providers = lookup.primaryOrder(op.query);
+            synchronized (op.stateLock) {
+                if (op.isAborted()) return;
+                op.draft = primary;
+                op.detailQuery = detailQuery;
+                op.primary = targetProvider;
+                op.providers = providers;
+            }
+            startSupplement(targetProvider, detailQuery, providers, primary);
+        });
     }
 
     // ---------------------------------------------------------------- 通用辅助

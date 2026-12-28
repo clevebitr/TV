@@ -10,7 +10,6 @@ import java.util.Locale;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** 中英译名双向解析：正向中文→外文沿用豆瓣为主、Wikidata 与 TMDB 兜底，反向非汉字→中文按 Wikidata、TMDB、豆瓣顺序，结果按方向缓存在本地。 */
 public final class TitleDictionary {
@@ -40,8 +39,10 @@ public final class TitleDictionary {
 
     /** 豆瓣条目名与查询标题的最低相似度，避免把衍生剧当成别名。 */
     private static final double DOUBAN_ALIAS_THRESHOLD = 0.9;
-    /** 译名链整体超时，避免某个源不可达拖慢搜索。 */
-    private static final long RESOLVE_TIMEOUT_MS = 2500L;
+    /** 单个来源步骤超时：慢/失败来源尽快让位给后续 fallback，不再让整链干等。 */
+    private static final long SOURCE_STEP_TIMEOUT_MS = 2500L;
+    /** 译名链整体超时：覆盖各步骤与限流等待，超时直接回退原关键词且不写空负缓存。 */
+    private static final long RESOLVE_TIMEOUT_MS = 6000L;
 
     private TitleDictionary() {
     }
@@ -88,7 +89,7 @@ public final class TitleDictionary {
     static void resolveAlias(String title, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
         String keyword = title == null ? "" : title.trim();
         if (keyword.isEmpty()) {
-            if (callback != null) callback.onResult("");
+            notifyResult(callback, keyword, "");
             return;
         }
         resolve(keyword, TitleMatcher.containsCjk(keyword) ? Direction.FORWARD : Direction.REVERSE, year, mediaType, priority, callback);
@@ -98,110 +99,338 @@ public final class TitleDictionary {
         String keyword = title == null ? "" : title.trim();
         boolean forward = direction == Direction.FORWARD;
         if (keyword.isEmpty() || TitleMatcher.normalize(keyword).isEmpty() || (forward ? !TitleMatcher.containsCjk(keyword) : TitleMatcher.containsCjk(keyword))) {
-            if (callback != null) callback.onResult("");
+            notifyResult(callback, keyword, "");
             return;
         }
-        int contextYear = Math.max(0, year);
-        String contextType = normalizeMediaType(mediaType);
-        AtomicBoolean finished = new AtomicBoolean();
-        AtomicReference<ScheduledFuture<?>> timeout = new AtomicReference<>();
-        // 只回调一次：真实结果到达时取消兜底定时，兜底先触发时丢弃迟到结果
-        Callback once = alias -> {
-            if (!finished.compareAndSet(false, true)) return;
-            ScheduledFuture<?> pending = timeout.get();
-            if (pending != null) pending.cancel(false);
-            if (callback != null) callback.onResult(alias == null ? "" : alias);
-        };
-        timeout.set(Task.scheduler().schedule(() -> once.onResult(""), RESOLVE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        Resolution resolution = new Resolution(keyword, direction, Math.max(0, year), normalizeMediaType(mediaType), priority, callback);
+        ScheduledFuture<?> timer = Task.scheduler().schedule(() -> {
+            if (resolution.finishEmpty(false)) {
+                Log.w(TAG, "译名解析整体超时: keyword=" + keyword + " direction=" + direction);
+            }
+        }, RESOLVE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        resolution.setOverallTimer(timer);
         // 缓存查询与整条解析链都在后台线程执行，调用线程（含主线程）不做任何 I/O
         Task.execute(() -> {
             try {
-                start(keyword, direction, contextYear, contextType, priority, once);
+                start(resolution);
             } catch (Exception e) {
                 Log.w(TAG, "译名解析任务异常: " + keyword + " " + direction, e);
-                once.onResult("");
+                resolution.finishEmpty(false);
             }
         });
     }
 
-    private static void start(String keyword, Direction direction, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
-        String cached = MetadataCache.getAlias(keyword, direction.cacheDirection, year, mediaType);
+    private static void start(Resolution resolution) {
+        if (resolution.isFinished()) return;
+        String cached = MetadataCache.getAlias(resolution.keyword, resolution.direction.cacheDirection, resolution.year, resolution.mediaType);
         if (cached != null) {
-            callback.onResult(cached);
+            resolution.finishCached(cached);
             return;
         }
         // 查询时去掉「第X季」等季号后缀，豆瓣与 Wikidata 才能命中整剧条目
-        String search = TitleMatcher.searchTitle(keyword);
-        String target = search.isEmpty() ? keyword : search;
-        if (direction == Direction.FORWARD) startForward(keyword, target, year, mediaType, priority, callback);
-        else startReverse(keyword, target, year, mediaType, priority, callback);
+        String search = TitleMatcher.searchTitle(resolution.keyword);
+        String target = search.isEmpty() ? resolution.keyword : search;
+        if (resolution.direction == Direction.FORWARD) startForward(resolution, target);
+        else startReverse(resolution, target);
     }
 
-    private static void startForward(String keyword, String target, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
-        resolveDouban(target, false, year, priority, (english, doubanOk) -> {
-            if (!english.isEmpty()) {
-                cache(keyword, Direction.FORWARD, year, mediaType, english, callback);
-                return;
-            }
-            WikidataTitle.resolve(target, priority, (wikidata, wikidataOk) -> {
-                if (!wikidata.isEmpty()) {
-                    cache(keyword, Direction.FORWARD, year, mediaType, wikidata, callback);
+    private static void startForward(Resolution res, String target) {
+        runStep(res, "douban", source -> resolveDouban(target, false, res.year, res.priority, source), new StepHandler() {
+            @Override
+            public void onResult(String alias, boolean ok) {
+                if (!alias.isEmpty()) {
+                    res.finishAlias(alias);
                     return;
                 }
-                resolveTmdb(target, false, year, mediaType, priority, (tmdb, tmdbOk) -> {
-                    if (!tmdb.isEmpty()) {
-                        cache(keyword, Direction.FORWARD, year, mediaType, tmdb, callback);
-                        return;
-                    }
-                    // 只有确实走完解析链且各源 HTTP 成功、确实无译名时才写空结果负缓存；
-                    // 请求失败或未配置 TMDB Key 都不写，避免把网络问题按失败结果缓存 6 小时
-                    if (doubanOk && wikidataOk && tmdbOk) putEmptyAlias(keyword, Direction.FORWARD, year, mediaType);
-                    callback.onResult("");
-                });
-            });
+                forwardWikidata(res, target, ok);
+            }
+
+            @Override
+            public void onTimeout() {
+                forwardWikidata(res, target, false);
+            }
         });
     }
 
-    private static void startReverse(String keyword, String target, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
-        WikidataTitle.resolveReverse(target, priority, (wikidata, wikidataOk) -> {
-            if (isValidReverseAlias(keyword, wikidata)) {
-                cache(keyword, Direction.REVERSE, year, mediaType, wikidata, callback);
-                return;
-            }
-            resolveTmdb(target, true, year, mediaType, priority, (tmdb, tmdbOk) -> {
-                if (isValidReverseAlias(keyword, tmdb)) {
-                    cache(keyword, Direction.REVERSE, year, mediaType, tmdb, callback);
+    private static void forwardWikidata(Resolution res, String target, boolean doubanOk) {
+        if (res.isFinished()) return;
+        runStep(res, "wikidata", source -> WikidataTitle.resolve(target, res.priority, (alias, ok) -> source.onResult(alias, ok)), new StepHandler() {
+            @Override
+            public void onResult(String alias, boolean ok) {
+                if (!alias.isEmpty()) {
+                    res.finishAlias(alias);
                     return;
                 }
-                resolveDouban(target, true, year, priority, (douban, doubanOk) -> {
-                    if (isValidReverseAlias(keyword, douban)) {
-                        cache(keyword, Direction.REVERSE, year, mediaType, douban, callback);
-                        return;
-                    }
-                    // 与正向一致：仅各源 HTTP 成功且确认无可用中文别名时才写空结果负缓存
-                    if (wikidataOk && tmdbOk && doubanOk) putEmptyAlias(keyword, Direction.REVERSE, year, mediaType);
-                    callback.onResult("");
-                });
-            });
+                forwardTmdb(res, target, doubanOk && ok);
+            }
+
+            @Override
+            public void onTimeout() {
+                forwardTmdb(res, target, false);
+            }
         });
     }
 
-    private static void putEmptyAlias(String keyword, Direction direction, int year, String mediaType) {
+    private static void forwardTmdb(Resolution res, String target, boolean priorOk) {
+        if (res.isFinished()) return;
+        runStep(res, "tmdb", source -> resolveTmdb(target, false, res.year, res.mediaType, res.priority, source), new StepHandler() {
+            @Override
+            public void onResult(String alias, boolean ok) {
+                if (!alias.isEmpty()) {
+                    res.finishAlias(alias);
+                    return;
+                }
+                // 只有确实走完解析链且各源 HTTP 成功、确实无译名时才写空结果负缓存；
+                // 请求失败、步骤超时或未配置 TMDB Key 都不写，避免把网络问题按失败结果缓存 6 小时
+                res.finishEmpty(priorOk && ok);
+            }
+
+            @Override
+            public void onTimeout() {
+                res.finishEmpty(false);
+            }
+        });
+    }
+
+    private static void startReverse(Resolution res, String target) {
+        reverseWikidata(res, target);
+    }
+
+    private static void reverseWikidata(Resolution res, String target) {
+        runStep(res, "wikidata", source -> WikidataTitle.resolveReverse(target, res.priority, (alias, ok) -> source.onResult(alias, ok)), new StepHandler() {
+            @Override
+            public void onResult(String alias, boolean ok) {
+                if (isValidReverseAlias(res.keyword, alias)) {
+                    res.finishAlias(alias);
+                    return;
+                }
+                reverseTmdb(res, target, ok);
+            }
+
+            @Override
+            public void onTimeout() {
+                reverseTmdb(res, target, false);
+            }
+        });
+    }
+
+    private static void reverseTmdb(Resolution res, String target, boolean wikidataOk) {
+        if (res.isFinished()) return;
+        runStep(res, "tmdb", source -> resolveTmdb(target, true, res.year, res.mediaType, res.priority, source), new StepHandler() {
+            @Override
+            public void onResult(String alias, boolean ok) {
+                if (isValidReverseAlias(res.keyword, alias)) {
+                    res.finishAlias(alias);
+                    return;
+                }
+                reverseDouban(res, target, wikidataOk && ok);
+            }
+
+            @Override
+            public void onTimeout() {
+                reverseDouban(res, target, false);
+            }
+        });
+    }
+
+    private static void reverseDouban(Resolution res, String target, boolean priorOk) {
+        if (res.isFinished()) return;
+        runStep(res, "douban", source -> resolveDouban(target, true, res.year, res.priority, source), new StepHandler() {
+            @Override
+            public void onResult(String alias, boolean ok) {
+                if (isValidReverseAlias(res.keyword, alias)) {
+                    res.finishAlias(alias);
+                    return;
+                }
+                // 与正向一致：仅各源 HTTP 成功且确认无可用中文别名时才写空结果负缓存
+                res.finishEmpty(priorOk && ok);
+            }
+
+            @Override
+            public void onTimeout() {
+                res.finishEmpty(false);
+            }
+        });
+    }
+
+    private static void runStep(Resolution res, String sourceName, StepTask task, StepHandler handler) {
+        if (res.isFinished()) return;
+        Step step = new Step(res, sourceName);
+        ScheduledFuture<?> timer = Task.scheduler().schedule(() -> {
+            if (!step.claim()) return;
+            if (res.isFinished()) return;
+            Log.w(TAG, "译名来源超时: source=" + sourceName + " keyword=" + res.keyword);
+            try {
+                handler.onTimeout();
+            } catch (Exception e) {
+                Log.w(TAG, "译名超时回退异常: source=" + sourceName + " keyword=" + res.keyword, e);
+                res.finishEmpty(false);
+            }
+        }, SOURCE_STEP_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        step.timer = timer;
+        if (step.isHandled()) timer.cancel(false);
+        if (res.isFinished()) {
+            step.claim();
+            step.cancelTimer();
+            return;
+        }
         try {
-            MetadataCache.putAlias(keyword, direction.cacheDirection, year, mediaType, "");
+            task.start((alias, ok) -> deliverStepResult(step, handler, alias, ok));
         } catch (Exception e) {
-            Log.w(TAG, "写入译名空结果缓存失败: " + keyword, e);
+            Log.w(TAG, "译名来源调用异常: source=" + sourceName + " keyword=" + res.keyword, e);
+            deliverStepResult(step, handler, "", false);
         }
     }
 
-    private static void cache(String keyword, Direction direction, int year, String mediaType, String alias, Callback callback) {
+    private static void deliverStepResult(Step step, StepHandler handler, String alias, boolean ok) {
+        String value = alias == null ? "" : alias.trim();
+        boolean first = step.claim();
+        step.cancelTimer();
+        if (!first) {
+            // 步骤已超时后迟到的非空别名只回写正缓存供下次使用，不再推进链路或回调已完成请求
+            if (!value.isEmpty()) step.res.cachePositive(value);
+            return;
+        }
+        if (step.res.isFinished()) {
+            if (!value.isEmpty()) step.res.cachePositive(value);
+            return;
+        }
+        if (!ok && value.isEmpty()) {
+            Log.w(TAG, "译名来源失败: source=" + step.source + " keyword=" + step.res.keyword);
+        }
+        handler.onResult(value, ok);
+    }
+
+    private static void putEmptyAlias(String keyword, Direction direction, int year, String mediaType) {
+        cacheAliasValue(keyword, direction, year, mediaType, "");
+    }
+
+    private static void cacheAliasValue(String keyword, Direction direction, int year, String mediaType, String alias) {
         String value = alias == null ? "" : alias.trim();
         try {
             MetadataCache.putAlias(keyword, direction.cacheDirection, year, mediaType, value);
         } catch (Exception e) {
             Log.w(TAG, "写入译名缓存失败: " + keyword, e);
         }
-        callback.onResult(value);
+    }
+
+    private interface StepTask {
+        void start(AliasSource source);
+    }
+
+    private interface StepHandler {
+        void onResult(String alias, boolean ok);
+
+        void onTimeout();
+    }
+
+    private static final class Step {
+
+        final Resolution res;
+        final String source;
+        final AtomicBoolean handled = new AtomicBoolean();
+        volatile ScheduledFuture<?> timer;
+
+        Step(Resolution res, String source) {
+            this.res = res;
+            this.source = source;
+        }
+
+        boolean claim() {
+            return handled.compareAndSet(false, true);
+        }
+
+        boolean isHandled() {
+            return handled.get();
+        }
+
+        void cancelTimer() {
+            ScheduledFuture<?> future = timer;
+            if (future != null) future.cancel(false);
+        }
+    }
+
+    private static final class Resolution {
+
+        final String keyword;
+        final Direction direction;
+        final int year;
+        final String mediaType;
+        final RequestScheduler.Priority priority;
+        final Callback callback;
+        final AtomicBoolean finished = new AtomicBoolean();
+        final Object cacheLock = new Object();
+        boolean positiveAliasCached;
+        volatile ScheduledFuture<?> overallTimer;
+
+        Resolution(String keyword, Direction direction, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
+            this.keyword = keyword;
+            this.direction = direction;
+            this.year = year;
+            this.mediaType = mediaType;
+            this.priority = priority;
+            this.callback = callback;
+        }
+
+        boolean isFinished() {
+            return finished.get();
+        }
+
+        void setOverallTimer(ScheduledFuture<?> timer) {
+            this.overallTimer = timer;
+            if (finished.get()) timer.cancel(false);
+        }
+
+        /** 完成空结果：整体超时或任一步骤失败时不写负缓存；已有迟到正缓存时也不写空覆盖。 */
+        boolean finishEmpty(boolean allowNegativeCache) {
+            if (!finished.compareAndSet(false, true)) return false;
+            cancelOverallTimer();
+            if (allowNegativeCache) {
+                synchronized (cacheLock) {
+                    if (!positiveAliasCached) putEmptyAlias(keyword, direction, year, mediaType);
+                }
+            }
+            notifyResult(callback, keyword, "");
+            return true;
+        }
+
+        boolean finishAlias(String alias) {
+            String value = alias == null ? "" : alias.trim();
+            if (value.isEmpty()) return finishEmpty(false);
+            if (!finished.compareAndSet(false, true)) {
+                cachePositive(value);
+                return false;
+            }
+            cancelOverallTimer();
+            cachePositive(value);
+            notifyResult(callback, keyword, value);
+            return true;
+        }
+
+        void finishCached(String value) {
+            if (!finished.compareAndSet(false, true)) return;
+            cancelOverallTimer();
+            notifyResult(callback, keyword, value);
+        }
+
+        void cachePositive(String alias) {
+            String value = alias == null ? "" : alias.trim();
+            if (value.isEmpty() || !isAcceptableAlias(value)) return;
+            synchronized (cacheLock) {
+                positiveAliasCached = true;
+                cacheAliasValue(keyword, direction, year, mediaType, value);
+            }
+        }
+
+        private boolean isAcceptableAlias(String alias) {
+            if (direction == Direction.REVERSE) return isValidReverseAlias(keyword, alias);
+            return !alias.isEmpty();
+        }
+
+        private void cancelOverallTimer() {
+            ScheduledFuture<?> timer = overallTimer;
+            if (timer != null) timer.cancel(false);
+        }
     }
 
     private static void resolveDouban(String keyword, boolean reverse, int year, RequestScheduler.Priority priority, AliasSource source) {
@@ -314,6 +543,15 @@ public final class TitleDictionary {
             if (score >= DOUBAN_ALIAS_THRESHOLD) return title;
         }
         return "";
+    }
+
+    private static void notifyResult(Callback callback, String keyword, String alias) {
+        if (callback == null) return;
+        try {
+            callback.onResult(alias == null ? "" : alias);
+        } catch (Exception e) {
+            Log.w(TAG, "译名回调执行异常: " + keyword, e);
+        }
     }
 
     private static String normalizeMediaType(String mediaType) {

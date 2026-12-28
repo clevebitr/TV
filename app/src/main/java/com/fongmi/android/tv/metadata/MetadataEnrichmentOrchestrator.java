@@ -13,8 +13,10 @@ import com.github.catvod.utils.Task;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -34,7 +36,7 @@ final class MetadataEnrichmentOrchestrator {
         SET_PRIMARY,
         /** 刮削面板：指定来源按步骤重试，按当前角色写回或并入。 */
         RETRY_PROVIDER,
-        /** 刮削面板：保留当前主来源与详情，按最新条目配置重新聚合候补。 */
+        /** 刮削面板：按当前主来源重新拉取详情作为干净基线，再按最新条目配置重新聚合候补。 */
         REAGGREGATE
     }
 
@@ -43,6 +45,7 @@ final class MetadataEnrichmentOrchestrator {
     private final Object lock = new Object();
     private final Map<String, MetadataOperation> operations = new HashMap<>();
     private final List<MetadataCandidatePanel> panels = new ArrayList<>();
+    private final List<ConfigSaveTask> configSaves = new ArrayList<>();
     private final AtomicLong operationIds = new AtomicLong();
     private final AtomicLong panelSessions = new AtomicLong();
     /** 各条目每个来源最近一次结果状态，供面板与任务失败记录共用。 */
@@ -57,6 +60,21 @@ final class MetadataEnrichmentOrchestrator {
     private final MetadataProvider wikidata = new WikidataProvider();
     private final List<MetadataProvider> providers = List.of(douban, tmdb, omdb, bangumi, aniList, tvMaze, wikidata);
     private final MetadataCacheLookup lookup = new MetadataCacheLookup(providers);
+
+    /** 条目配置保存任务：后台写入与主线程回调都受会话取消令牌约束。 */
+    private static final class ConfigSaveTask {
+
+        final Object tag;
+        final AtomicBoolean cancelled = new AtomicBoolean();
+
+        ConfigSaveTask(@Nullable Object tag) {
+            this.tag = tag;
+        }
+
+        boolean matchesTag(@Nullable Object value) {
+            return value != null && (value == tag || value.equals(tag));
+        }
+    }
 
     // ---------------------------------------------------------------- 公开入口
     private static VodQuery queryOf(Vod vod) {
@@ -73,7 +91,11 @@ final class MetadataEnrichmentOrchestrator {
     }
 
     void refresh(Vod vod, MediaMetadataService.Callback callback) {
-        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.REFRESH, null, null);
+        refresh(vod, callback, null);
+    }
+
+    void refresh(Vod vod, MediaMetadataService.Callback callback, @Nullable Object tag) {
+        start(vod, callback, tag, RequestScheduler.Priority.MANUAL, Mode.REFRESH, null, null);
     }
 
     void select(Vod vod, MediaCandidate candidate, MediaMetadataService.Callback callback) {
@@ -166,6 +188,10 @@ final class MetadataEnrichmentOrchestrator {
 
     /** 保存条目级刮削配置并回传当前缓存资料，不主动发网络请求。 */
     void saveScrapeConfig(Vod vod, ScrapeConfig config, MediaMetadataService.Callback callback) {
+        saveScrapeConfig(vod, config, callback, null);
+    }
+
+    void saveScrapeConfig(Vod vod, ScrapeConfig config, MediaMetadataService.Callback callback, @Nullable Object tag) {
         if (callback == null) return;
         VodQuery query = queryOf(vod);
         if (!query.isValid()) {
@@ -173,28 +199,45 @@ final class MetadataEnrichmentOrchestrator {
             return;
         }
         ScrapeConfig snapshot = config == null ? null : config.copy();
+        ConfigSaveTask task = new ConfigSaveTask(tag);
+        synchronized (lock) {
+            configSaves.add(task);
+        }
         Task.execute(() -> {
             try {
-                if (snapshot == null) MetadataCache.deleteItemConfig(query);
-                else MetadataCache.putItemConfig(query, snapshot);
-            } catch (Exception e) {
-                Log.w(TAG, "保存条目刮削配置异常: " + query.key, e);
-            }
-            MediaMetadata metadata = null;
-            try {
-                metadata = lookup.resolveCurrent(query, lookup.primaryOrder(query)).metadata;
-            } catch (Exception e) {
-                Log.w(TAG, "读取条目当前资料异常: " + query.key, e);
-            }
-            MediaMetadata result = metadata;
-            App.post(() -> {
+                if (task.cancelled.get()) return;
                 try {
-                    callback.onResult(result);
-                    callback.onComplete();
+                    if (snapshot == null) MetadataCache.deleteItemConfig(query);
+                    else MetadataCache.putItemConfig(query, snapshot);
                 } catch (Exception e) {
-                    Log.w(TAG, "保存配置回调异常", e);
+                    Log.w(TAG, "保存条目刮削配置异常: " + query.key, e);
                 }
-            });
+                MediaMetadata metadata = null;
+                try {
+                    metadata = lookup.resolveCurrent(query, lookup.primaryOrder(query)).metadata;
+                } catch (Exception e) {
+                    Log.w(TAG, "读取条目当前资料异常: " + query.key, e);
+                }
+                if (task.cancelled.get()) return;
+                MediaMetadata result = metadata;
+                App.post(() -> {
+                    synchronized (lock) {
+                        configSaves.remove(task);
+                    }
+                    if (task.cancelled.get()) return;
+                    try {
+                        callback.onResult(result);
+                        callback.onComplete();
+                    } catch (Exception e) {
+                        Log.w(TAG, "保存配置回调异常", e);
+                    }
+                });
+            } catch (Exception e) {
+                synchronized (lock) {
+                    configSaves.remove(task);
+                }
+                Log.w(TAG, "保存条目刮削配置任务异常: " + query.key, e);
+            }
         });
     }
 
@@ -260,6 +303,13 @@ final class MetadataEnrichmentOrchestrator {
         synchronized (lock) {
             currentOps = new ArrayList<>(operations.values());
             currentPanels = new ArrayList<>(panels);
+            Iterator<ConfigSaveTask> iterator = configSaves.iterator();
+            while (iterator.hasNext()) {
+                ConfigSaveTask task = iterator.next();
+                if (!task.matchesTag(tag)) continue;
+                task.cancelled.set(true);
+                iterator.remove();
+            }
         }
         List<MetadataOperation> discarded = new ArrayList<>();
         for (MetadataOperation operation : currentOps) {
@@ -278,9 +328,32 @@ final class MetadataEnrichmentOrchestrator {
         }
     }
 
+    /** 取消全部活动操作、候选面板与配置保存，再清空诊断记忆与内存/Room 缓存。 */
     void clearCache() {
-        diagnostics.clearAll();
-        MetadataCache.clear();
+        try {
+            cancelAllTasks();
+            diagnostics.clearAll();
+            MetadataCache.clear();
+        } catch (Exception e) {
+            Log.w(TAG, "清空资料缓存异常", e);
+        }
+    }
+
+    private void cancelAllTasks() {
+        List<MetadataOperation> currentOps;
+        List<MetadataCandidatePanel> currentPanels;
+        List<ConfigSaveTask> currentConfigs;
+        synchronized (lock) {
+            currentOps = new ArrayList<>(operations.values());
+            operations.clear();
+            currentPanels = new ArrayList<>(panels);
+            panels.clear();
+            currentConfigs = new ArrayList<>(configSaves);
+            for (ConfigSaveTask task : currentConfigs) task.cancelled.set(true);
+            configSaves.clear();
+        }
+        for (MetadataOperation operation : currentOps) abortOperation(operation);
+        for (MetadataCandidatePanel panel : currentPanels) panel.cancel();
     }
 
     void pruneCache() {
@@ -432,7 +505,7 @@ final class MetadataEnrichmentOrchestrator {
                 if (listener.cancelled) return;
                 try {
                     action.accept(listener);
-                } catch (Throwable e) {
+                } catch (Exception e) {
                     Log.w(TAG, scene, e);
                 }
             });
@@ -445,7 +518,7 @@ final class MetadataEnrichmentOrchestrator {
             if (listener.cancelled) return;
             try {
                 listener.callback.onResult(metadata);
-            } catch (Throwable e) {
+            } catch (Exception e) {
                 Log.w(TAG, "资料结果回调异常", e);
             }
         });
@@ -456,7 +529,7 @@ final class MetadataEnrichmentOrchestrator {
             try {
                 callback.onResult(null);
                 callback.onComplete();
-            } catch (Throwable e) {
+            } catch (Exception e) {
                 Log.w(TAG, "回传空结果异常", e);
             }
         });
@@ -467,7 +540,7 @@ final class MetadataEnrichmentOrchestrator {
             try {
                 callback.onResult(Collections.emptyList());
                 callback.onComplete();
-            } catch (Throwable e) {
+            } catch (Exception e) {
                 Log.w(TAG, "候选面板空回调异常", e);
             }
         });

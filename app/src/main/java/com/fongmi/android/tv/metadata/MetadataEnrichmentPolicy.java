@@ -115,18 +115,56 @@ final class MetadataEnrichmentPolicy {
     /** 关键字段缺口判定，不含短评；短评只在剩余候补源能提供评价时继续补。 */
     static boolean needsKeySupplement(VodQuery query, @Nullable MediaMetadata metadata) {
         if (metadata == null) return true;
-        if (metadata.getRating() == null) return true;
-        if (metadata.getCast().size() < 3) return true;
-        if (metadata.getDirectors().isEmpty()) return true;
-        if (metadata.getWriters().isEmpty()) return true;
-        if (metadata.getProductionCompanies().isEmpty()) return true;
-        if (metadata.getGenres().isEmpty()) return true;
-        if (isBlank(metadata.getOverview())) return true;
-        if (isBlank(metadata.getPosterUrl())) return true;
-        if (isBlank(metadata.getArea()) || isBlank(metadata.getYear())) return true;
-        if (metadata.getRuntimeMinutes() <= 0) return true;
-        if (query != null && "tv".equals(query.mediaType) && metadata.getEpisodes().isEmpty()) return true;
+        String mediaType = query == null ? null : query.mediaType;
+        for (String key : KEY_SUPPLEMENT_FIELDS) {
+            if (isKeyFieldMissing(mediaType, metadata, key)) return true;
+        }
         return false;
+    }
+
+    private static final List<String> KEY_SUPPLEMENT_FIELDS = List.of(
+            MediaMetadata.FIELD_RATING, MediaMetadata.FIELD_CAST, MediaMetadata.FIELD_DIRECTORS,
+            MediaMetadata.FIELD_WRITERS, MediaMetadata.FIELD_PRODUCTION_COMPANIES, MediaMetadata.FIELD_GENRES,
+            MediaMetadata.FIELD_OVERVIEW, MediaMetadata.FIELD_POSTER_URL, MediaMetadata.FIELD_AREA,
+            MediaMetadata.FIELD_YEAR, MediaMetadata.FIELD_RUNTIME_MINUTES, MediaMetadata.FIELD_EPISODES);
+
+    /** 字段是否适用于当前媒体类型：电影不要求分集字段。 */
+    static boolean isKeyFieldApplicable(@Nullable String mediaType, @Nullable String key) {
+        if (MediaMetadata.FIELD_EPISODES.equals(key)) return !"movie".equals(mediaType);
+        return key != null;
+    }
+
+    /** 关键字段缺口口径：补全页与 needsKeySupplement 共用，演员少于 3 人视为缺口，分集仅剧集适用。 */
+    static boolean isKeyFieldMissing(@Nullable String mediaType, @Nullable MediaMetadata metadata, @Nullable String key) {
+        if (metadata == null || key == null) return true;
+        switch (key) {
+            case MediaMetadata.FIELD_RATING:
+                return metadata.getRating() == null;
+            case MediaMetadata.FIELD_CAST:
+                return metadata.getCast().size() < 3;
+            case MediaMetadata.FIELD_DIRECTORS:
+                return metadata.getDirectors().isEmpty();
+            case MediaMetadata.FIELD_WRITERS:
+                return metadata.getWriters().isEmpty();
+            case MediaMetadata.FIELD_PRODUCTION_COMPANIES:
+                return metadata.getProductionCompanies().isEmpty();
+            case MediaMetadata.FIELD_GENRES:
+                return metadata.getGenres().isEmpty();
+            case MediaMetadata.FIELD_OVERVIEW:
+                return isBlank(metadata.getOverview());
+            case MediaMetadata.FIELD_POSTER_URL:
+                return isBlank(metadata.getPosterUrl());
+            case MediaMetadata.FIELD_AREA:
+                return isBlank(metadata.getArea());
+            case MediaMetadata.FIELD_YEAR:
+                return isBlank(metadata.getYear());
+            case MediaMetadata.FIELD_RUNTIME_MINUTES:
+                return metadata.getRuntimeMinutes() <= 0;
+            case MediaMetadata.FIELD_EPISODES:
+                return "tv".equals(mediaType) && metadata.getEpisodes().isEmpty();
+            default:
+                return !metadata.hasFieldValue(key);
+        }
     }
 
     /** 分集剧照缺口：剧集尚无分集列表，或已有分集里仍有剧集没有剧照。 */

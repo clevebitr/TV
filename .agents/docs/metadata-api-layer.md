@@ -22,9 +22,11 @@
 - `*Api`（包内类）：端点 URL/请求构造、请求头与 UA、调度器入队、基础 JSON 解析为轻量 DTO；
   不计算候选评分、不读写缓存、不引用具体 Provider。
 - `*Provider`：实现 `MetadataProvider`，映射候选与详情、计算评分、声明能力并实现分季、剧照与异步增强兜底。
-- `TitleDictionary`/`WikidataTitle`/`ImdbDictionary`：译名与 IMDb 解析链，网络访问复用对应 `*Api`。
-- `RequestScheduler` 的 provider ID、调度键与优先级由调用方统一传入；搜索调度键基于 `VodQuery.searchKey`
-  （默认为查询键，面板会话使用独立前缀）。
+- `TitleDictionary`/`WikidataTitle`/`ImdbDictionary`：译名与 IMDb 解析链，网络访问复用对应 `*Api`；
+  译名单来源步骤超时 2.5 秒、整链限时 6 秒，超时/失败不写空负缓存且不再推进后续来源。
+- `RequestScheduler` 的 provider ID、调度键与优先级由调用方统一传入；优先级 `PANEL > CURRENT > MANUAL > PREFETCH`，
+  面板候选与面板触发的别名解析走 `PANEL`；搜索调度键基于 `VodQuery.searchKey`（默认为查询键，面板会话使用独立前缀），
+  令牌桶与重试退避等待可取消。
 
 ### 现有 `*Api` 覆盖范围
 
@@ -63,16 +65,18 @@
 
 - `MetadataDetailSession.start(provider, query, externalId, priority, awaitEnhancement, timeout, listener)`：
   结果单次投递；声明等待异步增强且基础结果成功时，`onEnhancementFinished` 保证只回调一次（来源漏回调由看门狗兜底）。
-- 主链、候补聚合、剧照回退与面板重试全部经该会话调用详情，不再各自编写回调转发与看门狗。
+- 主链、候补聚合、剧照回退、面板重试与重新聚合全部经该会话调用详情，不再各自编写回调转发与看门狗；
+  重新聚合先按当前主来源拉取详情作为干净基线，再进入原有聚合、翻译与提交管线。
 - `MetadataScrapeChain` 固定阶段 `BINDING → SEARCH → DETAIL → ENHANCE → AGGREGATE → TRANSLATE → STILLS → COMMIT`，
   阶段推进写入 `MetadataOperation.Phase`；详情与异步增强由 `collectDetail` 统一收集，面板搜索由 `searchScrape` 统一兜底，
   主来源写入与最终发布分别走 `applyPrimaryResult`、`finalizeScrapeResult`/`publishResult`。
 - `MetadataEnrichmentOrchestrator` 只管理来源注册、操作注册表与会话标签取消、回调投递、候选面板与状态快照入口；
   `MetadataCacheLookup` 集中缓存绑定解析与清理，`MetadataScrapeStateProjector` 装配 `ScrapeState`。
-- `MediaMetadataAggregator` 仅保留字段合并、增强合并、字段来源标注与分集/演员/短评去重等纯函数，不发请求不持状态。
+- `MediaMetadataAggregator` 仅保留字段合并、增强合并（含仅增强模式补空 IMDb 编号）、字段来源标注与分集/演员/短评去重等纯函数，不发请求不持状态；
+  缺口判定口径由 `MetadataEnrichmentPolicy` 统一。
 
 ### 约束
 
 - 不改变缓存键版本（`detail:v10`/`search:v6`/`miss:v6`/`map:v5`/`itemmap:v3`/`alias:v5`）与 `MetadataProvider` 接口签名。
 - 新增来源优先补齐其 `*Api` 与 `MetadataCapability` 声明，共享工具先查 `MetadataUtil`/`TitleMatcher` 是否已有等价实现。
-- metadata 包内不得出现 `catch (Throwable`，异常路径记录日志且不打印 Key/敏感信息。
+- metadata 包内不得出现 `catch (Throwable`，统一捕获 `Exception`，异常路径记录日志且不打印 Key/敏感信息。

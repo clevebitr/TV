@@ -23,14 +23,13 @@ final class MetadataSearchEngine {
     }
 
     static void search(SearchRequest request) {
-        MetadataOperation operation = request.operation;
         MetadataProvider provider = request.provider;
         VodQuery query = request.query;
         SearchMode mode = request.mode;
         boolean readCache = request.readCache;
         boolean writeCache = request.writeCache;
         SearchCallback callback = request.callback;
-        if (operation != null && operation.isAborted()) return;
+        if (isAborted(request)) return;
         SearchRound mainRound = mainSearchRound(query);
         // OMDb 已经由 ImdbDictionary 用别名查编号，这里不再叠加第二轮回退
         if (OmdbProvider.ID.equals(provider.id())) {
@@ -54,12 +53,12 @@ final class MetadataSearchEngine {
             }
             try {
                 provider.searchCandidates(query, request.priority, (candidates, failed) -> {
-                    if (operation != null && operation.isAborted()) return;
+                    if (isAborted(request)) return;
                     onSingleRoundSearched(request, mainRound, copyCandidates(candidates), failed);
                 });
             } catch (Exception e) {
                 Log.w(TAG, "单轮来源搜索异常: " + provider.id() + " " + query.key, e);
-                if (operation != null && operation.isAborted()) return;
+                if (isAborted(request)) return;
                 onSingleRoundSearched(request, mainRound, Collections.emptyList(), true);
             }
             return;
@@ -85,15 +84,21 @@ final class MetadataSearchEngine {
         try {
             provider.searchCandidates(query, request.priority, (candidates, failed) -> {
                 if (!mainHandled.compareAndSet(false, true)) return;
-                if (operation != null && operation.isAborted()) return;
+                if (isAborted(request)) return;
                 onMainSearched(request, mainRound, copyCandidates(candidates), failed);
             });
         } catch (Exception e) {
             Log.w(TAG, "主语言搜索异常: " + provider.id() + " " + query.key, e);
             if (!mainHandled.compareAndSet(false, true)) return;
-            if (operation != null && operation.isAborted()) return;
+            if (isAborted(request)) return;
             onMainSearched(request, mainRound, Collections.emptyList(), true);
         }
+    }
+
+    private static boolean isAborted(@Nullable SearchRequest request) {
+        if (request == null) return false;
+        if (request.operation != null && request.operation.isAborted()) return true;
+        return request.cancelled != null && request.cancelled.getAsBoolean();
     }
 
     static SearchOutcome emptySearchOutcome(VodQuery query) {
@@ -150,12 +155,11 @@ final class MetadataSearchEngine {
     }
 
     private static void onMainSearched(SearchRequest request, SearchRound mainRound, List<MetadataCandidate> mainCandidates, boolean mainFailed) {
-        MetadataOperation operation = request.operation;
         MetadataProvider provider = request.provider;
         VodQuery query = request.query;
         SearchMode mode = request.mode;
         SearchCallback callback = request.callback;
-        if (operation != null && operation.isAborted()) return;
+        if (isAborted(request)) return;
         if (mode == SearchMode.CHAIN) {
             MetadataCandidate picked = mainFailed ? null : MetadataCandidateEvaluator.pickChain(query, mainCandidates);
             if (picked != null) {
@@ -194,14 +198,13 @@ final class MetadataSearchEngine {
     }
 
     private static void continueAlias(SearchRequest request, SearchRound mainRound, List<MetadataCandidate> mainCandidates, boolean mainFailed) {
-        MetadataOperation operation = request.operation;
         MetadataProvider provider = request.provider;
         VodQuery query = request.query;
-        if (operation != null && operation.isAborted()) return;
+        if (isAborted(request)) return;
         AliasResolver resolver = request.aliasResolver == null ? new AliasResolver(mainRound.keyword, query.year, query.mediaType) : request.aliasResolver;
         try {
             resolver.resolve(request.priority, alias -> {
-                if (operation != null && operation.isAborted()) return;
+                if (isAborted(request)) return;
                 String value = alias == null ? "" : alias.trim();
                 if (value.isEmpty()) {
                     finishAliasOutcome(mainRound, mainCandidates, mainFailed, request.callback);
@@ -230,13 +233,13 @@ final class MetadataSearchEngine {
                 try {
                     provider.searchCandidates(aliasQuery, request.priority, (candidates, failed) -> {
                         if (!aliasHandled.compareAndSet(false, true)) return;
-                        if (operation != null && operation.isAborted()) return;
+                        if (isAborted(request)) return;
                         onAliasSearched(request, aliasQuery, aliasRound, mainCandidates, mainFailed, copyCandidates(candidates), failed);
                     });
                 } catch (Exception e) {
                     Log.w(TAG, "别名搜索异常: " + provider.id() + " " + aliasQuery.key, e);
                     if (!aliasHandled.compareAndSet(false, true)) return;
-                    if (operation != null && operation.isAborted()) return;
+                    if (isAborted(request)) return;
                     onAliasSearched(request, aliasQuery, aliasRound, mainCandidates, mainFailed, Collections.emptyList(), true);
                 }
             });

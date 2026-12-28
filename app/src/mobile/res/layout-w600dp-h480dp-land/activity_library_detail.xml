@@ -316,6 +316,41 @@
                         android:textSize="14sp"
                         tools:text="桦林小城，一桩尘封多年的碎尸案重新浮出水面……" />
 
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/overviewSkeleton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="10dp"
+                            android:background="@drawable/bg_detail_skeleton" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="10dp"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_detail_skeleton" />
+
+                        <View
+                            android:layout_width="180dp"
+                            android:layout_height="10dp"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_detail_skeleton" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/overviewEmpty"
+                        style="@style/DetailPlaceholder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/metadata_no_overview"
+                        android:visibility="gone" />
+
                     <com.google.android.material.textview.MaterialTextView
                         android:id="@+id/overviewToggle"
                         android:layout_width="wrap_content"
@@ -445,6 +480,48 @@
                         android:textColor="@color/white"
                         android:textSize="16sp" />
 
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/castSkeleton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <include
+                            layout="@layout/view_detail_cast_skeleton_item"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1" />
+
+                        <include
+                            layout="@layout/view_detail_cast_skeleton_item"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1" />
+
+                        <include
+                            layout="@layout/view_detail_cast_skeleton_item"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1" />
+
+                        <include
+                            layout="@layout/view_detail_cast_skeleton_item"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/castEmpty"
+                        style="@style/DetailPlaceholder"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/metadata_no_cast"
+                        android:visibility="gone" />
+
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/castList"
                         android:layout_width="match_parent"
@@ -474,6 +551,35 @@
                         android:textColor="@color/white"
                         android:textSize="16sp" />
 
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/commentsSkeleton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <include
+                            layout="@layout/view_detail_comment_skeleton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+
+                        <include
+                            layout="@layout/view_detail_comment_skeleton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/commentsEmpty"
+                        style="@style/DetailPlaceholder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/metadata_no_comments"
+                        android:visibility="gone" />
+
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/comments"
                         android:layout_width="match_parent"
@@ -483,6 +589,20 @@
                         android:nestedScrollingEnabled="false"
                         android:overScrollMode="never"
                         tools:listitem="@layout/adapter_detail_comment" />
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/commentsToggle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="6dp"
+                        android:text="@string/detail_comments_expand"
+                        android:textColor="@color/white_60"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
                 </androidx.appcompat.widget.LinearLayoutCompat>
 
                 <com.google.android.material.textview.MaterialTextView

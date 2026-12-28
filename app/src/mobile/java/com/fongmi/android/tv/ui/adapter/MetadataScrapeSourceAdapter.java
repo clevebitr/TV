@@ -34,6 +34,8 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
 
         void onMoveSecondary(ScrapeSourceInfo item, int direction);
 
+        void onRetryMenu(ScrapeSourceInfo item);
+
         void onRetry(ScrapeSourceInfo item, ScrapeStep step);
     }
 
@@ -106,8 +108,10 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
         holder.binding.rowProgress.setVisibility(busyThis ? View.VISIBLE : View.GONE);
         holder.itemView.setAlpha(mBusy && !busyThis && !TextUtils.isEmpty(mBusyProviderId) ? 0.6f : 1f);
 
-        holder.binding.state.setText(stateText(context, item));
-        setText(holder.binding.status, statusText(context, item));
+        String stateText = stateText(context, item);
+        String statusText = statusText(context, item);
+        holder.binding.state.setText(stateText);
+        setText(holder.binding.status, statusText.equals(stateText) ? null : statusText);
         String capabilities = capabilityText(context, item.getCapabilities());
         if (capabilities.isEmpty()) {
             holder.binding.capabilities.setVisibility(View.GONE);
@@ -161,23 +165,16 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
         boolean showPrimary = available && !primary;
         boolean showCandidates = available;
         boolean showRetry = available;
-        boolean showEnhancement = available && item.getCapabilities().contains(MetadataCapability.ASYNC_ENHANCEMENT);
 
         holder.binding.primaryButton.setVisibility(showPrimary ? View.VISIBLE : View.GONE);
         holder.binding.candidatesButton.setVisibility(showCandidates ? View.VISIBLE : View.GONE);
-        holder.binding.retryAll.setVisibility(showRetry ? View.VISIBLE : View.GONE);
-        holder.binding.retrySearch.setVisibility(showRetry ? View.VISIBLE : View.GONE);
-        holder.binding.retryDetail.setVisibility(showRetry ? View.VISIBLE : View.GONE);
-        holder.binding.retryEnhancement.setVisibility(showEnhancement ? View.VISIBLE : View.GONE);
-        holder.binding.actionsScroll.setVisibility(showPrimary || showCandidates ? View.VISIBLE : View.GONE);
+        holder.binding.retryButton.setVisibility(showRetry ? View.VISIBLE : View.GONE);
+        holder.binding.actionsRow.setVisibility(showPrimary || showCandidates || showRetry ? View.VISIBLE : View.GONE);
 
         boolean enabled = !mBusy;
         holder.binding.primaryButton.setEnabled(enabled);
         holder.binding.candidatesButton.setEnabled(enabled);
-        holder.binding.retryAll.setEnabled(enabled);
-        holder.binding.retrySearch.setEnabled(enabled);
-        holder.binding.retryDetail.setEnabled(enabled);
-        holder.binding.retryEnhancement.setEnabled(enabled);
+        holder.binding.retryButton.setEnabled(enabled);
 
         holder.binding.primaryButton.setOnClickListener(view -> {
             if (mBusy || mListener == null) return;
@@ -187,15 +184,10 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
             if (mBusy || mListener == null) return;
             mListener.onViewCandidates(item);
         });
-        holder.binding.retryAll.setOnClickListener(view -> retry(item, ScrapeStep.ALL));
-        holder.binding.retrySearch.setOnClickListener(view -> retry(item, ScrapeStep.SEARCH));
-        holder.binding.retryDetail.setOnClickListener(view -> retry(item, ScrapeStep.DETAIL));
-        holder.binding.retryEnhancement.setOnClickListener(view -> retry(item, ScrapeStep.ENHANCEMENT));
-    }
-
-    private void retry(ScrapeSourceInfo item, ScrapeStep step) {
-        if (mBusy || mListener == null) return;
-        mListener.onRetry(item, step);
+        holder.binding.retryButton.setOnClickListener(view -> {
+            if (mBusy || mListener == null) return;
+            mListener.onRetryMenu(item);
+        });
     }
 
     private int maxSecondaryOrder() {

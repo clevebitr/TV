@@ -71,12 +71,17 @@ final class MetadataCandidatePanel {
     }
 
     private void request(MetadataProvider provider) {
+        AtomicBoolean handled = new AtomicBoolean();
         try {
-            MetadataSearchEngine.search(new SearchRequest(null, aliasResolver, provider, scopedQuery, RequestScheduler.Priority.MANUAL, SearchMode.PANEL, false, false, outcome -> {
-                if (cancelled.get() || outcome == null) {
-                    if (cancelled.get()) return;
+            MetadataSearchEngine.search(new SearchRequest(null, aliasResolver, provider, scopedQuery, RequestScheduler.Priority.PANEL, SearchMode.PANEL, false, false, cancelled::get, outcome -> {
+                if (!handled.compareAndSet(false, true)) return;
+                if (cancelled.get()) return;
+                if (outcome == null) {
                     onProviderFailed(provider);
                     return;
+                }
+                if (outcome.failed) {
+                    Log.w(TAG, "面板来源搜索失败: " + provider.id() + " " + query.key);
                 }
                 synchronized (stateLock) {
                     if (outcome.failed) recordFailedSourceLocked(provider);
@@ -84,9 +89,10 @@ final class MetadataCandidatePanel {
                 }
                 onProviderCandidates();
             }));
-        } catch (Throwable e) {
+        } catch (Exception e) {
             Log.w(TAG, "面板候选搜索异常: " + provider.id() + " " + query.key, e);
             if (cancelled.get()) return;
+            if (!handled.compareAndSet(false, true)) return;
             onProviderFailed(provider);
         }
     }
@@ -138,6 +144,7 @@ final class MetadataCandidatePanel {
     }
 
     private void onProviderCandidates() {
+        if (cancelled.get()) return;
         List<MediaCandidate> merged;
         List<String> failed;
         int stamp;
@@ -152,7 +159,7 @@ final class MetadataCandidatePanel {
                 try {
                     callback.onResult(merged);
                     callback.onFailedSources(failed);
-                } catch (Throwable e) {
+                } catch (Exception e) {
                     Log.w(TAG, "候选面板回调异常", e);
                 }
             });
@@ -160,17 +167,11 @@ final class MetadataCandidatePanel {
         if (pending.decrementAndGet() == 0) finish();
     }
 
+    /** 完成回调只由 completed 的胜者投递一次，避免取消与最后来源返回竞态时漏发完成。 */
     private void finish() {
         if (!completed.compareAndSet(false, true)) return;
         orch.removePanel(this);
-        if (cancelled.get()) return;
-        App.post(() -> {
-            try {
-                callback.onComplete();
-            } catch (Exception e) {
-                Log.w(TAG, "候选面板完成回调异常", e);
-            }
-        });
+        postComplete();
     }
 
     /** 取消会话：停止在途搜索并结束回调，避免调用方一直等待完成。 */
@@ -182,15 +183,16 @@ final class MetadataCandidatePanel {
         for (MetadataProvider provider : providers) scheduler.cancelPrefix(provider.id(), prefixKey);
         scheduler.cancelPrefix(WikidataProvider.ID, entitiesPrefix);
         orch.removePanel(this);
-        boolean notifyComplete = completed.compareAndSet(false, true);
-        if (notifyComplete) {
-            App.post(() -> {
-                try {
-                    callback.onComplete();
-                } catch (Throwable e) {
-                    Log.w(TAG, "候选面板取消回调异常", e);
-                }
-            });
-        }
+        if (completed.compareAndSet(false, true)) postComplete();
+    }
+
+    private void postComplete() {
+        App.post(() -> {
+            try {
+                callback.onComplete();
+            } catch (Exception e) {
+                Log.w(TAG, "候选面板完成回调异常", e);
+            }
+        });
     }
 }
