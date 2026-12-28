@@ -144,6 +144,8 @@ final class RequestScheduler {
             return compare != 0 ? compare : Long.compare(a.sequence, b.sequence);
         });
         final Map<String, Job> inFlight = new HashMap<>();
+        /** 已出队等待回调线程执行的 Job：取消时仍需标记，避免已取消任务继续回调。 */
+        final List<Job> pendingCallbacks = new ArrayList<>();
         final Object lock = new Object();
         final Thread worker;
         volatile int consecutiveFailures;
@@ -200,25 +202,33 @@ final class RequestScheduler {
                         if (inFlight.get(job.key) == job) inFlight.remove(job.key);
                         cancelled = job.cancelled;
                         callbacks = cancelled ? null : new ArrayList<>(job.callbacks);
+                        if (!cancelled && callbacks != null && !callbacks.isEmpty()) pendingCallbacks.add(job);
                     }
-                    if (cancelled || callbacks == null) continue;
-                    final List<Callback> pending = callbacks;
+                    if (cancelled || callbacks == null || callbacks.isEmpty()) continue;
+                    final List<Callback> targets = callbacks;
                     final String body = outcome.body;
                     final boolean failed = !outcome.success;
                     // 回调与解析交回共享线程池执行，避免占用该来源唯一的请求 worker
                     Task.execute(() -> {
-                        for (Callback callback : pending) {
-                            try {
-                                callback.onResult(body, failed);
-                            } catch (Throwable e) {
-                                Log.w(TAG, "调度回调执行异常: " + job.key, e);
+                        try {
+                            for (Callback callback : targets) {
+                                if (job.cancelled) return;
+                                try {
+                                    callback.onResult(body, failed);
+                                } catch (Throwable e) {
+                                    Log.w(TAG, "调度回调执行异常: " + job.key, e);
+                                }
+                            }
+                        } finally {
+                            synchronized (lock) {
+                                pendingCallbacks.remove(job);
                             }
                         }
                     });
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;
-                } catch (Throwable e) {
+                } catch (Exception e) {
                     Log.w(TAG, "调度线程循环异常: " + provider, e);
                 }
             }
@@ -238,6 +248,13 @@ final class RequestScheduler {
                         if (calls == null) calls = new ArrayList<>();
                         calls.add(job.call);
                     }
+                }
+                Iterator<Job> pendingIterator = pendingCallbacks.iterator();
+                while (pendingIterator.hasNext()) {
+                    Job job = pendingIterator.next();
+                    if (!matches(job.key, key, prefix)) continue;
+                    pendingIterator.remove();
+                    job.cancelled = true;
                 }
             }
             if (calls == null) return;

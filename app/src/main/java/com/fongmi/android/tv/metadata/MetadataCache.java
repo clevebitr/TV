@@ -46,7 +46,7 @@ final class MetadataCache {
 
     private static final int L1_MAX = 128;
     /** 已升级版本遗留的旧键前缀：冷启动清理时一次性删除，避免缓存表永久膨胀。 */
-    private static final String[] STALE_PREFIXES = {"detail:v9:", "search:v4:", "miss:v5:", "map:v3:", "itemmap:v1:", "alias:v3:", "preferred:"};
+    private static final String[] STALE_PREFIXES = {"detail:v9:", "search:v4:", "search:v5:", "miss:v5:", "map:v3:", "map:v4:", "itemmap:v1:", "itemmap:v2:", "alias:v3:", "preferred:"};
     private static volatile Map<String, CacheEntry> l1;
 
     private MetadataCache() {
@@ -55,10 +55,10 @@ final class MetadataCache {
     /** 详情缓存版本：新增字段（如分集资料、多源短评）或聚合补位规则变化时递增，旧缓存自动失效重新拉取。 */
     static final String DETAIL_VERSION = "v10";
     /** 搜索、未命中与映射缓存版本：分类规则调整后递增，旧键随过期与清理淘汰。 */
-    static final String SEARCH_VERSION = "v5";
+    static final String SEARCH_VERSION = "v6";
     static final String MISS_VERSION = "v6";
-    static final String MAPPING_VERSION = "v4";
-    static final String ITEM_MAP_VERSION = "v2";
+    static final String MAPPING_VERSION = "v5";
+    static final String ITEM_MAP_VERSION = "v3";
     /** 搜索方向：主语言搜索与别名回退搜索分开缓存，避免主语言未命中误伤别名结果。 */
     static final String SEARCH_DIRECTION_MAIN = "main";
     static final String SEARCH_DIRECTION_ALIAS = "alias";
@@ -220,7 +220,11 @@ final class MetadataCache {
     static void putManualBinding(VodQuery query, MetadataCandidate candidate, long ttlMillis) {
         if (query == null || candidate == null) return;
         if (query.itemKey.isEmpty()) putLock(query.key, candidate);
-        else putItemLock(query.itemKey, candidate);
+        else {
+            putItemLock(query.itemKey, candidate);
+            // 清理同 queryKey 的历史 query 级锁，避免弱查询继续命中已变更的旧选择
+            delete(lockKey(query.key));
+        }
         putResolvedMapping(candidate.provider, query, candidate, ttlMillis);
     }
 
@@ -486,7 +490,7 @@ final class MetadataCache {
             int expired = AppDatabase.get().getMediaMetadataDao().deleteExpired(now);
             int stale = 0;
             for (String prefix : STALE_PREFIXES) stale += AppDatabase.get().getMediaMetadataDao().deleteByPrefix(likePrefix(prefix));
-            if (expired > 0 || stale > 0) Log.w(TAG, "清理过期与旧版本缓存: expired=" + expired + ", stale=" + stale);
+            if (expired > 0 || stale > 0) Log.d(TAG, "清理过期与旧版本缓存: expired=" + expired + ", stale=" + stale);
         } catch (Exception e) {
             Log.w(TAG, "清理过期缓存失败", e);
         }
@@ -609,8 +613,7 @@ final class MetadataCache {
             candidate.score = dto.score;
             candidate.titleSimilarity = dto.titleSimilarity;
             candidate.indexHit = dto.indexHit;
-            // 旧缓存曾用满分组合表示手动选择，解析时兼容为显式 manual 标记
-            candidate.manual = dto.manual || (dto.indexHit && dto.titleSimilarity >= 1.0 && dto.score >= 100.0);
+            candidate.manual = dto.manual;
             candidate.searchDirection = dto.searchDirection == null ? "" : dto.searchDirection;
             candidate.searchKeyword = dto.searchKeyword == null ? "" : dto.searchKeyword;
             candidate.confidence = parseConfidence(dto.confidence);

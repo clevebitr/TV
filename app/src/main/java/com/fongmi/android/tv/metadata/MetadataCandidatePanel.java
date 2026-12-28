@@ -27,7 +27,6 @@ final class MetadataCandidatePanel {
 
     private final MetadataEnrichmentOrchestrator orch;
     private final VodQuery query;
-    private final String diagnosticKey;
     private final VodQuery scopedQuery;
     private final List<MetadataProvider> providers;
     private final MediaMetadataService.CandidatesCallback callback;
@@ -45,7 +44,6 @@ final class MetadataCandidatePanel {
     MetadataCandidatePanel(MetadataEnrichmentOrchestrator orch, VodQuery query, List<MetadataProvider> providers, MediaMetadataService.CandidatesCallback callback, long sessionId, @Nullable Object tag) {
         this.orch = orch;
         this.query = query;
-        this.diagnosticKey = query.key + "|panel";
         this.scopedQuery = query.forSearchScope("panel" + sessionId + ":");
         this.providers = providers;
         this.callback = callback;
@@ -84,19 +82,11 @@ final class MetadataCandidatePanel {
                     if (outcome.failed) recordFailedSourceLocked(provider);
                     appendCandidatesLocked(provider, outcome.candidates);
                 }
-                if (outcome.failed) {
-                    orch.diagnostics().recordFailure(diagnosticKey, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索失败");
-                } else if (outcome.candidates == null || outcome.candidates.isEmpty()) {
-                    orch.diagnostics().recordNoResult(diagnosticKey, provider.id(), "无匹配候选");
-                } else {
-                    orch.diagnostics().recordSuccess(diagnosticKey, provider.id(), "候选面板命中");
-                }
                 onProviderCandidates();
             }));
         } catch (Throwable e) {
             Log.w(TAG, "面板候选搜索异常: " + provider.id() + " " + query.key, e);
             if (cancelled.get()) return;
-            orch.diagnostics().recordFailure(diagnosticKey, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索异常");
             onProviderFailed(provider);
         }
     }
@@ -106,7 +96,6 @@ final class MetadataCandidatePanel {
         synchronized (stateLock) {
             recordFailedSourceLocked(provider);
         }
-        orch.diagnostics().recordFailure(diagnosticKey, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "面板搜索失败");
         onProviderCandidates();
     }
 
@@ -128,6 +117,7 @@ final class MetadataCandidatePanel {
             }
             if (duplicate) continue;
             seen.addAll(keys);
+            candidate.confidence = MetadataCandidateEvaluator.confidenceForDisplay(query, candidate);
             accepted.add(new MediaCandidate(candidate, sourceName));
         }
     }

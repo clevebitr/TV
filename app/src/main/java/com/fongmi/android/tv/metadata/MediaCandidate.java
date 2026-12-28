@@ -12,6 +12,7 @@ public final class MediaCandidate {
     private final String originalTitle;
     private final int year;
     private final int season;
+    private final int titleSeason;
     private final String area;
     private final double score;
     private final double titleSimilarity;
@@ -30,6 +31,7 @@ public final class MediaCandidate {
         this.originalTitle = candidate.originalTitle == null ? "" : candidate.originalTitle;
         this.year = candidate.year;
         this.season = candidate.season;
+        this.titleSeason = candidate.titleSeason;
         this.area = candidate.area == null ? "" : candidate.area;
         this.score = candidate.score;
         this.titleSimilarity = candidate.titleSimilarity;
@@ -49,6 +51,7 @@ public final class MediaCandidate {
         candidate.originalTitle = originalTitle;
         candidate.year = year;
         candidate.season = season;
+        candidate.titleSeason = titleSeason;
         candidate.area = area;
         candidate.score = score;
         candidate.titleSimilarity = titleSimilarity;

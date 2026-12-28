@@ -66,13 +66,13 @@ final class MetadataCandidateEvaluator {
         String externalId = candidate.externalId == null ? "" : candidate.externalId;
         if (externalId.isEmpty()) return false;
         if (isManual(candidate)) return true;
-        if (!isYearCompatible(query, candidate)) return false;
-        if (!isSeasonCompatible(query, candidate)) return false;
-        if (!isTypeCompatible(query, candidate)) return false;
         String queryImdb = query == null ? "" : MetadataUtil.normalizeImdbId(query.imdbId);
         String candidateImdb = MetadataUtil.normalizeImdbId(candidate.imdbId);
         if (!queryImdb.isEmpty() && !candidateImdb.isEmpty() && !queryImdb.equals(candidateImdb)) return false;
         if (!queryImdb.isEmpty() && queryImdb.equals(candidateImdb)) return true;
+        if (!isYearCompatible(query, candidate)) return false;
+        if (!isSeasonCompatible(query, candidate)) return false;
+        if (!isTypeCompatible(query, candidate)) return false;
         if (candidate.score < MATCH_THRESHOLD) return false;
         return candidate.titleSimilarity >= TITLE_SIMILARITY_FLOOR || candidate.indexHit;
     }
@@ -82,12 +82,12 @@ final class MetadataCandidateEvaluator {
         if (candidate == null || candidate.externalId == null || candidate.externalId.isEmpty()) return false;
         if (isManual(candidate)) return true;
         if (query == null) return false;
-        if (!isYearCompatible(query, candidate)) return false;
-        if (!isSeasonCompatible(query, candidate)) return false;
-        if (!isTypeCompatible(query, candidate)) return false;
         String queryImdb = MetadataUtil.normalizeImdbId(query.imdbId);
         String candidateImdb = MetadataUtil.normalizeImdbId(candidate.imdbId);
         if (!queryImdb.isEmpty() && !candidateImdb.isEmpty()) return queryImdb.equals(candidateImdb);
+        if (!isYearCompatible(query, candidate)) return false;
+        if (!isSeasonCompatible(query, candidate)) return false;
+        if (!isTypeCompatible(query, candidate)) return false;
         if (candidate.score < MATCH_THRESHOLD) return false;
         double similarity = TitleMatcher.titleSimilarity(query, candidate.title, candidate.originalTitle);
         return similarity >= STRICT_TITLE_SIMILARITY_FLOOR || candidate.score >= STRICT_SCORE_FLOOR;
@@ -107,7 +107,7 @@ final class MetadataCandidateEvaluator {
     static boolean acceptItemBinding(@Nullable VodQuery query, @Nullable MetadataCandidate binding) {
         if (query == null || binding == null) return false;
         if (binding.provider == null || binding.provider.isEmpty() || binding.externalId == null || binding.externalId.isEmpty()) return false;
-        if (!isTypeCompatible(query, binding)) return false;
+        if (!isManual(binding) && !isTypeCompatible(query, binding)) return false;
         return isCandidateAdmissible(query, binding);
     }
 
@@ -202,12 +202,22 @@ final class MetadataCandidateEvaluator {
         boolean marginNotTied = margin >= 3.0;
         boolean yearExact = query != null && query.year > 0 && candidate.year > 0 && query.year == candidate.year;
         boolean seasonExact = query != null && query.season > 0 && candidate.titleSeason > 0 && query.season == candidate.titleSeason;
-        boolean typeMatch = query != null && query.typeKnown && isTypeCompatible(query, candidate) && !normalizeMediaType(candidate.mediaType).isEmpty();
+        boolean strongTitle = candidate.titleSimilarity >= 0.95;
         if (candidate.titleSimilarity >= 0.85 && candidate.score >= 80) {
-            if (marginOk && (yearExact || seasonExact || typeMatch || candidate.score >= 92)) return MatchConfidence.HIGH;
+            if (marginOk && (yearExact || seasonExact || strongTitle || candidate.score >= 92)) return MatchConfidence.HIGH;
         }
         if (candidate.score >= 60.0 && (marginNotTied || yearExact)) return MatchConfidence.MEDIUM;
         return MatchConfidence.LOW;
+    }
+
+    /** 面板展示用置信度：不满足硬约束或分数不足标为 LOW，便于候选列表显示待核对标记。 */
+    static MatchConfidence confidenceForDisplay(@Nullable VodQuery query, @Nullable MetadataCandidate candidate) {
+        if (candidate == null || query == null) return MatchConfidence.LOW;
+        if (candidate.manual) return MatchConfidence.HIGH;
+        if (!isCandidateAdmissible(query, candidate)) return MatchConfidence.LOW;
+        String queryImdb = MetadataUtil.normalizeImdbId(query.imdbId);
+        boolean imdbMatch = !queryImdb.isEmpty() && queryImdb.equals(MetadataUtil.normalizeImdbId(candidate.imdbId));
+        return evaluateConfidence(query, candidate, Double.MAX_VALUE, imdbMatch);
     }
 
     private static String normalizeMediaType(@Nullable String mediaType) {

@@ -8,6 +8,7 @@ import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.github.catvod.utils.Task;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -76,7 +77,7 @@ final class MetadataScrapeChain {
         final VodQuery detailQuery;
         final List<MetadataProvider> secondaries;
         /** 候补阶段确实成功拿到详情的来源，只有它们才写剧照未命中，失败/超时来源保留后续回退机会。 */
-        final Set<String> succeeded = new HashSet<>();
+        final Set<String> succeeded = Collections.synchronizedSet(new HashSet<>());
         final AtomicBoolean finished = new AtomicBoolean();
         final AtomicReference<ScheduledFuture<?>> watchdog = new AtomicReference<>();
 
@@ -200,17 +201,28 @@ final class MetadataScrapeChain {
 
     /** 单点提交：操作锁内更新草稿与版本号，锁外按版本顺序落盘并按变更情况投递。 */
     private MediaMetadata commitDraft(@Nullable MediaMetadata metadata, boolean deliver) {
+        return commitDraft(metadata, deliver, false);
+    }
+
+    /**
+     * mergeDraft=true 时在操作锁内把当前草稿里的新增字段并入待提交结果，
+     * 避免异步增强等晚到更新被较早快照以更高版本号覆盖。
+     */
+    private MediaMetadata commitDraft(@Nullable MediaMetadata metadata, boolean deliver, boolean mergeDraft) {
         if (metadata == null) return null;
         MediaMetadata snapshot;
         boolean shouldDeliver;
         long revision;
         synchronized (op.stateLock) {
             if (op.isAborted()) return null;
-            op.draft = metadata;
-            snapshot = metadata;
+            MediaMetadata next = mergeDraft && op.draft != null && op.draft != metadata
+                    ? MediaMetadataAggregator.applyEnhancement(metadata, op.draft)
+                    : metadata;
+            op.draft = next;
+            snapshot = next;
             op.emitted = true;
-            shouldDeliver = deliver && op.lastDelivered != metadata;
-            if (deliver) op.lastDelivered = metadata;
+            shouldDeliver = deliver && op.lastDelivered != next;
+            if (deliver) op.lastDelivered = next;
             revision = ++draftRevision;
         }
         flushDetail(snapshot, revision);
@@ -419,6 +431,13 @@ final class MetadataScrapeChain {
         int season = effectiveSeason(op.query, task.mapping);
         MetadataCache.CacheEntry entry = MetadataCache.get(MetadataCache.detailKey(provider.id(), task.mapping.externalId, season));
         MediaMetadata cached = MetadataCache.parseDetail(entry);
+        if (cached != null) {
+            MediaMetadata tuned = applyConfidence(cached, task.mapping);
+            if (tuned != cached) {
+                cached = tuned;
+                MetadataCache.putDetail(cached, ttl());
+            }
+        }
         boolean freshCached = cached != null && entry.isFresh(System.currentTimeMillis());
         if (cached != null) emitCached(cached);
         if (freshCached && !task.forceNetwork) {
@@ -659,7 +678,11 @@ final class MetadataScrapeChain {
         ScheduledFuture<?> future = ctx.watchdog.get();
         if (future != null) future.cancel(false);
         if (aborted()) return;
-        finishAggregation(ctx.detailQuery, ctx.succeeded);
+        Set<String> succeeded;
+        synchronized (ctx.succeeded) {
+            succeeded = new HashSet<>(ctx.succeeded);
+        }
+        finishAggregation(ctx.detailQuery, succeeded);
     }
 
     private void finishAggregation(VodQuery detailQuery, @Nullable Set<String> succeeded) {
@@ -782,13 +805,23 @@ final class MetadataScrapeChain {
         rememberImdb(detailQuery, detail);
         boolean merged;
         MediaMetadata snapshot;
+        boolean shouldDeliver = false;
+        long revision = 0;
         synchronized (op.stateLock) {
             if (op.isAborted()) return;
             MediaMetadata before = op.draft;
             MediaMetadata next = before == null ? detail : MediaMetadataAggregator.merge(before, detail, provider, false);
             merged = before == null || next != before;
-            op.draft = merged ? next : before;
-            snapshot = op.draft;
+            if (merged) {
+                op.draft = next;
+                snapshot = next;
+                op.emitted = true;
+                shouldDeliver = op.lastDelivered != next;
+                if (shouldDeliver) op.lastDelivered = next;
+                revision = ++draftRevision;
+            } else {
+                snapshot = before;
+            }
         }
         if (!merged) {
             MetadataCache.putStillsMiss(provider.id(), op.query.key);
@@ -797,7 +830,8 @@ final class MetadataScrapeChain {
             return;
         }
         markSuccess(provider.id(), "剧照回退成功");
-        commitDraft(snapshot, true);
+        flushDetail(snapshot, revision);
+        if (shouldDeliver) orch.deliverResult(op, snapshot);
         runStillsStep(ctx, index + 1);
     }
 
@@ -1048,8 +1082,12 @@ final class MetadataScrapeChain {
         rememberImdb(detailQuery, tagged);
         if (primaryRole) {
             MetadataCandidate lock = MetadataCache.getLockCandidate(query);
-            if (lock != null && provider.id().equals(lock.provider)) MetadataCache.putManualBinding(query, mapping, ttl());
-            else MetadataCache.putResolvedMapping(provider.id(), query, mapping, ttl());
+            if (lock != null && provider.id().equals(lock.provider)) {
+                if (lock.manual) mapping.manual = true;
+                MetadataCache.putManualBinding(query, mapping, ttl());
+            } else {
+                MetadataCache.putResolvedMapping(provider.id(), query, mapping, ttl());
+            }
             markSuccess(provider.id(), provider.id() + " 主来源重试成功");
             List<MetadataProvider> providers = lookup.primaryOrder(op.query);
             applyPrimaryResult(provider, detailQuery, providers, tagged);
@@ -1079,16 +1117,18 @@ final class MetadataScrapeChain {
         phase(MetadataOperation.Phase.TRANSLATE);
         MetadataTranslator.translate(result, op.priority, translated -> {
             if (aborted() || translated == null) return;
-            MediaMetadata latest = currentDraft();
-            MediaMetadata merged = latest == null ? translated : MediaMetadataAggregator.applyEnhancement(translated, latest);
-            publishResult(merged, startStills);
+            publishResult(translated, startStills, true);
         });
     }
 
     private void publishResult(@Nullable MediaMetadata metadata, boolean startStills) {
+        publishResult(metadata, startStills, false);
+    }
+
+    private void publishResult(@Nullable MediaMetadata metadata, boolean startStills, boolean mergeDraft) {
         if (aborted()) return;
         phase(MetadataOperation.Phase.COMMIT);
-        MediaMetadata published = commitDraft(metadata, true);
+        MediaMetadata published = commitDraft(metadata, true, mergeDraft);
         if (published == null) return;
         completeMain();
         if (startStills) startStills(published);

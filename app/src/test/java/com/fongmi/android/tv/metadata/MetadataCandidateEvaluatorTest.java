@@ -15,11 +15,15 @@ import java.util.Collections;
 public class MetadataCandidateEvaluatorTest {
 
     private static VodQuery query(String title, String mediaType, boolean typeKnown, int year, int season, boolean anime, String imdbId) throws Exception {
+        return query(title, "", mediaType, typeKnown, year, season, anime, imdbId);
+    }
+
+    private static VodQuery query(String title, String typeName, String mediaType, boolean typeKnown, int year, int season, boolean anime, String imdbId) throws Exception {
         Constructor<VodQuery> constructor = VodQuery.class.getDeclaredConstructor(
                 String.class, String.class, String.class, int.class, String.class, boolean.class,
                 int.class, String.class, boolean.class, String.class, String.class, boolean.class);
         constructor.setAccessible(true);
-        return constructor.newInstance(title, "", "", year, mediaType, anime, season, "", false, imdbId == null ? "" : imdbId, "", typeKnown);
+        return constructor.newInstance(title, typeName, "", year, mediaType, anime, season, "", false, imdbId == null ? "" : imdbId, "", typeKnown);
     }
 
     private static MetadataCandidate candidate(String id, String title, int titleSeason, int year, String mediaType, double score, double similarity) {
@@ -94,12 +98,42 @@ public class MetadataCandidateEvaluatorTest {
     @Test
     public void corroboratedSingleMatchIsHighConfidence() throws Exception {
         VodQuery query = query("流浪地球", "movie", true, 2019, 0, false, "");
-        MetadataCandidate candidate = candidate("1", "流浪地球", 0, 2019, "movie", 100, 1.0);
+        // 分数未过 92 且相似度不足 0.95，只能靠年份一致佐证拿到 HIGH
+        MetadataCandidate candidate = candidate("1", "流浪地球", 0, 2019, "movie", 85, 0.86);
+        MetadataCandidate withoutYear = candidate("2", "流浪地球", 0, 0, "movie", 85, 0.86);
 
-        MetadataCandidate picked = MetadataCandidateEvaluator.pickChain(query, Collections.singletonList(candidate));
-        assertNotNull(picked);
-        assertEquals(MatchConfidence.HIGH, picked.confidence);
-        assertEquals(MatchConfidence.HIGH, picked.confidence);
+        assertEquals(MatchConfidence.HIGH, MetadataCandidateEvaluator.confidenceForDisplay(query, candidate));
+        assertEquals(MatchConfidence.MEDIUM, MetadataCandidateEvaluator.confidenceForDisplay(query, withoutYear));
+    }
+
+    @Test
+    public void titleSeasonIsParsedFromCandidateTitle() {
+        assertEquals(2, MetadataCandidate.titleSeasonOf("庆余年 第二季", ""));
+        assertEquals(3, MetadataCandidate.titleSeasonOf("Show", "Show Season 3"));
+        assertEquals(0, MetadataCandidate.titleSeasonOf("流浪地球", ""));
+    }
+
+    @Test
+    public void varietyAllowsTwoYearTolerance() throws Exception {
+        VodQuery query = query("奔跑吧", "综艺", "tv", true, 2020, 0, false, "");
+        MetadataCandidate candidate = candidate("1", "奔跑吧", 0, 2022, "tv", 100, 1.0);
+        assertTrue(MetadataCandidateEvaluator.isCandidateAdmissible(query, candidate));
+    }
+
+    @Test
+    public void imdbMatchBypassesYearAndTypeConflict() throws Exception {
+        VodQuery query = query("某片", "tv", true, 2023, 1, false, "tt1234567");
+        MetadataCandidate candidate = candidate("1", "某片", 4, 1990, "movie", 30, 0.5);
+        candidate.imdbId = "tt1234567";
+        assertTrue(MetadataCandidateEvaluator.isCandidateAdmissible(query, candidate));
+        assertTrue(MetadataCandidateEvaluator.isStrictCandidateValid(query, candidate));
+    }
+
+    @Test
+    public void panelDisplayMarksHardConstraintViolationLow() throws Exception {
+        VodQuery query = query("庆余年 第二季", "tv", true, 2024, 2, false, "");
+        MetadataCandidate conflict = candidate("1", "庆余年 第三季", 3, 2024, "tv", 100, 1.0);
+        assertEquals(MatchConfidence.LOW, MetadataCandidateEvaluator.confidenceForDisplay(query, conflict));
     }
 
     @Test

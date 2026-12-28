@@ -99,7 +99,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
         initRuntime();
         Notify.createChannel();
         registerActivityLifecycleCallbacks(this);
-        Task.execute(() -> MediaMetadataService.get().pruneCache());
+        if (isMainProcess()) Task.execute(() -> MediaMetadataService.get().pruneCache());
     }
 
     private void initRuntime() {
