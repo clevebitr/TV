@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewbinding.ViewBinding;
 
 import com.bumptech.glide.Glide;
+import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Episode;
@@ -39,6 +40,7 @@ import com.fongmi.android.tv.metadata.CastMember;
 import com.fongmi.android.tv.metadata.EpisodeInfo;
 import com.fongmi.android.tv.metadata.MediaMetadata;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
+import com.github.catvod.utils.Task;
 import com.fongmi.android.tv.model.SiteViewModel;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.fongmi.android.tv.ui.adapter.CastAdapter;
@@ -160,7 +162,22 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
         });
         mViewModel = new ViewModelProvider(this).get(SiteViewModel.class);
         mViewModel.getResult().observe(this, this::onSiteResult);
-        mMetadata = LibraryRepository.peekMetadata(getHistoryKey(), buildMetadataVod());
+        mMetadata = LibraryRepository.rememberedMetadata(getHistoryKey());
+        if (mMetadata == null) {
+            String peekKey = getHistoryKey();
+            Vod peekVod = buildMetadataVod();
+            // 本地资料缓存可能命中 Room，放到后台读取，避免首屏在主线程同步查库
+            Task.execute(() -> {
+                MediaMetadata cached = LibraryRepository.peekMetadata(peekKey, peekVod);
+                App.post(() -> {
+                    if (isFinishing() || isDestroyed() || cached == null || mMetadata != null || mMetadataRequested) return;
+                    mMetadata = cached;
+                    mMetadataLoading = false;
+                    renderAll();
+                    renderEpisodes();
+                });
+            });
+        }
         mDetailLoading = true;
         // 站点详情返回前不发元数据请求，仅置加载态等待完整 Vod 后再加载，保证与播放页同口径
         mMetadataLoading = mMetadata == null && MediaMetadataSetting.isEnrichEnabled();
@@ -566,7 +583,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
             if (mMetadata.getRuntimeMinutes() > 0) parts.add(getString(R.string.detail_runtime, mMetadata.getRuntimeMinutes()));
             add(parts, mMetadata.getContentRating());
         }
-        String line = TextUtils.join(" · ", parts);
+        String line = TextUtils.join(getString(R.string.metadata_candidate_separator), parts);
         mBinding.metaLine.setText(line);
         mBinding.metaLine.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
         updateMetaSkeleton();
@@ -761,7 +778,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
     /** 失败来源非空时列出具体来源，否则只提示补全失败，与播放页失败文案一致。 */
     private CharSequence metadataFailureText() {
         if (mMetadataFailedSources == null || mMetadataFailedSources.isEmpty()) return getText(R.string.metadata_status_retry_failed);
-        return getString(R.string.metadata_status_failed_sources, TextUtils.join("、", mMetadataFailedSources));
+        return getString(R.string.metadata_status_failed_sources, TextUtils.join(getString(R.string.metadata_list_separator), mMetadataFailedSources));
     }
 
     private void showMetadataStatusRow(int textRes, boolean progress, boolean clickable) {

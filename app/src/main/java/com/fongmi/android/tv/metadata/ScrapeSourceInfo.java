@@ -37,10 +37,9 @@ public final class ScrapeSourceInfo {
     private final Set<MetadataCapability> capabilities;
     private final boolean lastFailed;
     private final Status status;
-    private final String statusText;
     private final List<String> fields;
 
-    ScrapeSourceInfo(String providerId, String sourceName, MetadataProviderState state, Role role, int secondaryOrder, boolean enabled, Set<MetadataCapability> capabilities, boolean lastFailed, Status status, String statusText, List<String> fields) {
+    ScrapeSourceInfo(String providerId, String sourceName, MetadataProviderState state, Role role, int secondaryOrder, boolean enabled, Set<MetadataCapability> capabilities, boolean lastFailed, Status status, List<String> fields) {
         this.providerId = providerId == null ? "" : providerId;
         this.sourceName = sourceName == null ? "" : sourceName;
         this.state = state == null ? MetadataProviderState.DISABLED : state;
@@ -50,7 +49,6 @@ public final class ScrapeSourceInfo {
         this.capabilities = capabilities == null || capabilities.isEmpty() ? Collections.emptySet() : Collections.unmodifiableSet(EnumSet.copyOf(capabilities));
         this.lastFailed = lastFailed;
         this.status = status == null ? Status.UNKNOWN : status;
-        this.statusText = statusText == null ? "" : statusText;
         this.fields = fields == null || fields.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(fields));
     }
 
@@ -90,11 +88,6 @@ public final class ScrapeSourceInfo {
 
     public Status getStatus() {
         return status;
-    }
-
-    /** 最近状态的可读原因，无诊断原因时回退状态默认文案。 */
-    public String getStatusText() {
-        return statusText;
     }
 
     /** 该来源当前贡献的字段 key 列表（由字段来源反推）。 */

@@ -55,9 +55,27 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
     public void setBusy(boolean busy, @Nullable String providerId) {
         String id = providerId == null ? "" : providerId;
         if (mBusy == busy && mBusyProviderId.equals(id)) return;
+        String previousId = mBusyProviderId;
+        boolean previousBusy = mBusy;
         mBusy = busy;
         mBusyProviderId = id;
-        notifyDataSetChanged();
+        // 全局忙碌（无特定来源）时整表可用态都变化，否则只刷新前后两个来源行，避免整表重绑丢焦点
+        if ((busy && id.isEmpty()) || (previousBusy && previousId.isEmpty())) {
+            notifyDataSetChanged();
+            return;
+        }
+        int previousPosition = indexOf(previousId);
+        if (previousPosition >= 0) notifyItemChanged(previousPosition);
+        int position = indexOf(id);
+        if (position >= 0) notifyItemChanged(position);
+    }
+
+    private int indexOf(@Nullable String providerId) {
+        if (providerId == null || providerId.isEmpty()) return -1;
+        for (int i = 0; i < mItems.size(); i++) {
+            if (providerId.equals(mItems.get(i).getProviderId())) return i;
+        }
+        return -1;
     }
 
     @Override
@@ -89,7 +107,7 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
         holder.itemView.setAlpha(mBusy && !busyThis && !TextUtils.isEmpty(mBusyProviderId) ? 0.6f : 1f);
 
         holder.binding.state.setText(stateText(context, item));
-        setText(holder.binding.status, item.getStatusText());
+        setText(holder.binding.status, statusText(context, item));
         String capabilities = capabilityText(context, item.getCapabilities());
         if (capabilities.isEmpty()) {
             holder.binding.capabilities.setVisibility(View.GONE);
@@ -110,12 +128,14 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
     }
 
     private void bindSecondary(ViewHolder holder, ScrapeSourceInfo item, boolean primary, boolean secondary, boolean available) {
+        Context context = holder.itemView.getContext();
         boolean canSecondary = available && !primary;
         boolean isFirst = item.getSecondaryOrder() <= 0;
         boolean isLast = item.getSecondaryOrder() >= maxSecondaryOrder();
         holder.binding.secondaryRow.setVisibility(primary ? View.GONE : View.VISIBLE);
         holder.binding.secondarySwitch.setOnCheckedChangeListener(null);
         holder.binding.secondarySwitch.setChecked(secondary);
+        holder.binding.secondarySwitch.setContentDescription(context.getString(R.string.metadata_scrape_secondary_toggle, item.getSourceName()));
         holder.binding.secondarySwitch.setEnabled(!mBusy && canSecondary);
         holder.binding.secondarySwitch.setAlpha(canSecondary ? 1f : 0.45f);
         holder.binding.secondarySwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -245,7 +265,27 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
             }
             names.add(context.getString(res));
         }
-        return TextUtils.join("、", names);
+        return TextUtils.join(context.getString(R.string.metadata_list_separator), names);
+    }
+
+    /** 来源最近状态文案：由状态枚举本地化，数据层不再传递中文展示串。 */
+    private static String statusText(Context context, ScrapeSourceInfo item) {
+        switch (item.getStatus()) {
+            case OK:
+                return context.getString(R.string.metadata_scrape_status_ok);
+            case NO_RESULT:
+                return context.getString(R.string.metadata_scrape_status_no_result);
+            case SEARCH_FAILED:
+                return context.getString(R.string.metadata_scrape_status_search_failed);
+            case DETAIL_FAILED:
+                return context.getString(R.string.metadata_scrape_status_detail_failed);
+            case DISABLED:
+                return context.getString(R.string.metadata_source_state_disabled);
+            case MISSING_KEY:
+                return context.getString(R.string.metadata_source_state_missing_key);
+            default:
+                return context.getString(R.string.metadata_scrape_status_unknown);
+        }
     }
 
     private static String fieldText(Context context, ScrapeSourceInfo item) {
@@ -254,7 +294,7 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
             String name = MetadataFieldLabels.name(context, key);
             if (!TextUtils.isEmpty(name)) names.add(name);
         }
-        return TextUtils.join("、", names);
+        return TextUtils.join(context.getString(R.string.metadata_list_separator), names);
     }
 
     static final class ViewHolder extends RecyclerView.ViewHolder {

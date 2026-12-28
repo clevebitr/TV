@@ -79,12 +79,21 @@ public final class MediaMetadataService {
 
     /** 用自定义关键词搜索候选条目；关键词为空时按条目自身标题搜索。 */
     public void candidates(Vod vod, String keyword, CandidatesCallback callback) {
-        orchestrator.candidates(vod, keyword, callback);
+        orchestrator.candidates(vod, keyword, callback, null);
+    }
+
+    /** 带会话标签的候选搜索：页面销毁时可通过 cancel(tag) 一并取消在途搜索。 */
+    public void candidates(Vod vod, String keyword, CandidatesCallback callback, Object tag) {
+        orchestrator.candidates(vod, keyword, callback, tag);
     }
 
     /** 手动选定候选条目：写入锁定与映射后拉取详情，之后自动匹配与刷新都不会覆盖。 */
     public void select(Vod vod, MediaCandidate candidate, Callback callback) {
-        orchestrator.select(vod, candidate, callback);
+        orchestrator.select(vod, candidate, callback, null);
+    }
+
+    public void select(Vod vod, MediaCandidate candidate, Callback callback, Object tag) {
+        orchestrator.select(vod, candidate, callback, tag);
     }
 
     /** 同步刮削面板状态：条目配置、来源角色与最近诊断、当前资料与字段缺口。 */
@@ -94,17 +103,29 @@ public final class MediaMetadataService {
 
     /** 将指定来源自动匹配最佳候选并锁定为主来源，拉取详情后按条目配置重新聚合；失败保留旧资料。 */
     public void setPrimarySource(Vod vod, String providerId, Callback callback) {
-        orchestrator.setPrimarySource(vod, providerId, callback);
+        orchestrator.setPrimarySource(vod, providerId, callback, null);
+    }
+
+    public void setPrimarySource(Vod vod, String providerId, Callback callback, Object tag) {
+        orchestrator.setPrimarySource(vod, providerId, callback, tag);
     }
 
     /** 按步骤重试指定来源：主来源写回并更新锁定，候补来源按覆盖规则并入并写回主来源缓存。 */
     public void retryProvider(Vod vod, String providerId, ScrapeStep step, Callback callback) {
-        orchestrator.retryProvider(vod, providerId, step, callback);
+        orchestrator.retryProvider(vod, providerId, step, callback, null);
+    }
+
+    public void retryProvider(Vod vod, String providerId, ScrapeStep step, Callback callback, Object tag) {
+        orchestrator.retryProvider(vod, providerId, step, callback, tag);
     }
 
     /** 保留当前主来源与详情，按最新条目配置重新聚合候补来源字段。 */
     public void reaggregate(Vod vod, Callback callback) {
-        orchestrator.reaggregate(vod, callback);
+        orchestrator.reaggregate(vod, callback, null);
+    }
+
+    public void reaggregate(Vod vod, Callback callback, Object tag) {
+        orchestrator.reaggregate(vod, callback, tag);
     }
 
     /** 保存条目级候补顺序与覆盖开关并回传当前缓存资料；不主动发网络请求。 */
@@ -114,7 +135,11 @@ public final class MediaMetadataService {
 
     /** 清除条目锁定/配置/映射/搜索未命中与相关详情缓存，再按 AUTO 重新自动刮削。 */
     public void resetEntry(Vod vod, Callback callback) {
-        orchestrator.resetEntry(vod, callback);
+        orchestrator.resetEntry(vod, callback, null);
+    }
+
+    public void resetEntry(Vod vod, Callback callback, Object tag) {
+        orchestrator.resetEntry(vod, callback, tag);
     }
 
     /** 预取：最低优先级。 */

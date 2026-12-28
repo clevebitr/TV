@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.content.Context;
+import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -62,6 +63,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
     }
 
     private static final String TAG = "MetadataScrapeDialog";
+    private static final String ARG_VOD = "vod";
     private static final int TAB_MATCH = 0;
     private static final int TAB_SOURCES = 1;
     private static final int TAB_FIELDS = 2;
@@ -80,8 +82,13 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
     private int candidateToken;
     private int stateToken;
     private boolean operationRunning;
+    private boolean candidatesLoading;
+    private boolean clearBusyAfterState;
     private String busyProviderId = "";
     private boolean suppressOverrideChange;
+    /** 面板会话标签：关闭面板时通过它取消在途刮削操作，避免旧结果继续回写。 */
+    private Object sessionTag = new Object();
+    private Object candidateTag;
 
     public static MetadataScrapeDialog create() {
         return new MetadataScrapeDialog();
@@ -89,14 +96,20 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
 
     public MetadataScrapeDialog vod(Vod vod) {
         this.vod = vod;
+        Bundle args = new Bundle();
+        args.putParcelable(ARG_VOD, vod);
+        setArguments(args);
         return this;
     }
 
     public void show(FragmentActivity activity) {
         FragmentManager manager = activity.getSupportFragmentManager();
-        if (manager.isStateSaved()) return;
+        if (manager.isStateSaved()) {
+            Log.w(TAG, "状态已保存，跳过刮削面板展示");
+            return;
+        }
         for (Fragment fragment : manager.getFragments()) if (fragment instanceof MetadataScrapeDialog) return;
-        show(manager, null);
+        show(manager, TAG);
     }
 
     @Override
@@ -113,6 +126,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
 
     @Override
     protected void initView() {
+        if (vod == null && getArguments() != null) vod = getArguments().getParcelable(ARG_VOD);
         candidateAdapter = new MetadataCandidateAdapter(this);
         sourceAdapter = new MetadataScrapeSourceAdapter(this);
         fieldAdapter = new MetadataScrapeFieldAdapter();
@@ -125,6 +139,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         binding.fieldsRecycler.setItemAnimator(null);
         binding.fieldsRecycler.setHasFixedSize(false);
         binding.fieldsRecycler.setAdapter(fieldAdapter);
+        binding.overrideSwitch.setContentDescription(getString(R.string.metadata_scrape_override));
         if (binding.tabs.getSelectedTabPosition() < 0) {
             TabLayout.Tab tab = binding.tabs.getTabAt(TAB_MATCH);
             if (tab != null) tab.select();
@@ -179,11 +194,17 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         candidateToken++;
         stateToken++;
         operationRunning = false;
+        candidatesLoading = false;
+        clearBusyAfterState = false;
         busyProviderId = "";
         state = null;
         allCandidates.clear();
         filterProviderId = "";
         filterSourceName = "";
+        MediaMetadataService.get().cancel(sessionTag);
+        if (candidateTag != null) MediaMetadataService.get().cancel(candidateTag);
+        candidateTag = null;
+        sessionTag = new Object();
         binding = null;
         candidateAdapter = null;
         sourceAdapter = null;
@@ -217,21 +238,28 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
     }
 
     private void search() {
-        if (binding == null || operationRunning) return;
+        if (binding == null || operationRunning || candidatesLoading) return;
         String keyword = binding.keyword.getText() == null ? "" : binding.keyword.getText().toString().trim();
+        // 用户主动搜索时清除来源筛选，避免旧筛选把新关键词结果误判为空
+        clearFilterSilently();
         loadCandidates(keyword.isEmpty() ? null : keyword);
     }
 
     private void loadCandidates(@Nullable String keyword) {
-        if (vod == null || binding == null) return;
+        if (vod == null || binding == null || candidatesLoading) return;
         final int gen = generation;
         final int token = ++candidateToken;
+        final Object tag = new Object();
+        if (candidateTag != null) MediaMetadataService.get().cancel(candidateTag);
+        candidateTag = tag;
+        candidatesLoading = true;
         allCandidates.clear();
         if (candidateAdapter != null) candidateAdapter.clear();
         binding.matchProgress.setVisibility(View.VISIBLE);
         binding.matchEmpty.setVisibility(View.GONE);
         binding.matchRecycler.setVisibility(View.GONE);
         binding.matchFailedSources.setVisibility(View.GONE);
+        updateBusyUi();
         MediaMetadataService.get().candidates(vod, keyword, new MediaMetadataService.CandidatesCallback() {
             @Override
             public void onResult(List<MediaCandidate> candidates) {
@@ -248,14 +276,17 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
             @Override
             public void onComplete() {
                 if (!isAlive(gen) || token != candidateToken) return;
+                candidatesLoading = false;
+                if (candidateTag == tag) candidateTag = null;
                 binding.matchProgress.setVisibility(View.GONE);
                 List<MediaCandidate> visible = filteredCandidates();
                 boolean empty = visible.isEmpty();
                 binding.matchEmpty.setText(emptyText());
                 binding.matchEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
                 binding.matchRecycler.setVisibility(empty ? View.GONE : View.VISIBLE);
+                updateBusyUi();
             }
-        });
+        }, tag);
     }
 
     /** 数据层已经按合并键增量回调；这里再做一次去重，避免相同候选在过滤重绑时重复出现。 */
@@ -304,11 +335,15 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
 
     private CharSequence emptyText() {
         if (!TextUtils.isEmpty(filterProviderId)) return getString(R.string.metadata_scrape_filter_empty, filterSourceLabel());
-        return getText(R.string.metadata_select_empty);
+        return getText(R.string.metadata_scrape_empty);
     }
 
     private String filterSourceLabel() {
         return TextUtils.isEmpty(filterSourceName) ? filterProviderId : filterSourceName;
+    }
+
+    private String listSeparator() {
+        return getString(R.string.metadata_list_separator);
     }
 
     private void renderFailedSources(@Nullable List<String> sources) {
@@ -317,7 +352,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
             binding.matchFailedSources.setVisibility(View.GONE);
             return;
         }
-        binding.matchFailedSources.setText(getString(R.string.metadata_select_failed_sources, TextUtils.join("、", sources)));
+        binding.matchFailedSources.setText(getString(R.string.metadata_scrape_failed_sources, TextUtils.join(listSeparator(), sources)));
         binding.matchFailedSources.setVisibility(View.VISIBLE);
     }
 
@@ -333,22 +368,29 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
 
     private void clearFilter() {
         if (binding == null || operationRunning) return;
+        clearFilterSilently();
+        renderCandidates();
+    }
+
+    private void clearFilterSilently() {
         filterProviderId = "";
         filterSourceName = "";
-        renderCandidates();
+        if (binding != null) binding.filterRow.setVisibility(View.GONE);
     }
 
     @Override
     public void onItemClick(MediaCandidate item) {
         if (operationRunning || item == null || vod == null) return;
-        runOperation(true, "", callback -> MediaMetadataService.get().select(vod, item, callback));
+        Object tag = sessionTag;
+        runOperation(true, "", callback -> MediaMetadataService.get().select(vod, item, callback, tag));
     }
 
     @Override
     public void onSetPrimary(ScrapeSourceInfo item) {
         if (operationRunning || item == null || vod == null) return;
         if (item.getState() != MetadataProviderState.AVAILABLE) return;
-        runOperation(true, item.getProviderId(), callback -> MediaMetadataService.get().setPrimarySource(vod, item.getProviderId(), callback));
+        Object tag = sessionTag;
+        runOperation(true, item.getProviderId(), callback -> MediaMetadataService.get().setPrimarySource(vod, item.getProviderId(), callback, tag));
     }
 
     @Override
@@ -391,12 +433,14 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
     public void onRetry(ScrapeSourceInfo item, ScrapeStep step) {
         if (operationRunning || item == null || step == null || vod == null) return;
         if (item.getState() != MetadataProviderState.AVAILABLE) return;
-        runOperation(true, item.getProviderId(), callback -> MediaMetadataService.get().retryProvider(vod, item.getProviderId(), step, callback));
+        Object tag = sessionTag;
+        runOperation(true, item.getProviderId(), callback -> MediaMetadataService.get().retryProvider(vod, item.getProviderId(), step, callback, tag));
     }
 
     private void reaggregate() {
         if (operationRunning || vod == null) return;
-        runOperation(true, "", callback -> MediaMetadataService.get().reaggregate(vod, callback));
+        Object tag = sessionTag;
+        runOperation(true, "", callback -> MediaMetadataService.get().reaggregate(vod, callback, tag));
     }
 
     private void confirmReset() {
@@ -411,7 +455,8 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
 
     private void resetEntry() {
         if (operationRunning || vod == null) return;
-        runOperation(true, "", callback -> MediaMetadataService.get().resetEntry(vod, callback));
+        Object tag = sessionTag;
+        runOperation(true, "", callback -> MediaMetadataService.get().resetEntry(vod, callback, tag));
     }
 
     private void saveConfig(List<String> order, boolean overrideExisting) {
@@ -439,6 +484,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         final Listener host = listener;
         final Vod target = vod;
         operationRunning = true;
+        clearBusyAfterState = false;
         busyProviderId = providerId == null ? "" : providerId;
         binding.operationMessage.setVisibility(View.GONE);
         updateBusyUi();
@@ -447,34 +493,32 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         MediaMetadataService.Callback callback = new MediaMetadataService.Callback() {
             @Override
             public void onResult(@Nullable MediaMetadata metadata) {
-                if (notifyHost && metadata != null && host != null) host.onScrapeResult(target, metadata);
+                if (notifyHost && metadata != null && host != null && isAlive(gen)) host.onScrapeResult(target, metadata);
             }
 
             @Override
             public void onSupplementing() {
-                if (notifyHost && host != null) host.onScrapeSupplementing(target, true);
+                if (notifyHost && host != null && isAlive(gen)) host.onScrapeSupplementing(target, true);
             }
 
             @Override
             public void onSupplementFinished() {
-                if (notifyHost && host != null) host.onScrapeSupplementing(target, false);
+                if (notifyHost && host != null && isAlive(gen)) host.onScrapeSupplementing(target, false);
             }
 
             @Override
             public void onFailed(@Nullable List<String> sources) {
-                if (isAlive(gen)) showOperationFailure(sources);
+                if (!isAlive(gen)) return;
+                showOperationFailure(sources);
                 if (notifyHost && host != null) host.onScrapeFailed(target, sources);
             }
 
             @Override
             public void onComplete() {
-                if (isAlive(gen)) {
-                    operationRunning = false;
-                    busyProviderId = "";
-                    updateBusyUi();
-                    loadState();
-                }
+                if (!isAlive(gen)) return;
                 if (notifyHost && host != null) host.onScrapeCompleted(target);
+                clearBusyAfterState = true;
+                loadState();
             }
         };
         try {
@@ -487,7 +531,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
                 updateBusyUi();
                 showOperationFailure(null);
             }
-            if (host != null) {
+            if (host != null && isAlive(gen)) {
                 host.onScrapeFailed(target, null);
                 host.onScrapeCompleted(target);
             }
@@ -498,7 +542,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         if (binding == null) return;
         CharSequence text;
         if (sources == null || sources.isEmpty()) text = getText(R.string.metadata_scrape_failed);
-        else text = getString(R.string.metadata_scrape_failed_sources, TextUtils.join("、", sources));
+        else text = getString(R.string.metadata_scrape_failed_sources, TextUtils.join(listSeparator(), sources));
         binding.operationMessage.setText(text);
         binding.operationMessage.setVisibility(View.VISIBLE);
     }
@@ -507,7 +551,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         if (binding == null) return;
         binding.operationProgress.setVisibility(operationRunning ? View.VISIBLE : View.GONE);
         boolean enabled = !operationRunning;
-        binding.searchButton.setEnabled(enabled);
+        binding.searchButton.setEnabled(enabled && !candidatesLoading);
         binding.clearFilter.setEnabled(enabled);
         boolean stateReady = enabled && state != null;
         binding.overrideSwitch.setEnabled(stateReady);
@@ -525,6 +569,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
             binding.sourcesEmpty.setVisibility(View.GONE);
             binding.sourcesRecycler.setVisibility(View.GONE);
             binding.fieldsProgress.setVisibility(View.VISIBLE);
+            binding.fieldsEmpty.setVisibility(View.GONE);
             binding.fieldsRecycler.setVisibility(View.GONE);
         }
         MediaMetadataService.get().scrapeState(vod, result -> {
@@ -543,10 +588,17 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         boolean hasSources = state != null && !state.getSources().isEmpty();
         binding.sourcesEmpty.setVisibility(hasSources ? View.GONE : View.VISIBLE);
         binding.sourcesRecycler.setVisibility(hasSources ? View.VISIBLE : View.GONE);
-        binding.fieldsRecycler.setVisibility(state != null ? View.VISIBLE : View.GONE);
+        boolean hasFields = state != null;
+        binding.fieldsEmpty.setVisibility(hasFields ? View.GONE : View.VISIBLE);
+        binding.fieldsRecycler.setVisibility(hasFields ? View.VISIBLE : View.GONE);
         suppressOverrideChange = true;
         binding.overrideSwitch.setChecked(state != null && state.getOverrideExisting());
         suppressOverrideChange = false;
+        if (clearBusyAfterState) {
+            clearBusyAfterState = false;
+            operationRunning = false;
+            busyProviderId = "";
+        }
         updateBusyUi();
     }
 }

@@ -1545,7 +1545,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     /** 失败来源非空时列出具体来源，否则只提示补全失败。 */
     private CharSequence failedStatusText(@Nullable List<String> sources) {
         if (sources == null || sources.isEmpty()) return getText(R.string.metadata_status_retry_failed);
-        return getString(R.string.metadata_status_failed_sources, TextUtils.join("、", sources));
+        return getString(R.string.metadata_status_failed_sources, TextUtils.join(getString(R.string.metadata_list_separator), sources));
     }
 
     /** 首次进入详情时展示加载提示；百科关闭时不提示。 */

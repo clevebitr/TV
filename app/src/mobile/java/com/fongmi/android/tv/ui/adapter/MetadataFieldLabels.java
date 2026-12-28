@@ -6,37 +6,19 @@ import androidx.annotation.StringRes;
 
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.metadata.MediaMetadata;
+import com.fongmi.android.tv.metadata.ScrapeState;
 
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 /** 影视资料字段 key 到界面显示名的统一映射，字段缺口列表与来源贡献字段共用。 */
 public final class MetadataFieldLabels {
 
-    private static final List<String> KEY_FIELDS = Collections.unmodifiableList(Arrays.asList(
-            MediaMetadata.FIELD_POSTER_URL,
-            MediaMetadata.FIELD_BACKDROP_URL,
-            MediaMetadata.FIELD_OVERVIEW,
-            MediaMetadata.FIELD_YEAR,
-            MediaMetadata.FIELD_AREA,
-            MediaMetadata.FIELD_GENRES,
-            MediaMetadata.FIELD_DIRECTORS,
-            MediaMetadata.FIELD_WRITERS,
-            MediaMetadata.FIELD_PRODUCTION_COMPANIES,
-            MediaMetadata.FIELD_CAST,
-            MediaMetadata.FIELD_RATING,
-            MediaMetadata.FIELD_COMMENTS,
-            MediaMetadata.FIELD_RUNTIME_MINUTES,
-            MediaMetadata.FIELD_CONTENT_RATING,
-            MediaMetadata.FIELD_EPISODES));
-
     private MetadataFieldLabels() {
     }
 
-    /** 补全页展示的关键字段顺序，与 ScrapeState 的缺口口径一致。 */
+    /** 补全页展示的关键字段顺序，直接复用刮削状态的关键字段清单。 */
     public static List<String> keyFields() {
-        return KEY_FIELDS;
+        return ScrapeState.criticalFields();
     }
 
     public static String name(Context context, String key) {

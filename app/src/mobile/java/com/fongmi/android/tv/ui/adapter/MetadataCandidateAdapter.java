@@ -70,10 +70,6 @@ public class MetadataCandidateAdapter extends RecyclerView.Adapter<MetadataCandi
         return true;
     }
 
-    public boolean isEmpty() {
-        return mItems.isEmpty();
-    }
-
     @Override
     public int getItemCount() {
         return mItems.size();
@@ -103,11 +99,11 @@ public class MetadataCandidateAdapter extends RecyclerView.Adapter<MetadataCandi
     private static String subtitle(MediaCandidate item) {
         List<String> parts = new ArrayList<>();
         if (!TextUtils.isEmpty(item.getSource())) parts.add(item.getSource());
-        if ("tv".equals(item.getMediaType())) parts.add(ResUtil.getString(R.string.metadata_select_tv));
-        else if ("movie".equals(item.getMediaType())) parts.add(ResUtil.getString(R.string.metadata_select_movie));
+        if ("tv".equals(item.getMediaType())) parts.add(ResUtil.getString(R.string.metadata_scrape_tv));
+        else if ("movie".equals(item.getMediaType())) parts.add(ResUtil.getString(R.string.metadata_scrape_movie));
         if (item.getYear() > 0) parts.add(String.valueOf(item.getYear()));
         if (!TextUtils.isEmpty(item.getArea())) parts.add(item.getArea());
-        return TextUtils.join(" · ", parts);
+        return TextUtils.join(ResUtil.getString(R.string.metadata_candidate_separator), parts);
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {

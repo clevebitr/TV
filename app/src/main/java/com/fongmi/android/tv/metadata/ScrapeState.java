@@ -39,6 +39,11 @@ public final class ScrapeState {
                 : Collections.unmodifiableMap(new LinkedHashMap<>(metadata.getFieldSources()));
     }
 
+    /** 补全页展示与字段缺口判定共用的关键字段清单，避免 UI 重复维护。 */
+    public static List<String> criticalFields() {
+        return MISSING_FIELD_KEYS;
+    }
+
     private static List<String> computeMissingFields(@Nullable MediaMetadata metadata) {
         List<String> missing = new ArrayList<>();
         for (String key : MISSING_FIELD_KEYS) {

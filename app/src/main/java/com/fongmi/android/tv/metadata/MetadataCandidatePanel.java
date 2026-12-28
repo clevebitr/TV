@@ -29,6 +29,7 @@ final class MetadataCandidatePanel {
     private final List<MetadataProvider> providers;
     private final MediaMetadataService.CandidatesCallback callback;
     private final long sessionId;
+    private final Object tag;
     private final Object stateLock = new Object();
     private final List<MediaCandidate> accepted = new ArrayList<>();
     private final Set<String> seen = new HashSet<>();
@@ -39,18 +40,23 @@ final class MetadataCandidatePanel {
     private final AtomicBoolean completed = new AtomicBoolean();
     private final AliasResolver aliasResolver;
 
-    MetadataCandidatePanel(MetadataEnrichmentOrchestrator orch, VodQuery query, List<MetadataProvider> providers, MediaMetadataService.CandidatesCallback callback, long sessionId) {
+    MetadataCandidatePanel(MetadataEnrichmentOrchestrator orch, VodQuery query, List<MetadataProvider> providers, MediaMetadataService.CandidatesCallback callback, long sessionId, @Nullable Object tag) {
         this.orch = orch;
         this.query = query;
         this.scopedQuery = query.forSearchScope("panel" + sessionId + ":");
         this.providers = providers;
         this.callback = callback;
         this.sessionId = sessionId;
+        this.tag = tag;
         this.aliasResolver = new AliasResolver(query.searchKeyword(), query.year, query.mediaType);
     }
 
     String queryKey() {
         return query.key;
+    }
+
+    boolean matchesTag(@Nullable Object value) {
+        return value != null && (value == tag || value.equals(tag));
     }
 
     void start() {
@@ -168,8 +174,7 @@ final class MetadataCandidatePanel {
     }
 
     /** 取消会话：停止在途搜索并结束回调，避免调用方一直等待完成。 */
-    void cancel(@Nullable Object tag) {
-        if (tag != null) return;
+    void cancel() {
         if (!cancelled.compareAndSet(false, true)) return;
         RequestScheduler scheduler = RequestScheduler.get();
         String prefixKey = MetadataCache.searchPrefix(scopedQuery.searchKey);
@@ -177,7 +182,8 @@ final class MetadataCandidatePanel {
         for (MetadataProvider provider : providers) scheduler.cancelPrefix(provider.id(), prefixKey);
         scheduler.cancelPrefix(WikidataProvider.ID, entitiesPrefix);
         orch.removePanel(this);
-        if (completed.compareAndSet(false, true) || !completed.get()) {
+        boolean notifyComplete = completed.compareAndSet(false, true);
+        if (notifyComplete) {
             App.post(() -> {
                 try {
                     callback.onComplete();

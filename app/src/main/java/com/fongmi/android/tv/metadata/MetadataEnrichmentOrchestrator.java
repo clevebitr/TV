@@ -87,26 +87,42 @@ final class MetadataEnrichmentOrchestrator {
     }
 
     void retryProvider(Vod vod, String providerId, ScrapeStep step, MediaMetadataService.Callback callback) {
+        retryProvider(vod, providerId, step, callback, null);
+    }
+
+    void retryProvider(Vod vod, String providerId, ScrapeStep step, MediaMetadataService.Callback callback, @Nullable Object tag) {
         if (callback == null) return;
-        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.RETRY_PROVIDER, providerId, step == null ? ScrapeStep.ALL : step);
+        start(vod, callback, tag, RequestScheduler.Priority.MANUAL, Mode.RETRY_PROVIDER, providerId, step == null ? ScrapeStep.ALL : step);
     }
 
     void setPrimarySource(Vod vod, String providerId, MediaMetadataService.Callback callback) {
+        setPrimarySource(vod, providerId, callback, null);
+    }
+
+    void setPrimarySource(Vod vod, String providerId, MediaMetadataService.Callback callback, @Nullable Object tag) {
         if (callback == null) return;
         if (providerId == null || providerId.trim().isEmpty()) {
             postEmpty(callback);
             return;
         }
-        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.SET_PRIMARY, providerId.trim(), null);
+        start(vod, callback, tag, RequestScheduler.Priority.MANUAL, Mode.SET_PRIMARY, providerId.trim(), null);
     }
 
     void reaggregate(Vod vod, MediaMetadataService.Callback callback) {
+        reaggregate(vod, callback, null);
+    }
+
+    void reaggregate(Vod vod, MediaMetadataService.Callback callback, @Nullable Object tag) {
         if (callback == null) return;
-        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.REAGGREGATE, null, null);
+        start(vod, callback, tag, RequestScheduler.Priority.MANUAL, Mode.REAGGREGATE, null, null);
     }
 
     /** 手动选定候选条目：写入锁定与映射后拉取详情，之后自动匹配与刷新都不会覆盖。 */
     void select(Vod vod, MediaCandidate candidate, MediaMetadataService.Callback callback) {
+        select(vod, candidate, callback, null);
+    }
+
+    void select(Vod vod, MediaCandidate candidate, MediaMetadataService.Callback callback, @Nullable Object tag) {
         if (callback == null) return;
         if (candidate == null) {
             postEmpty(callback);
@@ -123,7 +139,7 @@ final class MetadataEnrichmentOrchestrator {
         mapping.season = query.season > 0 ? query.season : candidate.getSeason();
         MetadataCache.putManualBinding(query, mapping, MediaMetadataSetting.getCacheTtlMillis());
         discardOperation(query.key);
-        start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.AUTO, null, null);
+        start(vod, callback, tag, RequestScheduler.Priority.MANUAL, Mode.AUTO, null, null);
     }
 
     /** 刮削面板：异步读取条目配置、来源状态、当前资料与字段来源，结果在主线程回调。 */
@@ -194,6 +210,10 @@ final class MetadataEnrichmentOrchestrator {
 
     /** 清除条目锁定/配置/映射/搜索未命中与相关详情缓存，再按 AUTO 重新自动刮削。 */
     void resetEntry(Vod vod, MediaMetadataService.Callback callback) {
+        resetEntry(vod, callback, null);
+    }
+
+    void resetEntry(Vod vod, MediaMetadataService.Callback callback, @Nullable Object tag) {
         if (callback == null) return;
         VodQuery query = VodQuery.from(vod);
         if (!query.isValid() || !MediaMetadataSetting.isEnrichEnabled()) {
@@ -208,12 +228,16 @@ final class MetadataEnrichmentOrchestrator {
                 Log.w(TAG, "清理条目缓存异常: " + query.key, e);
             }
             diagnostics.clear(query.key);
-            start(vod, callback, null, RequestScheduler.Priority.MANUAL, Mode.AUTO, null, null);
+            start(vod, callback, tag, RequestScheduler.Priority.MANUAL, Mode.AUTO, null, null);
         });
     }
 
     /** 汇总全部启用数据源的候选条目，供手动选择面板使用。 */
     void candidates(Vod vod, @Nullable String keyword, MediaMetadataService.CandidatesCallback callback) {
+        candidates(vod, keyword, callback, null);
+    }
+
+    void candidates(Vod vod, @Nullable String keyword, MediaMetadataService.CandidatesCallback callback, @Nullable Object tag) {
         if (callback == null) return;
         VodQuery query = keyword == null || keyword.trim().isEmpty() ? VodQuery.from(vod) : VodQuery.fromKeyword(vod, keyword);
         if (!query.isValid()) {
@@ -240,7 +264,7 @@ final class MetadataEnrichmentOrchestrator {
             });
             return;
         }
-        MetadataCandidatePanel panel = new MetadataCandidatePanel(this, query, available, callback, panelSessions.incrementAndGet());
+        MetadataCandidatePanel panel = new MetadataCandidatePanel(this, query, available, callback, panelSessions.incrementAndGet(), tag);
         List<MetadataCandidatePanel> previous = new ArrayList<>();
         synchronized (lock) {
             for (MetadataCandidatePanel old : panels) {
@@ -249,7 +273,7 @@ final class MetadataEnrichmentOrchestrator {
             panels.removeAll(previous);
             panels.add(panel);
         }
-        for (MetadataCandidatePanel old : previous) old.cancel(null);
+        for (MetadataCandidatePanel old : previous) old.cancel();
         panel.start();
     }
 
@@ -275,7 +299,9 @@ final class MetadataEnrichmentOrchestrator {
             }
             abortOperation(operation);
         }
-        for (MetadataCandidatePanel panel : currentPanels) panel.cancel(tag);
+        for (MetadataCandidatePanel panel : currentPanels) {
+            if (panel.matchesTag(tag)) panel.cancel();
+        }
     }
 
     void clearCache() {
@@ -675,23 +701,18 @@ final class MetadataEnrichmentOrchestrator {
             boolean enabled = state == MetadataProviderState.AVAILABLE && (primary || role == ScrapeSourceInfo.Role.SECONDARY);
             MetadataSourceDiagnostics.Status diagnostic = snapshot.get(id);
             ScrapeSourceInfo.Status status;
-            String reason = "";
             if (diagnostic != null) {
                 status = toScrapeStatus(diagnostic.getState());
-                reason = diagnostic.getReason();
             } else if (state == MetadataProviderState.MISSING_KEY) {
                 status = ScrapeSourceInfo.Status.MISSING_KEY;
-                reason = "未配置 Key";
             } else if (state == MetadataProviderState.DISABLED) {
                 status = ScrapeSourceInfo.Status.DISABLED;
-                reason = "来源已关闭";
             } else {
                 status = ScrapeSourceInfo.Status.UNKNOWN;
             }
             boolean lastFailed = diagnostic != null && diagnostic.isFailure();
-            String statusText = isBlank(reason) ? defaultStatusText(status) : reason;
             List<String> fields = fieldsByProvider.get(id);
-            sources.add(new ScrapeSourceInfo(id, provider.sourceName(), state, role, secondaryOrder, enabled, provider.capabilities(), lastFailed, status, statusText, fields));
+            sources.add(new ScrapeSourceInfo(id, provider.sourceName(), state, role, secondaryOrder, enabled, provider.capabilities(), lastFailed, status, fields));
         }
         return new ScrapeState(primaryId, primaryId.isEmpty() ? "" : sourceName(primaryId), config != null && config.isOverrideExisting(), sources, metadata);
     }
@@ -713,25 +734,6 @@ final class MetadataEnrichmentOrchestrator {
                 return ScrapeSourceInfo.Status.MISSING_KEY;
             default:
                 return ScrapeSourceInfo.Status.UNKNOWN;
-        }
-    }
-
-    private static String defaultStatusText(ScrapeSourceInfo.Status status) {
-        switch (status) {
-            case OK:
-                return "已命中";
-            case NO_RESULT:
-                return "无结果";
-            case SEARCH_FAILED:
-                return "搜索失败";
-            case DETAIL_FAILED:
-                return "详情失败";
-            case DISABLED:
-                return "已关闭";
-            case MISSING_KEY:
-                return "未配置 Key";
-            default:
-                return "待尝试";
         }
     }
 
