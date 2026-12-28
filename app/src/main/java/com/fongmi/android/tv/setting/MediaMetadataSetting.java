@@ -1,6 +1,5 @@
 package com.fongmi.android.tv.setting;
 
-import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.github.catvod.utils.Prefers;
 
 /** 影视资料补全设置。 */
@@ -49,7 +48,6 @@ public class MediaMetadataSetting {
         String value = key == null ? "" : key.trim();
         if (value.equals(getTmdbKey())) return;
         Prefers.put(KEY_TMDB_KEY, value);
-        clearCache();
     }
 
     public static boolean isTmdbEnabled() {
@@ -69,7 +67,6 @@ public class MediaMetadataSetting {
         String value = key == null ? "" : key.trim();
         if (value.equals(getOmdbKey())) return;
         Prefers.put(KEY_OMDB_KEY, value);
-        clearCache();
     }
 
     public static boolean isOmdbEnabled() {
@@ -127,7 +124,6 @@ public class MediaMetadataSetting {
     public static void putTranslateEnabled(boolean enabled) {
         if (enabled == isTranslateEnabled()) return;
         Prefers.put(KEY_TRANSLATE_ENABLED, enabled);
-        clearCache();
     }
 
     public static boolean isOverride() {
@@ -155,7 +151,4 @@ public class MediaMetadataSetting {
         return getCacheDays() * 24L * 60L * 60L * 1000L;
     }
 
-    public static void clearCache() {
-        MediaMetadataService.get().clearCache();
-    }
 }

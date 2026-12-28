@@ -13,6 +13,7 @@ import androidx.viewbinding.ViewBinding;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.DialogSingleInputBinding;
 import com.fongmi.android.tv.databinding.FragmentSettingMetadataBinding;
+import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.fongmi.android.tv.ui.base.BaseFragment;
 import com.fongmi.android.tv.utils.Notify;
@@ -46,7 +47,10 @@ public class SettingMetadataFragment extends BaseFragment {
             refresh();
         });
         mBinding.override.setOnSwitchChangedListener(MediaMetadataSetting::putOverride);
-        mBinding.translate.setOnSwitchChangedListener(MediaMetadataSetting::putTranslateEnabled);
+        mBinding.translate.setOnSwitchChangedListener(checked -> {
+            MediaMetadataSetting.putTranslateEnabled(checked);
+            MediaMetadataService.get().clearCache();
+        });
         mBinding.tmdb.setOnSwitchChangedListener(MediaMetadataSetting::putTmdbEnabled);
         mBinding.omdb.setOnSwitchChangedListener(MediaMetadataSetting::putOmdbEnabled);
         mBinding.bangumi.setOnSwitchChangedListener(MediaMetadataSetting::putBangumiEnabled);
@@ -77,11 +81,17 @@ public class SettingMetadataFragment extends BaseFragment {
     }
 
     private void onTmdbKey(View view) {
-        editKey(R.string.metadata_tmdb_key, R.string.metadata_tmdb_key_hint, MediaMetadataSetting.getTmdbKey(), MediaMetadataSetting::putTmdbKey);
+        editKey(R.string.metadata_tmdb_key, R.string.metadata_tmdb_key_hint, MediaMetadataSetting.getTmdbKey(), key -> {
+            MediaMetadataSetting.putTmdbKey(key);
+            MediaMetadataService.get().clearCache();
+        });
     }
 
     private void onOmdbKey(View view) {
-        editKey(R.string.metadata_omdb_key, R.string.metadata_omdb_key_hint, MediaMetadataSetting.getOmdbKey(), MediaMetadataSetting::putOmdbKey);
+        editKey(R.string.metadata_omdb_key, R.string.metadata_omdb_key_hint, MediaMetadataSetting.getOmdbKey(), key -> {
+            MediaMetadataSetting.putOmdbKey(key);
+            MediaMetadataService.get().clearCache();
+        });
     }
 
     private void editKey(int titleRes, int hintRes, String key, Consumer<String> setter) {
@@ -127,7 +137,7 @@ public class SettingMetadataFragment extends BaseFragment {
     }
 
     private void onClearCache(View view) {
-        MediaMetadataSetting.clearCache();
+        MediaMetadataService.get().clearCache();
         Notify.show(R.string.metadata_cache_cleared);
     }
 

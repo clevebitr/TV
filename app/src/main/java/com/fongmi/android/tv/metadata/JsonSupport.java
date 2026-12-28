@@ -1,5 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import android.util.Log;
+
 import com.fongmi.android.tv.utils.Formatters;
 import com.github.catvod.utils.Json;
 import com.google.gson.JsonArray;
@@ -13,6 +15,8 @@ import com.google.gson.JsonObject;
  */
 final class JsonSupport {
 
+    private static final String TAG = "JsonSupport";
+
     private JsonSupport() {
     }
 
@@ -21,8 +25,8 @@ final class JsonSupport {
         try {
             JsonElement element = Json.parse(body);
             return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
-        } catch (Exception ignored) {
-            // 响应体不是合法 JSON 时按无结果处理，由 Provider 走失败分支
+        } catch (Exception e) {
+            Log.w(TAG, "解析响应 JSON 失败: len=" + body.length(), e);
             return null;
         }
     }
@@ -32,8 +36,8 @@ final class JsonSupport {
         try {
             JsonElement element = Json.parse(body);
             return element != null && element.isJsonArray() ? element.getAsJsonArray() : null;
-        } catch (Exception ignored) {
-            // 响应体不是合法 JSON 时按无结果处理，由 Provider 走失败分支
+        } catch (Exception e) {
+            Log.w(TAG, "解析响应 JSON 失败: len=" + body.length(), e);
             return null;
         }
     }

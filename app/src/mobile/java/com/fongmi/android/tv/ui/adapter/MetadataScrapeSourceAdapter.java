@@ -231,9 +231,6 @@ public class MetadataScrapeSourceAdapter extends RecyclerView.Adapter<MetadataSc
                 case REVIEWS:
                     res = R.string.metadata_scrape_cap_reviews;
                     break;
-                case EPISODES:
-                    res = R.string.metadata_scrape_cap_episodes;
-                    break;
                 case EPISODE_STILLS:
                     res = R.string.metadata_scrape_cap_stills;
                     break;

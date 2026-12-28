@@ -944,7 +944,6 @@
     <string name="metadata_scrape_capabilities">Capabilities: %1$s</string>
     <string name="metadata_scrape_fields">Contributing fields: %1$s</string>
     <string name="metadata_scrape_cap_reviews">Reviews</string>
-    <string name="metadata_scrape_cap_episodes">Episodes</string>
     <string name="metadata_scrape_cap_stills">Stills</string>
     <string name="metadata_scrape_cap_imdb">IMDb</string>
     <string name="metadata_scrape_cap_enhancement">Async enhancement</string>

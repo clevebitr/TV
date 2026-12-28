@@ -36,7 +36,7 @@ public final class MediaIdentity {
     private boolean prepareStarted;
     private boolean imdbStarted;
 
-    private MediaIdentity(String rawTitle, String episodeLabel, String remarks, String yearText) {
+    private MediaIdentity(String rawTitle, String episodeLabel, String remarks, String yearText, String vodId) {
         this.rawTitle = rawTitle == null ? "" : rawTitle.trim();
         this.episodeLabel = episodeLabel == null ? "" : episodeLabel.trim();
         String cleaned = cleanTitle(this.rawTitle);
@@ -53,8 +53,7 @@ public final class MediaIdentity {
         int parsedYear = TitleMatcher.parseYear(yearText);
         if (parsedYear == 0) parsedYear = TitleMatcher.parseYear(this.rawTitle);
         this.year = parsedYear;
-        String directImdbId = MetadataUtil.extractImdbId(this.rawTitle, this.episodeLabel, remarks);
-        this.imdbId = directImdbId;
+        this.imdbId = MetadataUtil.extractImdbId(this.rawTitle, this.episodeLabel, remarks, vodId == null ? "" : vodId);
     }
 
     public static MediaIdentity of(String rawTitle, String episodeLabel) {
@@ -66,15 +65,20 @@ public final class MediaIdentity {
     }
 
     private static MediaIdentity of(String rawTitle, String episodeLabel, String remarks, String yearText) {
+        return of(rawTitle, episodeLabel, remarks, yearText, "");
+    }
+
+    private static MediaIdentity of(String rawTitle, String episodeLabel, String remarks, String yearText, String vodId) {
         String raw = rawTitle == null ? "" : rawTitle.trim();
         String label = episodeLabel == null ? "" : episodeLabel.trim();
         String note = remarks == null ? "" : remarks.trim();
-        // 缓存键保持片名 + 集名 + 备注，与调用方传入口径一致
-        String key = raw + "\n" + label + "\n" + note + "\n" + (yearText == null ? "" : yearText.trim());
+        String id = vodId == null ? "" : vodId.trim();
+        // 缓存键包含站点条目编号，避免同片名不同条目共享实例后互相改写 IMDb 编号
+        String key = raw + "\n" + label + "\n" + note + "\n" + (yearText == null ? "" : yearText.trim()) + "\n" + id;
         synchronized (CACHE) {
             MediaIdentity existing = CACHE.get(key);
             if (existing != null) return existing;
-            MediaIdentity created = new MediaIdentity(raw, label, note, yearText);
+            MediaIdentity created = new MediaIdentity(raw, label, note, yearText, id);
             CACHE.put(key, created);
             return created;
         }
@@ -82,12 +86,7 @@ public final class MediaIdentity {
 
     public static MediaIdentity of(Vod vod) {
         if (vod == null) return of("", "", "");
-        MediaIdentity identity = of(vod.getName(), "", vod.getRemarks(), vod.getYear());
-        if (identity.imdbId == null || identity.imdbId.isEmpty()) {
-            String direct = MetadataUtil.extractImdbId(vod.getId());
-            if (!direct.isEmpty()) identity.imdbId = direct;
-        }
-        return identity;
+        return of(vod.getName(), "", vod.getRemarks(), vod.getYear(), vod.getId());
     }
 
     /** 去掉片名中的季号、集号与清晰度等尾缀，供搜索关键词使用。 */

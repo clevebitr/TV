@@ -905,7 +905,6 @@
     <string name="metadata_scrape_capabilities">能力：%1$s</string>
     <string name="metadata_scrape_fields">贡献字段：%1$s</string>
     <string name="metadata_scrape_cap_reviews">短评</string>
-    <string name="metadata_scrape_cap_episodes">分集</string>
     <string name="metadata_scrape_cap_stills">剧照</string>
     <string name="metadata_scrape_cap_imdb">IMDb</string>
     <string name="metadata_scrape_cap_enhancement">异步增强</string>

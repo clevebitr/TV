@@ -903,7 +903,6 @@
     <string name="metadata_scrape_capabilities">能力：%1$s</string>
     <string name="metadata_scrape_fields">貢獻欄位：%1$s</string>
     <string name="metadata_scrape_cap_reviews">短評</string>
-    <string name="metadata_scrape_cap_episodes">分集</string>
     <string name="metadata_scrape_cap_stills">劇照</string>
     <string name="metadata_scrape_cap_imdb">IMDb</string>
     <string name="metadata_scrape_cap_enhancement">非同步增強</string>

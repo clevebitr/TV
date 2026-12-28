@@ -9,9 +9,6 @@ public enum MetadataCapability {
     /** 能返回用户短评。 */
     REVIEWS,
 
-    /** 能返回分集列表（集标题、播出日期等）。 */
-    EPISODES,
-
     /** 能返回分集剧照，可在分集剧照缺口时作为回退来源。 */
     EPISODE_STILLS,
 

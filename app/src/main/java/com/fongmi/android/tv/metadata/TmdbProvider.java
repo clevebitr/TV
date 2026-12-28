@@ -54,7 +54,7 @@ final class TmdbProvider implements MetadataProvider {
     @Override
     public Set<MetadataCapability> capabilities() {
         // 季级详情带分集与剧照，详情带短评与 external_ids.imdb_id
-        return EnumSet.of(MetadataCapability.REVIEWS, MetadataCapability.EPISODES, MetadataCapability.EPISODE_STILLS, MetadataCapability.IMDB_ID);
+        return EnumSet.of(MetadataCapability.REVIEWS, MetadataCapability.EPISODE_STILLS, MetadataCapability.IMDB_ID);
     }
 
     @Override

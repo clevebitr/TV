@@ -52,7 +52,7 @@ final class TvMazeProvider implements MetadataProvider {
     @Override
     public Set<MetadataCapability> capabilities() {
         // 季级分集带剧照，详情带 externals.imdb，无短评
-        return EnumSet.of(MetadataCapability.EPISODES, MetadataCapability.EPISODE_STILLS, MetadataCapability.IMDB_ID);
+        return EnumSet.of(MetadataCapability.EPISODE_STILLS, MetadataCapability.IMDB_ID);
     }
 
     @Override

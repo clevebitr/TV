@@ -13,6 +13,11 @@ public final class MediaCandidate {
     private final int year;
     private final int season;
     private final String area;
+    private final double score;
+    private final double titleSimilarity;
+    private final boolean indexHit;
+    private final String searchDirection;
+    private final String searchKeyword;
 
     MediaCandidate(MetadataCandidate candidate, String source) {
         this.provider = candidate.provider == null ? "" : candidate.provider;
@@ -25,6 +30,11 @@ public final class MediaCandidate {
         this.year = candidate.year;
         this.season = candidate.season;
         this.area = candidate.area == null ? "" : candidate.area;
+        this.score = candidate.score;
+        this.titleSimilarity = candidate.titleSimilarity;
+        this.indexHit = candidate.indexHit;
+        this.searchDirection = candidate.searchDirection == null ? "" : candidate.searchDirection;
+        this.searchKeyword = candidate.searchKeyword == null ? "" : candidate.searchKeyword;
     }
 
     MetadataCandidate toMapping() {
@@ -38,7 +48,11 @@ public final class MediaCandidate {
         candidate.year = year;
         candidate.season = season;
         candidate.area = area;
-        candidate.score = 0;
+        candidate.score = score;
+        candidate.titleSimilarity = titleSimilarity;
+        candidate.indexHit = indexHit;
+        candidate.searchDirection = searchDirection;
+        candidate.searchKeyword = searchKeyword;
         return candidate;
     }
 
