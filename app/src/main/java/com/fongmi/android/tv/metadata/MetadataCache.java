@@ -27,8 +27,6 @@ final class MetadataCache {
     static final String KIND_LOCK = "lock";
     static final String KIND_ALIAS = "alias";
     static final String KIND_IMDB = "imdb";
-    /** 指定源重试成功后写入的主源偏好，只影响主源选择顺序，不锁死来源。 */
-    static final String KIND_PREFERRED = "preferred";
     /** 分集剧照回退的短期未命中记录，不影响该来源在常规匹配中的缓存。 */
     static final String KIND_STILLS_MISS = "stills_miss";
     /** 条目级手动锁定与最近一次详情映射，跨 queryKey 复用，避免影视库与播放页重复匹配。 */
@@ -118,11 +116,6 @@ final class MetadataCache {
 
     static String stillsMissKey(String provider, String queryKey) {
         return "stills-miss:v1:" + provider + ":" + queryKey;
-    }
-
-    /** 主源偏好键：指定源重试成功后随详情 TTL 过期，不做永久锁定。 */
-    static String preferredKey(String queryKey) {
-        return "preferred:" + queryKey;
     }
 
     /** 别名缓存版本：年份化别名键启用后递增，旧缓存自动失效。 */
@@ -223,7 +216,6 @@ final class MetadataCache {
         putLock(query.key, candidate);
         if (!query.itemKey.isEmpty()) putItemLock(query.itemKey, candidate);
         putResolvedMapping(candidate.provider, query, candidate, ttlMillis);
-        delete(preferredKey(query.key));
     }
 
     /** 成功解析的映射：写来源映射与条目映射（有条目身份时），供详情写入与重试共用。 */
@@ -330,10 +322,6 @@ final class MetadataCache {
         if (query.key != null && !query.key.isEmpty()) delete("itemcfg:" + query.key);
     }
 
-    static void deletePreferred(String queryKey) {
-        if (queryKey != null && !queryKey.isEmpty()) delete(preferredKey(queryKey));
-    }
-
     /** 只清单个来源的搜索与未命中缓存，供 SEARCH 步骤重搜，不影响映射与详情缓存。 */
     static void clearProviderSearch(String provider, String queryKey) {
         if (provider == null || provider.isEmpty() || queryKey == null || queryKey.isEmpty()) return;
@@ -410,21 +398,6 @@ final class MetadataCache {
 
     static void clearLock(String queryKey) {
         delete(lockKey(queryKey));
-    }
-
-    static void putPreferredProvider(String queryKey, String providerId, long ttlMillis) {
-        if (queryKey == null || queryKey.isEmpty() || providerId == null || providerId.isEmpty()) return;
-        long now = System.currentTimeMillis();
-        long ttl = Math.max(0, Math.min(ttlMillis, MAX_DETAIL_TTL_MS));
-        put(preferredKey(queryKey), providerId, "", KIND_PREFERRED, providerId, now, now + ttl);
-    }
-
-    static String getPreferredProvider(String queryKey) {
-        if (queryKey == null || queryKey.isEmpty()) return null;
-        CacheEntry entry = get(preferredKey(queryKey));
-        if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
-        String value = entry.payloadJson == null ? "" : entry.payloadJson.trim();
-        return value.isEmpty() ? null : value;
     }
 
     static void putStillsMiss(String provider, String queryKey) {

@@ -75,15 +75,6 @@ final class MetadataSourceDiagnostics {
         put(queryKey, providerId, value, reason);
     }
 
-    @Nullable
-    Status getStatus(String queryKey, String providerId) {
-        if (queryKey == null || queryKey.isEmpty() || providerId == null || providerId.isEmpty()) return null;
-        synchronized (lock) {
-            Map<String, Status> sources = byQuery.get(queryKey);
-            return sources == null ? null : sources.get(providerId);
-        }
-    }
-
     /** 按 queryKey 读取每个来源的最近诊断快照，返回副本避免调用方持有内部状态。 */
     Map<String, Status> snapshot(String queryKey) {
         if (queryKey == null || queryKey.isEmpty()) return Collections.emptyMap();

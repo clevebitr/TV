@@ -28,7 +28,6 @@ final class MetadataCandidatePanel {
     private final VodQuery scopedQuery;
     private final List<MetadataProvider> providers;
     private final MediaMetadataService.CandidatesCallback callback;
-    private final long sessionId;
     private final Object tag;
     private final Object stateLock = new Object();
     private final List<MediaCandidate> accepted = new ArrayList<>();
@@ -46,7 +45,6 @@ final class MetadataCandidatePanel {
         this.scopedQuery = query.forSearchScope("panel" + sessionId + ":");
         this.providers = providers;
         this.callback = callback;
-        this.sessionId = sessionId;
         this.tag = tag;
         this.aliasResolver = new AliasResolver(query.searchKeyword(), query.year, query.mediaType);
     }

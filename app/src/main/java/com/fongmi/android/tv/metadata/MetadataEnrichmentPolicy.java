@@ -25,8 +25,8 @@ final class MetadataEnrichmentPolicy {
     private MetadataEnrichmentPolicy() {
     }
 
-    /** 主源顺序按类型决定，未配置 Key 或关闭的来源直接跳过；指定源重试成功后的偏好只前移不锁定。 */
-    static List<MetadataProvider> primaryOrder(VodQuery query, List<MetadataProvider> allProviders, @Nullable String preferredId) {
+    /** 主源顺序按类型决定，未配置 Key 或关闭的来源直接跳过。 */
+    static List<MetadataProvider> primaryOrder(VodQuery query, List<MetadataProvider> allProviders) {
         List<String> ids = new ArrayList<>();
         if (query.anime) {
             ids.add(BangumiProvider.ID);
@@ -51,7 +51,6 @@ final class MetadataEnrichmentPolicy {
         }
         List<MetadataProvider> result = new ArrayList<>();
         for (String id : ids) addAvailable(result, find(allProviders, id));
-        moveToFront(result, find(allProviders, preferredId));
         return result;
     }
 
@@ -143,11 +142,6 @@ final class MetadataEnrichmentPolicy {
 
     private static void addAvailable(List<MetadataProvider> result, @Nullable MetadataProvider provider) {
         if (provider != null && provider.isAvailable() && !result.contains(provider)) result.add(provider);
-    }
-
-    private static void moveToFront(List<MetadataProvider> providers, @Nullable MetadataProvider target) {
-        if (target == null || !providers.remove(target)) return;
-        providers.add(0, target);
     }
 
     private static void addSecondary(List<MetadataProvider> result, @Nullable List<MetadataProvider> source, MetadataProvider primaryProvider, @Nullable MetadataCapability required) {

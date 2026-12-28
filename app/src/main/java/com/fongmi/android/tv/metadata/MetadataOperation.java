@@ -13,6 +13,20 @@ import java.util.Set;
  */
 final class MetadataOperation {
 
+    /** 阶段管线当前所处阶段，仅用于可读性与调试定位。 */
+    enum Phase {
+        INIT,
+        BINDING,
+        SEARCH,
+        DETAIL,
+        ENHANCE,
+        AGGREGATE,
+        TRANSLATE,
+        STILLS,
+        COMMIT,
+        DONE
+    }
+
     /** 单个 UI/调用方监听器；取消只压制回调，不影响同任务其它监听器。 */
     static final class Listener {
 
@@ -42,14 +56,12 @@ final class MetadataOperation {
     final Set<String> failedProviders = new LinkedHashSet<>();
     volatile boolean cancelled;
     volatile boolean completed;
+    volatile Phase phase = Phase.INIT;
     // 以下字段由 stateLock 保护
     ScrapeConfig itemConfig;
     MediaMetadata draft;
-    MediaMetadata cachedMetadata;
     MediaMetadata lastDelivered;
-    boolean cachedEmitted;
     boolean emitted;
-    boolean mainDone;
     boolean completeNotified;
     boolean supplementing;
     boolean supplementNotified;
