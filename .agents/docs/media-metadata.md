@@ -29,7 +29,8 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 - `MediaMetadata` 不可变，列表字段不为 null，无评分时 `getRating()` 为 null，`getImdbId()` 未解析为空串；
   `getFieldSources()` 为字段 key → 来源 providerId 的不可变映射；`CastMember` 含姓名、原名、角色与头像，
   `MediaComment` 含作者、正文、1~5 星评分、日期与有用数。
-- `MediaCandidate` 为候选面板条目，保留评分、相似度、索引命中与搜索轮上下文，`toMapping()` 透传给 `MetadataCandidate`。
+- `MediaCandidate` 为候选面板条目，保留评分、相似度、索引命中、搜索轮上下文与 `MatchConfidence` 置信度，
+  `toMapping()` 透传给 `MetadataCandidate`；`MediaMetadata` 携带 `getMatchConfidence()`（旧缓存默认 HIGH）。
 - `MetadataProviderState`（`AVAILABLE`/`DISABLED`/`MISSING_KEY`）描述来源可用性；
   `MetadataCapability` 声明 `REVIEWS`、`EPISODE_STILLS`、`IMDB_ID`、`ASYNC_ENHANCEMENT`。
 - 刮削模型：`ScrapeStep`（`ALL`/`SEARCH`/`DETAIL`/`ENHANCEMENT`）、`ScrapeConfig`（候补顺序与覆盖开关）、
@@ -90,9 +91,13 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 - 类型判定：分类名含“电影/剧场版/短片”或以“片”结尾优先判电影；含“电视剧/连续剧/短剧/剧集”或尾字为“剧”
   以及综艺、动漫、番、show/series/tv 判剧集；无信号时按备注（更新至、全 N 集、第 N 集）与多条分集判剧集，否则电影。
 - 评分由标题相似度（主标题与别名对照候选标题、原名取最高）× 100 加上季号、年份、类型、地区加权；
-  准入、严格筛选、别名轮兼容与选优统一由 `MetadataCandidateEvaluator` 定义：主链与面板要求 IMDb 一致直接采用，
-  否则综合分 ≥ 52 且（`titleSimilarity` ≥ 0.55 或索引命中）；严格筛选另要求年份差 ≤ 1、季号一致且相似度 ≥ 0.9 或分数 ≥ 88；
-  别名轮额外要求年份差 ≤ 1 且媒体类型一致；手动候选带 `manual` 标记绕过标题/年份/类型校验。
+  准入、严格筛选、别名轮兼容与选优统一由 `MetadataCandidateEvaluator` 定义：
+  主链/严格/别名先执行硬约束——年份差超过容差（普通 1 年，动画与综艺 2 年）拒绝；候选标题解析季号
+  （`MetadataCandidate.titleSeason`，0 为未知）与查询季号冲突拒绝；查询类型已知且媒体类型冲突拒绝；手动候选绕过全部硬约束。
+  硬约束通过后：IMDb 一致直接采用；否则综合分 ≥ 52 且（`titleSimilarity` ≥ 0.55 或索引命中）；严格筛选另要求标题相似度 ≥ 0.9
+  或分数 ≥ 88。选优额外计算 top1 与 top2 分数差并据此评估 `MatchConfidence`：手动或 IMDb 一致、或高相似度+高分+领先足够
+  且有年份/季号/类型佐证为 HIGH；分数 ≥ 60 且领先或年份一致为 MEDIUM；其余为 LOW，LOW 候选不自动采用（交由面板人工核对）。
+  详情页对 MEDIUM 结果显示「匹配结果可能有误，点击核对」，点击打开刮削面板；面板候选副标题展示匹配分与待核对标记。
 - `VodQuery` 查询键为 `mediaType:归一化标题:年份:地区:季号`，条目身份 `itemKey = siteKey|vodId|cid`；
   `searchKey` 默认同查询键，面板会话带独立 `panel<id>:` 前缀用于调度键隔离。
 - `MediaIdentity` 按片名、集名、备注、年份与条目编号缓存，预取译名与 IMDb 编号；
@@ -121,7 +126,8 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
   到达时通过 `applyEnhancement` 只补缺失字段并经同一提交点写缓存与投递。
 - 异步增强完成后进入候补聚合：默认只补空不覆盖，关键缺口含评分、演员少于 3 人、导演/编剧/公司/类型/简介/海报/年份/地区/时长/分集；
   短评缺失也视为缺口；候补来源按策略串行搜索（`STRICT`）与拉取详情，详情经 `MetadataDetailSession` 等待异步增强，
-  能复用新鲜详情缓存时不发网络；整体 10 秒看门狗兜底；已尝试来源写短期 `stills-miss` 避免剧照回退重复请求。
+  能复用新鲜详情缓存时不发网络；整体 20 秒看门狗兜底；只有成功返回详情的候补来源写短期 `stills-miss`
+  避免剧照回退重复请求，失败或超时来源保留回退机会。
 - 候补顺序：无条目配置时按缺口能力优先最多 3 个；有条目 `itemcfg` 时按启用顺序尝试全部启用来源
   （跳过当前主源、停用与不可用来源，不按能力重排也不受上限限制）；覆盖开关关闭时仍缺口驱动：
   无关键字段/短评/剧照缺口立即结束，只差短评或剧照时跳过无对应能力的来源；开启覆盖时遍历全部启用候补。
@@ -154,7 +160,8 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
   详情成功写 `itemmap`；`resetEntry` 清锁定、`itemcfg`、全部来源映射/搜索/未命中/剧照未命中及相关详情缓存；
   `clearCache` 清内存 L1、Room 全表与诊断记忆。
 - 内存 L1（128 条）+ Room L2；候选与映射缓存包含评分、`titleSimilarity`、`indexHit`、`manual`、`searchDirection`、
-  `searchKeyword`；旧缓存三值满分组合解析为手动候选。
+  `searchKeyword`、`titleSeason` 与 `confidence`；详情 DTO 携带字段来源与 `matchConfidence`；旧缓存缺省按季号未知、
+  HIGH 置信度解析。
 - `MediaMetadataService.peekCached` 只读缓存但可能访问 Room，UI 需在后台线程调用。
 
 ### 调度与取消
