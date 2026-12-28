@@ -63,7 +63,7 @@ final class TvMazeProvider implements MetadataProvider {
         }
         // 别名解析与回退统一由编排器完成，Provider 只按当前查询关键词搜索一次
         String keyword = query.searchKeyword();
-        TvMazeApi.searchShows(keyword, MetadataCache.searchScheduleKey(query.key, keyword), priority, (items, ok) -> {
+        TvMazeApi.searchShows(keyword, MetadataCache.searchScheduleKey(query.searchKey, keyword), priority, (items, ok) -> {
             if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;

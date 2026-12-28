@@ -35,15 +35,10 @@ interface SearchCallback {
     void onResult(SearchOutcome outcome);
 }
 
-/** 候补聚合使用的搜索委托：以 STRICT 模式复用所属加载任务的别名解析、缓存与取消状态。 */
-interface SearchInvoker {
-    void search(MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchCallback callback);
-}
-
 /** 单次双语搜索请求上下文：替代长参数列表，operation 为空表示面板搜索等无任务请求。 */
 final class SearchRequest {
 
-    final LoadOperation operation;
+    final MetadataOperation operation;
     final AliasResolver aliasResolver;
     final MetadataProvider provider;
     final VodQuery query;
@@ -53,7 +48,7 @@ final class SearchRequest {
     final boolean writeCache;
     final SearchCallback callback;
 
-    SearchRequest(LoadOperation operation, AliasResolver aliasResolver, MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchMode mode, boolean readCache, boolean writeCache, SearchCallback callback) {
+    SearchRequest(MetadataOperation operation, AliasResolver aliasResolver, MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchMode mode, boolean readCache, boolean writeCache, SearchCallback callback) {
         this.operation = operation;
         this.aliasResolver = aliasResolver;
         this.provider = provider;

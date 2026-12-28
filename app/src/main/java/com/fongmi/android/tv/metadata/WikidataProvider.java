@@ -63,7 +63,7 @@ final class WikidataProvider implements MetadataProvider {
     public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         String keyword = query.searchKeyword();
         String lang = TitleMatcher.containsCjk(keyword) ? "zh" : "en";
-        WikidataApi.searchEntities(keyword, lang, 10, MetadataCache.searchScheduleKey(query.key, keyword), priority, (ids, ok) -> {
+        WikidataApi.searchEntities(keyword, lang, 10, MetadataCache.searchScheduleKey(query.searchKey, keyword), priority, (ids, ok) -> {
             if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
@@ -82,7 +82,7 @@ final class WikidataProvider implements MetadataProvider {
     }
 
     private void fetchSearchEntities(VodQuery query, String keyword, List<String> ids, RequestScheduler.Priority priority, CandidatesCallback callback) {
-        WikidataApi.fetchEntities(ids, "labels|claims", "zh|zh-cn|en", null, MetadataCache.searchEntitiesScheduleKey(query.key, keyword), priority, (root, ok) -> {
+        WikidataApi.fetchEntities(ids, "labels|claims", "zh|zh-cn|en", null, MetadataCache.searchEntitiesScheduleKey(query.searchKey, keyword), priority, (root, ok) -> {
             if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;

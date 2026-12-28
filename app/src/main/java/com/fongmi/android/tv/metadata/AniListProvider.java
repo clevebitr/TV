@@ -123,7 +123,7 @@ final class AniListProvider implements MetadataProvider {
             callback.onResult(Collections.emptyList(), true);
             return;
         }
-        RequestScheduler.get().enqueue(ID, MetadataCache.searchScheduleKey(query.key, keyword), priority, request, (body, failed) -> {
+        RequestScheduler.get().enqueue(ID, MetadataCache.searchScheduleKey(query.searchKey, keyword), priority, request, (body, failed) -> {
             if (failed || body == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;

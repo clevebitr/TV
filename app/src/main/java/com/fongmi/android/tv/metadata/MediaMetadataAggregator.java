@@ -1,68 +1,20 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
-
-import com.github.catvod.utils.Task;
 
 /**
- * 跨源聚合补位：主源结果先展示，再按策略顺序向其它可用源补齐缺失字段。
- * 主源字段优先且不被覆盖，任一候补源失败或整体超时都不影响主源结果；
- * 候补源顺序、能力缺口与尝试上限由 {@link MetadataEnrichmentPolicy} 给出。
+ * 多来源字段合并的纯函数集合：候补覆盖规则、异步增强合并、字段来源标注与分集/演员/短评去重。
+ * 请求顺序与阶段推进由 {@link MetadataScrapeChain} 负责，本类不发请求、不持状态。
  */
 final class MediaMetadataAggregator {
-
-    private static final String TAG = "MediaMetadataAggregator";
-
-    interface Callback {
-        void onResult(Result result);
-    }
-
-    /** 聚合过程中单个来源的结果，供编排器写入 MetadataSourceDiagnostics。 */
-    static final class ProviderOutcome {
-
-        final String providerId;
-        final MetadataSourceDiagnostics.State state;
-        final String reason;
-
-        ProviderOutcome(String providerId, MetadataSourceDiagnostics.State state, String reason) {
-            this.providerId = providerId == null ? "" : providerId;
-            this.state = state == null ? MetadataSourceDiagnostics.State.UNKNOWN : state;
-            this.reason = reason == null ? "" : reason;
-        }
-    }
-
-    /** 聚合结果：合并后的资料、失败与已尝试的来源编号、各来源结果与是否仍存在关键字段缺口。 */
-    static final class Result {
-
-        final MediaMetadata metadata;
-        final List<String> failedProviderIds;
-        final List<String> attemptedProviderIds;
-        final List<ProviderOutcome> outcomes;
-        final boolean keyGap;
-
-        Result(MediaMetadata metadata, List<String> failedProviderIds, List<String> attemptedProviderIds, List<ProviderOutcome> outcomes, boolean keyGap) {
-            this.metadata = metadata;
-            this.failedProviderIds = failedProviderIds;
-            this.attemptedProviderIds = attemptedProviderIds;
-            this.outcomes = outcomes == null ? Collections.emptyList() : outcomes;
-            this.keyGap = keyGap;
-        }
-    }
 
     private static final int MAX_CAST = 20;
     private static final int MAX_COMMENTS = 15;
@@ -70,207 +22,19 @@ final class MediaMetadataAggregator {
     private MediaMetadataAggregator() {
     }
 
-    static boolean willSupplement(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders) {
-        return willSupplement(query, primaryProvider, primary, orderedProviders, allProviders, null);
-    }
-
+    /** 缺口判定：未开启覆盖时要么存在关键字段缺口，要么缺少短评时才需要继续补位。 */
     static boolean willSupplement(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, @Nullable ScrapeConfig config) {
         if (query == null || primaryProvider == null || primary == null) return false;
-        boolean overrideExisting = config != null && config.isOverrideExisting();
-        if (!overrideExisting && !MetadataEnrichmentPolicy.needsSupplement(query, primary)) return false;
-        List<MetadataProvider> secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, orderedProviders, allProviders, MetadataEnrichmentPolicy.supplementPriorities(query, primary), config);
-        return !secondaries.isEmpty();
+        if (!MetadataEnrichmentPolicy.needsSupplement(query, primary) && !isOverride(config)) return false;
+        return !secondaries(query, primaryProvider, primary, orderedProviders, allProviders, config).isEmpty();
     }
 
-    static void aggregate(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, RequestScheduler.Priority priority, SearchInvoker searchInvoker, @Nullable ScrapeConfig config, Callback callback) {
-        if (callback == null) return;
-        if (query == null || primaryProvider == null || primary == null) {
-            callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), false));
-            return;
-        }
-        boolean overrideExisting = config != null && config.isOverrideExisting();
-        if (!overrideExisting && !MetadataEnrichmentPolicy.needsSupplement(query, primary)) {
-            callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), false));
-            return;
-        }
-        List<MetadataProvider> secondaries = MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, orderedProviders, allProviders, MetadataEnrichmentPolicy.supplementPriorities(query, primary), config);
-        if (secondaries.isEmpty()) {
-            callback.onResult(new Result(primary, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), MetadataEnrichmentPolicy.needsKeySupplement(query, primary)));
-            return;
-        }
-        AtomicBoolean finished = new AtomicBoolean(false);
-        AtomicReference<MediaMetadata> best = new AtomicReference<>(primary);
-        List<String> failed = Collections.synchronizedList(new ArrayList<>());
-        List<String> attempted = Collections.synchronizedList(new ArrayList<>());
-        List<ProviderOutcome> outcomes = Collections.synchronizedList(new ArrayList<>());
-        AtomicReference<ScheduledFuture<?>> watchdog = new AtomicReference<>();
-        Runnable finish = () -> {
-            if (!finished.compareAndSet(false, true)) return;
-            ScheduledFuture<?> future = watchdog.get();
-            if (future != null) future.cancel(false);
-            MediaMetadata metadata = best.get();
-            List<ProviderOutcome> outcomeCopy;
-            synchronized (outcomes) {
-                outcomeCopy = new ArrayList<>(outcomes);
-            }
-            callback.onResult(new Result(metadata, new ArrayList<>(failed), new ArrayList<>(attempted), outcomeCopy, MetadataEnrichmentPolicy.needsKeySupplement(query, metadata)));
-        };
-        watchdog.set(Task.scheduler().schedule(finish, MetadataEnrichmentPolicy.AGGREGATE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
-        try {
-            tryNext(query, primaryProvider, secondaries, 0, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-        } catch (Exception e) {
-            Log.w(TAG, "启动聚合补位异常: " + primaryProvider.id(), e);
-            finish.run();
-        }
+    static List<MetadataProvider> secondaries(VodQuery query, MetadataProvider primaryProvider, MediaMetadata primary, List<MetadataProvider> orderedProviders, List<MetadataProvider> allProviders, @Nullable ScrapeConfig config) {
+        return MetadataEnrichmentPolicy.secondaryOrder(primaryProvider, orderedProviders, allProviders, MetadataEnrichmentPolicy.supplementPriorities(query, primary), config);
     }
 
-    private static void tryNext(VodQuery query, MetadataProvider primaryProvider, List<MetadataProvider> secondaries, int index, RequestScheduler.Priority priority, SearchInvoker searchInvoker, @Nullable ScrapeConfig config, AtomicReference<MediaMetadata> best, List<String> failed, List<String> attempted, List<ProviderOutcome> outcomes, AtomicBoolean finished, Runnable finish) {
-        if (finished.get()) return;
-        MediaMetadata current = best.get();
-        if (current == null || index >= secondaries.size()) {
-            finish.run();
-            return;
-        }
-        MetadataProvider provider = secondaries.get(index);
-        // 未开启覆盖时保留缺口驱动策略（即便有保存配置，配置也只改变候补集合与顺序）；开启覆盖时遍历全部启用候补
-        boolean overrideExisting = config != null && config.isOverrideExisting();
-        if (!overrideExisting) {
-            boolean keyGap = MetadataEnrichmentPolicy.needsKeySupplement(query, current);
-            boolean stillGap = MetadataEnrichmentPolicy.needsEpisodeStills(query, current);
-            boolean reviewGap = current.getComments().isEmpty();
-            if (!keyGap && !stillGap && !reviewGap) {
-                finish.run();
-                return;
-            }
-            // 关键字段无缺口、只差短评或剧照时，跳过不具备对应能力的来源，避免把聚合时间耗在无谓请求上
-            if (!keyGap) {
-                boolean capable = (!reviewGap || provider.capabilities().contains(MetadataCapability.REVIEWS)) && (!stillGap || provider.capabilities().contains(MetadataCapability.EPISODE_STILLS));
-                if (!capable) {
-                    tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-                    return;
-                }
-            }
-        }
-        recordUnique(attempted, provider.id());
-        AtomicBoolean searchHandled = new AtomicBoolean(false);
-        try {
-            searchInvoker.search(provider, query, priority, outcome -> {
-                if (finished.get() || !searchHandled.compareAndSet(false, true)) return;
-                try {
-                    if (outcome == null) {
-                        tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-                        return;
-                    }
-                    if (outcome.failed) {
-                        recordUnique(failed, provider.id());
-                        addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "聚合搜索失败");
-                    }
-                    MetadataCandidate candidate = outcome.failed ? null : outcome.picked;
-                    if (candidate == null) {
-                        if (!outcome.failed) addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.NO_RESULT, "聚合无匹配候选");
-                        tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-                        return;
-                    }
-                    VodQuery detailQuery = query.withSeason(candidate.season > 0 ? candidate.season : query.season);
-                    AtomicReference<MediaMetadata> detailRef = new AtomicReference<>();
-                    AtomicBoolean detailHandled = new AtomicBoolean(false);
-                    Runnable advance = () -> {
-                        if (finished.get() || !detailHandled.compareAndSet(false, true)) return;
-                        try {
-                            MediaMetadata detail = detailRef.get();
-                            if (detail == null) {
-                                tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-                                return;
-                            }
-                            if (!detail.getImdbId().isEmpty()) ImdbDictionary.remember(detailQuery.title, detailQuery.year, detail.getImdbId());
-                            MediaMetadata before = best.get();
-                            boolean override = config != null && config.isOverrideExisting();
-                            MediaMetadata merged = merge(before, detail, provider, override);
-                            if (merged != before) best.set(merged);
-                            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-                        } catch (Exception e) {
-                            Log.w(TAG, "处理补位详情结果异常: " + provider.id(), e);
-                            addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "聚合详情处理异常");
-                            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-                        }
-                    };
-                    // 能复用新鲜详情缓存时不再发网络请求，供重新聚合与配置切换使用
-                    MediaMetadata cachedDetail = freshCachedDetail(provider, detailQuery, candidate);
-                    if (cachedDetail != null) {
-                        detailRef.set(cachedDetail);
-                        addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.OK, "聚合详情缓存命中");
-                        advance.run();
-                        return;
-                    }
-                    provider.detail(detailQuery, candidate.externalId, priority, new MetadataProvider.DetailCallback() {
-                        @Override
-                        public void onResult(@Nullable MediaMetadata detail, boolean detailFailed) {
-                            if (finished.get()) return;
-                            if (detailFailed || detail == null) {
-                                if (detailFailed) {
-                                    recordUnique(failed, provider.id());
-                                    addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "聚合详情失败");
-                                } else {
-                                    addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.NO_RESULT, "聚合详情无结果");
-                                }
-                                detailRef.set(null);
-                                advance.run();
-                                return;
-                            }
-                            detailRef.set(detail);
-                            if (!provider.hasAsyncEnhancement()) {
-                                addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.OK, "聚合详情成功");
-                                advance.run();
-                            }
-                        }
-
-                        @Override
-                        public void onEnhanced(MediaMetadata enhanced) {
-                            if (finished.get() || enhanced == null) return;
-                            detailRef.set(enhanced);
-                        }
-
-                        @Override
-                        public void onEnhancementFinished() {
-                            if (finished.get()) return;
-                            if (detailRef.get() != null) addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.OK, "聚合详情成功");
-                            advance.run();
-                        }
-                    });
-                } catch (Exception e) {
-                    Log.w(TAG, "补位来源详情请求异常: " + provider.id(), e);
-                    recordUnique(failed, provider.id());
-                    addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "聚合详情调用异常");
-                    tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-                }
-            });
-        } catch (Exception e) {
-            Log.w(TAG, "补位来源搜索异常: " + provider.id(), e);
-            recordUnique(failed, provider.id());
-            addOutcome(outcomes, provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "聚合搜索异常");
-            tryNext(query, primaryProvider, secondaries, index + 1, priority, searchInvoker, config, best, failed, attempted, outcomes, finished, finish);
-        }
-    }
-
-    @Nullable
-    private static MediaMetadata freshCachedDetail(MetadataProvider provider, VodQuery detailQuery, MetadataCandidate candidate) {
-        MetadataCache.CacheEntry entry = MetadataCache.get(MetadataCache.detailKey(provider.id(), candidate.externalId, detailQuery.season));
-        if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
-        return MetadataCache.parseDetail(entry);
-    }
-
-    private static void addOutcome(List<ProviderOutcome> outcomes, String providerId, MetadataSourceDiagnostics.State state, String reason) {
-        if (providerId == null || providerId.isEmpty()) return;
-        synchronized (outcomes) {
-            outcomes.add(new ProviderOutcome(providerId, state, reason));
-        }
-    }
-
-    private static void recordUnique(List<String> list, String value) {
-        if (value == null || value.isEmpty()) return;
-        synchronized (list) {
-            if (!list.contains(value)) list.add(value);
-        }
+    static boolean isOverride(@Nullable ScrapeConfig config) {
+        return config != null && config.isOverrideExisting();
     }
 
     /**
@@ -315,6 +79,7 @@ final class MediaMetadataAggregator {
         return changed ? builder.build() : current;
     }
 
+    /** 仅接收异步增强字段（短评、演员与剧照），不覆盖主来源基础字段与已翻译字段。 */
     static MediaMetadata applyEnhancementOnly(@Nullable MediaMetadata current, @Nullable MediaMetadata enhanced, @Nullable String providerId) {
         if (current == null || enhanced == null) return current;
         String source = isBlank(providerId) ? enhanced.getProvider() : providerId;
@@ -383,11 +148,6 @@ final class MediaMetadataAggregator {
     }
 
     /** 只补缺：主源已有值不覆盖，分集按集号合并只补缺失字段，任一字段变化时追加次源署名。 */
-    static MediaMetadata merge(MediaMetadata primary, MediaMetadata secondary, @Nullable MetadataProvider provider) {
-        return merge(primary, secondary, provider, false);
-    }
-
-    /** 合并候补详情：按覆盖开关决定候补非空字段是否可覆盖当前值；空字段永不覆盖，短评累计、分集按集号补缺。 */
     static MediaMetadata merge(MediaMetadata primary, MediaMetadata secondary, @Nullable MetadataProvider provider, boolean overrideExisting) {
         if (primary == null) return secondary;
         if (secondary == null) return primary;
@@ -428,7 +188,7 @@ final class MediaMetadataAggregator {
         }
 
         if (overrideExisting) {
-            List<CastMember> cast = mergeCast(secondary.getCast(), Collections.emptyList());
+            List<CastMember> cast = mergeCast(secondary.getCast(), new ArrayList<>());
             if (!cast.isEmpty() && !castEquals(cast, primary.getCast())) {
                 builder.cast(cast);
                 setSource(builder, MediaMetadata.FIELD_CAST, source);
@@ -667,7 +427,7 @@ final class MediaMetadataAggregator {
         Set<String> seen = new HashSet<>();
         for (CastMember member : primary) {
             if (member == null) continue;
-            addCastKeys(seen, member);
+            seen.addAll(castKeys(member));
         }
         for (CastMember member : secondary) {
             if (merged.size() >= MAX_CAST) break;
@@ -686,10 +446,6 @@ final class MediaMetadataAggregator {
             merged.add(member);
         }
         return merged;
-    }
-
-    private static void addCastKeys(Set<String> seen, CastMember member) {
-        seen.addAll(castKeys(member));
     }
 
     private static List<String> castKeys(CastMember member) {

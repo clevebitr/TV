@@ -81,7 +81,7 @@ final class BangumiProvider implements MetadataProvider {
                 .header("Accept", "application/json")
                 .post(body)
                 .build();
-        RequestScheduler.get().enqueue(ID, MetadataCache.searchScheduleKey(query.key, keyword), priority, request, (responseBody, failed) -> {
+        RequestScheduler.get().enqueue(ID, MetadataCache.searchScheduleKey(query.searchKey, keyword), priority, request, (responseBody, failed) -> {
             if (failed || responseBody == null) {
                 callback.onResult(Collections.emptyList(), true);
                 return;

@@ -62,7 +62,7 @@ final class DoubanProvider implements MetadataProvider {
     @Override
     public void searchCandidates(VodQuery query, RequestScheduler.Priority priority, CandidatesCallback callback) {
         String keyword = query.searchKeyword();
-        DoubanApi.suggest(keyword, MetadataCache.searchScheduleKey(query.key, keyword), priority, (items, ok) -> {
+        DoubanApi.suggest(keyword, MetadataCache.searchScheduleKey(query.searchKey, keyword), priority, (items, ok) -> {
             if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;

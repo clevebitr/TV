@@ -23,7 +23,7 @@ final class MetadataSearchEngine {
     }
 
     static void search(SearchRequest request) {
-        LoadOperation operation = request.operation;
+        MetadataOperation operation = request.operation;
         MetadataProvider provider = request.provider;
         VodQuery query = request.query;
         SearchMode mode = request.mode;
@@ -96,20 +96,6 @@ final class MetadataSearchEngine {
         }
     }
 
-    /** 候补聚合的搜索委托：以 STRICT 模式复用所属任务的别名解析、缓存与取消状态，已取消时立即回调空结果。 */
-    static void searchForAggregate(LoadOperation operation, MetadataProvider provider, VodQuery query, RequestScheduler.Priority priority, SearchCallback callback) {
-        if (operation.isAborted()) {
-            callback.onResult(emptySearchOutcome(query));
-            return;
-        }
-        AtomicBoolean handled = new AtomicBoolean(false);
-        SearchCallback once = outcome -> {
-            if (!handled.compareAndSet(false, true)) return;
-            callback.onResult(outcome == null ? emptySearchOutcome(query) : outcome);
-        };
-        search(new SearchRequest(operation, operation.aliasResolver, provider, query, priority, SearchMode.STRICT, true, true, once));
-    }
-
     static SearchOutcome emptySearchOutcome(VodQuery query) {
         SearchOutcome outcome = new SearchOutcome();
         outcome.candidates = Collections.emptyList();
@@ -164,7 +150,7 @@ final class MetadataSearchEngine {
     }
 
     private static void onMainSearched(SearchRequest request, SearchRound mainRound, List<MetadataCandidate> mainCandidates, boolean mainFailed) {
-        LoadOperation operation = request.operation;
+        MetadataOperation operation = request.operation;
         MetadataProvider provider = request.provider;
         VodQuery query = request.query;
         SearchMode mode = request.mode;
@@ -208,7 +194,7 @@ final class MetadataSearchEngine {
     }
 
     private static void continueAlias(SearchRequest request, SearchRound mainRound, List<MetadataCandidate> mainCandidates, boolean mainFailed) {
-        LoadOperation operation = request.operation;
+        MetadataOperation operation = request.operation;
         MetadataProvider provider = request.provider;
         VodQuery query = request.query;
         if (operation != null && operation.isAborted()) return;

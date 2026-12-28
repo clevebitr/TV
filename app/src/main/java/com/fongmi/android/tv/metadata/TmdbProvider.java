@@ -76,7 +76,7 @@ final class TmdbProvider implements MetadataProvider {
         }
         String type = "tv".equals(query.mediaType) ? "tv" : "movie";
         String keyword = query.searchKeyword();
-        TmdbApi.search(type, keyword, apiKey, MetadataCache.searchScheduleKey(query.key, keyword), priority, (items, ok) -> {
+        TmdbApi.search(type, keyword, apiKey, MetadataCache.searchScheduleKey(query.searchKey, keyword), priority, (items, ok) -> {
             if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;

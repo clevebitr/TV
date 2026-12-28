@@ -30,12 +30,18 @@ final class VodQuery {
     final boolean aliasSearch;
     final String imdbId;
     final String key;
+    /** 调度器搜索键使用的命名空间，默认与 key 一致；面板会话使用独立前缀避免被条目默认取消误伤。 */
+    final String searchKey;
     /** 站点条目身份（siteKey|vodId|cid），任一缺失为空；用于条目级锁定与映射绑定。 */
     final String itemKey;
     /** 类型名是否非空：区分完整 Vod 查询与历史记录弱查询。 */
     final boolean typeKnown;
 
     private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias, boolean aliasSearch, String imdbId, String itemKey, boolean typeKnown) {
+        this(title, typeName, area, year, mediaType, anime, season, alias, aliasSearch, imdbId, itemKey, typeKnown, null);
+    }
+
+    private VodQuery(String title, String typeName, String area, int year, String mediaType, boolean anime, int season, String alias, boolean aliasSearch, String imdbId, String itemKey, boolean typeKnown, String searchKey) {
         this.title = title;
         this.normalizedTitle = TitleMatcher.normalize(title);
         this.searchTitle = TitleMatcher.searchTitle(title);
@@ -50,6 +56,7 @@ final class VodQuery {
         this.aliasSearch = aliasSearch;
         this.imdbId = imdbId == null ? "" : imdbId.trim().toLowerCase(Locale.ROOT);
         this.key = mediaType + ":" + normalizedTitle + ":" + year + ":" + TitleMatcher.regionKey(area) + ":" + season;
+        this.searchKey = searchKey == null || searchKey.isEmpty() ? this.key : searchKey;
         this.itemKey = itemKey == null ? "" : itemKey;
         this.typeKnown = typeKnown;
     }
@@ -88,20 +95,26 @@ final class VodQuery {
     VodQuery withAlias(String value) {
         String text = value == null ? "" : value.trim();
         if (text.isEmpty() || (aliasSearch && text.equals(alias))) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, text, true, imdbId, itemKey, typeKnown);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, text, true, imdbId, itemKey, typeKnown, searchKey);
     }
 
     /** 换成本次命中的季号，供详情请求按季拉取。 */
     VodQuery withSeason(int value) {
         if (value <= 0 || value == season) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias, aliasSearch, imdbId, itemKey, typeKnown);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias, aliasSearch, imdbId, itemKey, typeKnown, searchKey);
     }
 
     /** 带上预处理得到的 IMDb 编号，供依赖 IMDb 的 fetcher 直接请求详情。 */
     VodQuery withImdbId(String value) {
         String id = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
         if (id.isEmpty() || id.equals(imdbId)) return this;
-        return new VodQuery(title, typeName, area, year, mediaType, anime, season, alias, aliasSearch, id, itemKey, typeKnown);
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, alias, aliasSearch, id, itemKey, typeKnown, searchKey);
+    }
+
+    /** 面板会话的独立搜索命名空间：缓存与诊断仍沿用原 key，仅调度键前缀隔离。 */
+    VodQuery forSearchScope(String scope) {
+        String prefix = scope == null || scope.isEmpty() ? "" : scope;
+        return new VodQuery(title, typeName, area, year, mediaType, anime, season, alias, aliasSearch, imdbId, itemKey, typeKnown, prefix + key);
     }
 
     /** 主语言关键词：清洗后的片名，清洗为空时回退原始标题。 */
