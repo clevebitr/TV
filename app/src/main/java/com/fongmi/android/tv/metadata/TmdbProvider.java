@@ -74,20 +74,39 @@ final class TmdbProvider implements MetadataProvider {
             callback.onResult(Collections.emptyList(), true);
             return;
         }
-        String type = "tv".equals(query.mediaType) ? "tv" : "movie";
+        // 弱查询（站点分类缺失）走 multi 搜索，类型由 TMDB 结果决定，避免默认按电影误判
+        String type = !query.typeKnown ? "multi" : ("tv".equals(query.mediaType) ? "tv" : "movie");
+        if (!query.imdbId.isEmpty()) {
+            TmdbApi.findByImdb(query.imdbId, apiKey, "find-imdb:" + query.imdbId, priority, (items, ok) -> {
+                if (ok && items != null && !items.isEmpty()) {
+                    deliverCandidates(query, type, items, callback);
+                    return;
+                }
+                searchByKeyword(query, type, apiKey, priority, callback);
+            });
+            return;
+        }
+        searchByKeyword(query, type, apiKey, priority, callback);
+    }
+
+    private void searchByKeyword(VodQuery query, String type, String apiKey, RequestScheduler.Priority priority, CandidatesCallback callback) {
         String keyword = query.searchKeyword();
         TmdbApi.search(type, keyword, apiKey, MetadataCache.searchScheduleKey(query.searchKey, keyword), priority, (items, ok) -> {
             if (!ok) {
                 callback.onResult(Collections.emptyList(), true);
                 return;
             }
-            try {
-                callback.onResult(parseCandidates(query, type, items), false);
-            } catch (Exception e) {
-                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
-                callback.onResult(Collections.emptyList(), true);
-            }
+            deliverCandidates(query, type, items, callback);
         });
+    }
+
+    private void deliverCandidates(VodQuery query, String type, List<TmdbApi.SearchItem> items, CandidatesCallback callback) {
+        try {
+            callback.onResult(parseCandidates(query, type, items), false);
+        } catch (Exception e) {
+            Log.w(TAG, "解析搜索候选失败: " + query.key, e);
+            callback.onResult(Collections.emptyList(), true);
+        }
     }
 
     @Override
@@ -225,7 +244,11 @@ final class TmdbProvider implements MetadataProvider {
         List<MetadataCandidate> candidates = new ArrayList<>();
         for (TmdbApi.SearchItem item : items) {
             if (item.id.isEmpty()) continue;
-            candidates.add(MetadataCandidate.of(query, ID, item.id, type, item.title, item.originalTitle, item.year, item.area));
+            String candidateType = "multi".equals(type) ? item.mediaType : type;
+            if (!"movie".equals(candidateType) && !"tv".equals(candidateType)) continue;
+            MetadataCandidate candidate = MetadataCandidate.of(query, ID, item.id, candidateType, item.title, item.originalTitle, item.year, item.area);
+            if (!item.imdbId.isEmpty()) candidate.imdbId = item.imdbId;
+            candidates.add(candidate);
         }
         return candidates;
     }

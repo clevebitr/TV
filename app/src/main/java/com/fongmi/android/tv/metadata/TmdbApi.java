@@ -33,14 +33,21 @@ final class TmdbApi {
         final String originalTitle;
         final int year;
         final String area;
+        /** 通过 IMDb 直查命中的编号；普通标题搜索为空串。 */
+        final String imdbId;
 
         SearchItem(String id, String mediaType, String title, String originalTitle, int year, String area) {
+            this(id, mediaType, title, originalTitle, year, area, "");
+        }
+
+        SearchItem(String id, String mediaType, String title, String originalTitle, int year, String area, String imdbId) {
             this.id = id;
             this.mediaType = mediaType;
             this.title = title;
             this.originalTitle = originalTitle;
             this.year = year;
             this.area = area;
+            this.imdbId = imdbId == null ? "" : imdbId;
         }
     }
 
@@ -84,6 +91,67 @@ final class TmdbApi {
             }
             callback.onResult(items, true);
         });
+    }
+
+    /** 通过 IMDb 编号直查 TMDB 条目：解析 movie_results 与 tv_results，命中项携带 imdbId。 */
+    static void findByImdb(String imdbId, String apiKey, String schedulerKey, RequestScheduler.Priority priority, SearchCallback callback) {
+        if (apiKey == null || apiKey.isEmpty() || imdbId == null || imdbId.isEmpty()) {
+            callback.onResult(Collections.emptyList(), false);
+            return;
+        }
+        HttpUrl base = HttpUrl.parse(BASE + "/find/" + imdbId);
+        if (base == null) {
+            callback.onResult(Collections.emptyList(), false);
+            return;
+        }
+        HttpUrl url = base.newBuilder()
+                .addQueryParameter("api_key", apiKey)
+                .addQueryParameter("language", "zh-CN")
+                .addQueryParameter("external_source", "imdb_id")
+                .build();
+        Request request = new Request.Builder().url(url).header("Accept", "application/json").build();
+        RequestScheduler.get().enqueue(ID, schedulerKey, priority, request, (body, failed) -> {
+            if (failed || body == null) {
+                callback.onResult(Collections.emptyList(), false);
+                return;
+            }
+            try {
+                callback.onResult(parseFindResults(body, imdbId), true);
+            } catch (Exception e) {
+                Log.w(TAG, "解析 TMDB IMDb 直查失败: " + schedulerKey, e);
+                callback.onResult(Collections.emptyList(), false);
+            }
+        });
+    }
+
+    private static List<SearchItem> parseFindResults(String body, String imdbId) {
+        JsonObject root = JsonSupport.parseObject(body);
+        if (root == null) return Collections.emptyList();
+        List<SearchItem> items = new ArrayList<>();
+        appendFindItems(items, JsonSupport.arr(root, "movie_results"), "movie", imdbId);
+        appendFindItems(items, JsonSupport.arr(root, "tv_results"), "tv", imdbId);
+        return items;
+    }
+
+    private static void appendFindItems(List<SearchItem> items, JsonArray array, String mediaType, String imdbId) {
+        if (array == null) return;
+        boolean tv = "tv".equals(mediaType);
+        for (JsonElement element : array) {
+            if (element == null || !element.isJsonObject()) continue;
+            JsonObject item = element.getAsJsonObject();
+            String id = JsonSupport.str(item, "id");
+            if (id.isEmpty()) continue;
+            String title = tv ? JsonSupport.str(item, "name") : JsonSupport.str(item, "title");
+            String originalTitle = tv ? JsonSupport.str(item, "original_name") : JsonSupport.str(item, "original_title");
+            String date = tv ? JsonSupport.str(item, "first_air_date") : JsonSupport.str(item, "release_date");
+            String area = "";
+            JsonArray countries = JsonSupport.arr(item, "origin_country");
+            if (countries != null && countries.size() > 0) {
+                String code = countries.get(0).isJsonNull() ? "" : countries.get(0).getAsString();
+                area = TitleMatcher.countryName(code);
+            }
+            items.add(new SearchItem(id, mediaType, title, originalTitle, TitleMatcher.parseYear(date), area, imdbId));
+        }
     }
 
     /** 请求条目详情 external_ids 并取 IMDb 编号；HTTP/解析失败 ok=false，成功但无编号为空串 ok=true。 */

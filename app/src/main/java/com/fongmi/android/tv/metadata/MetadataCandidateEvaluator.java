@@ -34,8 +34,13 @@ final class MetadataCandidateEvaluator {
     /** 年份容差：动画与综艺放宽到 2 年，其余允许 1 年误差；任一方年份未知不否决。 */
     static boolean isYearCompatible(@Nullable VodQuery query, @Nullable MetadataCandidate candidate) {
         if (query == null || candidate == null) return true;
-        if (query.year <= 0 || candidate.year <= 0) return true;
-        return Math.abs(query.year - candidate.year) <= yearTolerance(query);
+        return isYearValueCompatible(query, candidate.year);
+    }
+
+    /** 详情/候选年份与查询年份兼容性判断，主链准入与详情返回后校验共用。 */
+    static boolean isYearValueCompatible(@Nullable VodQuery query, int year) {
+        if (query == null || query.year <= 0 || year <= 0) return true;
+        return Math.abs(query.year - year) <= yearTolerance(query);
     }
 
     private static int yearTolerance(VodQuery query) {
@@ -48,8 +53,13 @@ final class MetadataCandidateEvaluator {
     /** 季号冲突校验：候选标题解析出的季号未知（0）时不否决。 */
     static boolean isSeasonCompatible(@Nullable VodQuery query, @Nullable MetadataCandidate candidate) {
         if (query == null || candidate == null) return true;
-        if (query.season <= 0 || candidate.titleSeason <= 0) return true;
-        return query.season == candidate.titleSeason;
+        if (candidate.titleSeason <= 0) return true;
+        return isSeasonValueCompatible(query, candidate.titleSeason);
+    }
+
+    static boolean isSeasonValueCompatible(@Nullable VodQuery query, int season) {
+        if (query == null || query.season <= 0 || season <= 0) return true;
+        return query.season == season;
     }
 
     /** 媒体类型冲突校验：仅在查询类型已知（站点分类有效）且双方类型都明确时生效。 */

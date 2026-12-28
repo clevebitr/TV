@@ -2,6 +2,8 @@ package com.fongmi.android.tv.metadata;
 
 import android.util.Log;
 
+import androidx.annotation.Nullable;
+
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.Site;
@@ -102,6 +104,13 @@ final class VodQuery {
     VodQuery withSeason(int value) {
         if (value <= 0 || value == season) return this;
         return new VodQuery(title, typeName, area, year, mediaType, anime, value, alias, aliasSearch, imdbId, itemKey, typeKnown, searchKey);
+    }
+
+    /** 换成本次命中的媒体类型，供弱查询命中剧集候选时使用正确详情端点。 */
+    VodQuery withMediaType(@Nullable String value) {
+        String type = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+        if (type.isEmpty() || type.equals(mediaType)) return this;
+        return new VodQuery(title, typeName, area, year, type, anime, season, alias, aliasSearch, imdbId, itemKey, typeKnown, searchKey);
     }
 
     /** 带上预处理得到的 IMDb 编号，供依赖 IMDb 的 fetcher 直接请求详情。 */

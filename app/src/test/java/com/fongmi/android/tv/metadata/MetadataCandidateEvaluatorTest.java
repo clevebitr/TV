@@ -130,6 +130,29 @@ public class MetadataCandidateEvaluatorTest {
     }
 
     @Test
+    public void weakQueryAllowsCrossTypeCandidates() throws Exception {
+        VodQuery query = query("三体", "movie", false, 2023, 0, false, "");
+        MetadataCandidate tv = candidate("1", "三体", 0, 2023, "tv", 100, 1.0);
+        assertTrue(MetadataCandidateEvaluator.isCandidateAdmissible(query, tv));
+    }
+
+    @Test
+    public void manualItemBindingBypassesTypeConflict() throws Exception {
+        VodQuery query = query("三体", "tv", true, 2023, 0, false, "");
+        MetadataCandidate binding = candidate("1", "三体", 0, 2023, "movie", 0, 0);
+        binding.manual = true;
+        assertTrue(MetadataCandidateEvaluator.acceptItemBinding(query, binding));
+    }
+
+    @Test
+    public void detailYearValidationUsesSameTolerance() throws Exception {
+        VodQuery anime = query("进击的巨人", "tv", true, 2013, 0, true, "");
+        VodQuery movie = query("流浪地球", "movie", true, 2019, 0, false, "");
+        assertTrue(MetadataCandidateEvaluator.isYearValueCompatible(anime, 2015));
+        assertFalse(MetadataCandidateEvaluator.isYearValueCompatible(movie, 2015));
+    }
+
+    @Test
     public void panelDisplayMarksHardConstraintViolationLow() throws Exception {
         VodQuery query = query("庆余年 第二季", "tv", true, 2024, 2, false, "");
         MetadataCandidate conflict = candidate("1", "庆余年 第三季", 3, 2024, "tv", 100, 1.0);

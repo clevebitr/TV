@@ -46,7 +46,7 @@ final class MetadataCache {
 
     private static final int L1_MAX = 128;
     /** 已升级版本遗留的旧键前缀：冷启动清理时一次性删除，避免缓存表永久膨胀。 */
-    private static final String[] STALE_PREFIXES = {"detail:v9:", "search:v4:", "search:v5:", "miss:v5:", "map:v3:", "map:v4:", "itemmap:v1:", "itemmap:v2:", "alias:v3:", "preferred:"};
+    private static final String[] STALE_PREFIXES = {"detail:v9:", "search:v4:", "search:v5:", "miss:v5:", "map:v3:", "map:v4:", "itemmap:v1:", "itemmap:v2:", "alias:v3:", "alias:v4:", "preferred:"};
     private static volatile Map<String, CacheEntry> l1;
 
     private MetadataCache() {
@@ -120,26 +120,28 @@ final class MetadataCache {
         return "stills-miss:v1:" + provider + ":" + queryKey;
     }
 
-    /** 别名缓存版本：年份化别名键启用后递增，旧缓存自动失效。 */
-    static final String ALIAS_VERSION = "v4";
+    /** 别名缓存版本：别名键加入媒体类型后递增，旧缓存自动失效。 */
+    static final String ALIAS_VERSION = "v5";
 
-    /** 归一化后为空（如纯符号片名）时返回 null，同一标题不同年份使用不同别名键。 */
-    static String aliasKey(String title, String direction, int year) {
+    /** 归一化后为空（如纯符号片名）时返回 null，别名键包含方向、年份与媒体类型，避免同名电影/剧集串用译名。 */
+    static String aliasKey(String title, String direction, int year, @Nullable String mediaType) {
         String normalized = TitleMatcher.normalize(title);
-        return normalized.isEmpty() ? null : "alias:" + ALIAS_VERSION + ":" + direction + ":" + normalized + ":" + Math.max(0, year);
+        if (normalized.isEmpty()) return null;
+        String type = mediaType == null ? "" : mediaType.trim().toLowerCase(java.util.Locale.ROOT);
+        return "alias:" + ALIAS_VERSION + ":" + direction + ":" + normalized + ":" + Math.max(0, year) + ":" + type;
     }
 
     /** 已缓存的译名；未命中返回 null，命中但解析失败返回空串。 */
-    static String getAlias(String title, String direction, int year) {
-        String key = aliasKey(title, direction, year);
+    static String getAlias(String title, String direction, int year, @Nullable String mediaType) {
+        String key = aliasKey(title, direction, year, mediaType);
         if (key == null) return null;
         CacheEntry entry = get(key);
         if (entry == null || !entry.isFresh(System.currentTimeMillis())) return null;
         return entry.payloadJson == null ? "" : entry.payloadJson;
     }
 
-    static void putAlias(String title, String direction, int year, String alias) {
-        String key = aliasKey(title, direction, year);
+    static void putAlias(String title, String direction, int year, @Nullable String mediaType, String alias) {
+        String key = aliasKey(title, direction, year, mediaType);
         if (key == null) return;
         String value = alias == null ? "" : alias.trim();
         long now = System.currentTimeMillis();

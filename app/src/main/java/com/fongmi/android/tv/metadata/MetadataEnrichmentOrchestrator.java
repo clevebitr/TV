@@ -301,6 +301,11 @@ final class MetadataEnrichmentOrchestrator {
             postEmpty(callback);
             return;
         }
+        if (query.imdbId.isEmpty()) {
+            // ISBN/备注未提供编号时复用已解析的 IMDb 缓存，便于 TMDB/OMDb 直接按编号查找
+            String cachedImdb = MetadataCache.getImdbId(query.title, query.year);
+            if (cachedImdb != null && !cachedImdb.isEmpty()) query = query.withImdbId(cachedImdb);
+        }
         MetadataOperation.Listener listener = new MetadataOperation.Listener(callback, tag);
         MetadataOperation operation;
         MetadataOperation discarded = null;

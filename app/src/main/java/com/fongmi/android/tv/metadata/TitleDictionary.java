@@ -125,7 +125,7 @@ public final class TitleDictionary {
     }
 
     private static void start(String keyword, Direction direction, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
-        String cached = MetadataCache.getAlias(keyword, direction.cacheDirection, year);
+        String cached = MetadataCache.getAlias(keyword, direction.cacheDirection, year, mediaType);
         if (cached != null) {
             callback.onResult(cached);
             return;
@@ -140,22 +140,22 @@ public final class TitleDictionary {
     private static void startForward(String keyword, String target, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
         resolveDouban(target, false, year, priority, (english, doubanOk) -> {
             if (!english.isEmpty()) {
-                cache(keyword, Direction.FORWARD, year, english, callback);
+                cache(keyword, Direction.FORWARD, year, mediaType, english, callback);
                 return;
             }
             WikidataTitle.resolve(target, priority, (wikidata, wikidataOk) -> {
                 if (!wikidata.isEmpty()) {
-                    cache(keyword, Direction.FORWARD, year, wikidata, callback);
+                    cache(keyword, Direction.FORWARD, year, mediaType, wikidata, callback);
                     return;
                 }
                 resolveTmdb(target, false, year, mediaType, priority, (tmdb, tmdbOk) -> {
                     if (!tmdb.isEmpty()) {
-                        cache(keyword, Direction.FORWARD, year, tmdb, callback);
+                        cache(keyword, Direction.FORWARD, year, mediaType, tmdb, callback);
                         return;
                     }
                     // 只有确实走完解析链且各源 HTTP 成功、确实无译名时才写空结果负缓存；
                     // 请求失败或未配置 TMDB Key 都不写，避免把网络问题按失败结果缓存 6 小时
-                    if (doubanOk && wikidataOk && tmdbOk) putEmptyAlias(keyword, Direction.FORWARD, year);
+                    if (doubanOk && wikidataOk && tmdbOk) putEmptyAlias(keyword, Direction.FORWARD, year, mediaType);
                     callback.onResult("");
                 });
             });
@@ -165,39 +165,39 @@ public final class TitleDictionary {
     private static void startReverse(String keyword, String target, int year, String mediaType, RequestScheduler.Priority priority, Callback callback) {
         WikidataTitle.resolveReverse(target, priority, (wikidata, wikidataOk) -> {
             if (isValidReverseAlias(keyword, wikidata)) {
-                cache(keyword, Direction.REVERSE, year, wikidata, callback);
+                cache(keyword, Direction.REVERSE, year, mediaType, wikidata, callback);
                 return;
             }
             resolveTmdb(target, true, year, mediaType, priority, (tmdb, tmdbOk) -> {
                 if (isValidReverseAlias(keyword, tmdb)) {
-                    cache(keyword, Direction.REVERSE, year, tmdb, callback);
+                    cache(keyword, Direction.REVERSE, year, mediaType, tmdb, callback);
                     return;
                 }
                 resolveDouban(target, true, year, priority, (douban, doubanOk) -> {
                     if (isValidReverseAlias(keyword, douban)) {
-                        cache(keyword, Direction.REVERSE, year, douban, callback);
+                        cache(keyword, Direction.REVERSE, year, mediaType, douban, callback);
                         return;
                     }
                     // 与正向一致：仅各源 HTTP 成功且确认无可用中文别名时才写空结果负缓存
-                    if (wikidataOk && tmdbOk && doubanOk) putEmptyAlias(keyword, Direction.REVERSE, year);
+                    if (wikidataOk && tmdbOk && doubanOk) putEmptyAlias(keyword, Direction.REVERSE, year, mediaType);
                     callback.onResult("");
                 });
             });
         });
     }
 
-    private static void putEmptyAlias(String keyword, Direction direction, int year) {
+    private static void putEmptyAlias(String keyword, Direction direction, int year, String mediaType) {
         try {
-            MetadataCache.putAlias(keyword, direction.cacheDirection, year, "");
+            MetadataCache.putAlias(keyword, direction.cacheDirection, year, mediaType, "");
         } catch (Exception e) {
             Log.w(TAG, "写入译名空结果缓存失败: " + keyword, e);
         }
     }
 
-    private static void cache(String keyword, Direction direction, int year, String alias, Callback callback) {
+    private static void cache(String keyword, Direction direction, int year, String mediaType, String alias, Callback callback) {
         String value = alias == null ? "" : alias.trim();
         try {
-            MetadataCache.putAlias(keyword, direction.cacheDirection, year, value);
+            MetadataCache.putAlias(keyword, direction.cacheDirection, year, mediaType, value);
         } catch (Exception e) {
             Log.w(TAG, "写入译名缓存失败: " + keyword, e);
         }
@@ -271,7 +271,7 @@ public final class TitleDictionary {
                 return;
             }
             try {
-                source.onResult(reverse ? pickTmdbChineseAlias(keyword, year, mediaType, items) : pickTmdbAlias(year, mediaType, items), true);
+                source.onResult(reverse ? pickTmdbChineseAlias(keyword, year, mediaType, items) : pickTmdbAlias(keyword, year, mediaType, items), true);
             } catch (Exception e) {
                 Log.w(TAG, "解析 TMDB 译名失败: " + keyword, e);
                 source.onResult("", false);
@@ -279,29 +279,35 @@ public final class TitleDictionary {
         });
     }
 
-    private static String pickTmdbAlias(int queryYear, String queryMediaType, List<TmdbApi.SearchItem> items) {
+    /** 正向取 TMDB 原名：类型/年份过滤后还要求标题相似度达标，避免同名不同作品误取别名。 */
+    private static String pickTmdbAlias(String keyword, int queryYear, String queryMediaType, List<TmdbApi.SearchItem> items) {
+        String normalized = TitleMatcher.normalize(keyword);
+        String bestAlias = "";
+        double bestScore = 0.8;
         for (TmdbApi.SearchItem item : items) {
             if (!matchesMediaType(queryMediaType, item.mediaType)) continue;
             if (yearConflict(queryYear, item.year)) continue;
             String alias = item.originalTitle;
-            if (!alias.isEmpty() && MetadataUtil.hasAliasScript(alias)) return alias;
+            if (alias.isEmpty() || !MetadataUtil.hasAliasScript(alias)) continue;
+            double score = Math.max(
+                    TitleMatcher.similarity(normalized, TitleMatcher.normalize(item.title)),
+                    TitleMatcher.similarity(normalized, TitleMatcher.normalize(alias)));
+            if (score < bestScore) continue;
+            bestScore = score;
+            bestAlias = alias;
         }
-        return "";
+        return bestAlias;
     }
 
-    /** 反向取 TMDB zh-CN 结果里的中文片名：按类型与年份过滤，首条兼容结果可直接采用，其余需原名高度一致。 */
+    /** 反向取 TMDB zh-CN 结果里的中文片名：类型与年份过滤后仍需原名/标题与原关键词高度一致。 */
     private static String pickTmdbChineseAlias(String keyword, int queryYear, String queryMediaType, List<TmdbApi.SearchItem> items) {
         String normalized = TitleMatcher.normalize(keyword);
         if (normalized.isEmpty()) return "";
-        boolean firstCompatible = true;
         for (TmdbApi.SearchItem item : items) {
             if (!matchesMediaType(queryMediaType, item.mediaType)) continue;
             if (yearConflict(queryYear, item.year)) continue;
-            boolean first = firstCompatible;
-            firstCompatible = false;
             String title = item.title;
             if (!isPureChineseAlias(title)) continue;
-            if (first) return title;
             String original = item.originalTitle;
             String comparable = original.isEmpty() ? title : original;
             double score = TitleMatcher.similarity(normalized, TitleMatcher.normalize(comparable));

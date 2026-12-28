@@ -451,7 +451,7 @@ final class MetadataScrapeChain {
             return;
         }
         boolean hadCached = cached != null;
-        VodQuery detailQuery = op.query.withSeason(season);
+        VodQuery detailQuery = detailQueryFor(op.query, task.mapping, season);
         AtomicBoolean detailReady = new AtomicBoolean();
         runDetail(provider, detailQuery, task.mapping.externalId, provider.hasAsyncEnhancement(), new DetailOutcome() {
             @Override
@@ -483,6 +483,13 @@ final class MetadataScrapeChain {
                 finishWithoutResult();
                 return;
             }
+            MetadataCache.putMiss(provider.id(), op.query.key, round.direction, round.keyword);
+            if (hadCached) completeFromCache();
+            else searchProvider(task.providers, task.index + 1);
+            return;
+        }
+        if (!task.mapping.manual && !task.locked && detailConflicts(op.query, metadata)) {
+            markFailure(provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "详情年份与查询不符");
             MetadataCache.putMiss(provider.id(), op.query.key, round.direction, round.keyword);
             if (hadCached) completeFromCache();
             else searchProvider(task.providers, task.index + 1);
@@ -624,7 +631,7 @@ final class MetadataScrapeChain {
                         runAggregate(ctx, index + 1);
                         return;
                     }
-                    VodQuery detailQuery = op.query.withSeason(candidate.season > 0 ? candidate.season : op.query.season);
+                    VodQuery detailQuery = detailQueryFor(op.query, candidate, candidate.season > 0 ? candidate.season : op.query.season);
                     MediaMetadata cachedDetail = lookup.freshCachedDetail(provider, detailQuery, candidate);
                     if (cachedDetail != null) {
                         markSuccess(provider.id(), "聚合详情缓存命中");
@@ -786,7 +793,7 @@ final class MetadataScrapeChain {
 
     private void fetchStillsDetail(StillsContext ctx, MetadataProvider provider, MetadataCandidate mapping, int index) {
         if (aborted() || ctx.finished.get()) return;
-        VodQuery detailQuery = ctx.detailQuery.withSeason(mapping.season > 0 ? mapping.season : ctx.detailQuery.season);
+        VodQuery detailQuery = detailQueryFor(ctx.detailQuery, mapping, mapping.season > 0 ? mapping.season : ctx.detailQuery.season);
         collectDetail(provider, detailQuery, mapping.externalId, false, null, (detail, failed) -> {
             if (aborted() || ctx.finished.get()) return;
             if (detail == null) {
@@ -1001,7 +1008,7 @@ final class MetadataScrapeChain {
             return;
         }
         int season = effectiveSeason(query, mapping);
-        VodQuery detailQuery = query.withSeason(season);
+        VodQuery detailQuery = detailQueryFor(query, mapping, season);
         lookup.deleteProviderDetailCaches(query, provider, mapping, mapping.externalId);
         setDraft(baseline);
         collectDetail(provider, detailQuery, mapping.externalId, true, baseline, (merged, failed) -> {
@@ -1018,7 +1025,7 @@ final class MetadataScrapeChain {
 
     private void retryFetchDetail(MetadataProvider provider, VodQuery query, MetadataCandidate mapping, RetryDetailCallback callback) {
         int season = effectiveSeason(query, mapping);
-        VodQuery detailQuery = query.withSeason(season);
+        VodQuery detailQuery = detailQueryFor(query, mapping, season);
         collectDetail(provider, detailQuery, mapping.externalId, false, null, (detail, failed) -> {
             if (aborted()) return;
             callback.onResult(detail);
@@ -1078,7 +1085,7 @@ final class MetadataScrapeChain {
                 ? MediaMetadataAggregator.tagFieldSources(detail, provider.id())
                 : MediaMetadataAggregator.ensureFieldSources(detail, provider.id()), mapping);
         if (isBlank(mapping.imdbId) && !isBlank(tagged.getImdbId())) mapping.imdbId = tagged.getImdbId();
-        VodQuery detailQuery = query.withSeason(season);
+        VodQuery detailQuery = detailQueryFor(query, mapping, season);
         rememberImdb(detailQuery, tagged);
         if (primaryRole) {
             MetadataCandidate lock = MetadataCache.getLockCandidate(query);
@@ -1152,7 +1159,7 @@ final class MetadataScrapeChain {
             candidate.manual = true;
             candidate.season = query.season > 0 ? query.season : candidate.season;
             int season = effectiveSeason(query, candidate);
-            VodQuery detailQuery = query.withSeason(season);
+            VodQuery detailQuery = detailQueryFor(query, candidate, season);
             MediaMetadata cached = lookup.freshCachedDetail(provider, detailQuery, candidate);
             if (cached != null) {
                 onSetPrimaryDetail(provider, candidate, detailQuery, cached, false);
@@ -1258,6 +1265,20 @@ final class MetadataScrapeChain {
     private static int effectiveSeason(VodQuery query, @Nullable MetadataCandidate mapping) {
         if (mapping != null && mapping.season > 0) return mapping.season;
         return query == null ? 0 : query.season;
+    }
+
+    /** 详情查询使用的季号与媒体类型：弱查询命中剧集候选时按候选类型请求对应详情端点。 */
+    private static VodQuery detailQueryFor(VodQuery query, @Nullable MetadataCandidate mapping, int season) {
+        VodQuery detailQuery = query.withSeason(season);
+        if (mapping != null) detailQuery = detailQuery.withMediaType(mapping.mediaType);
+        return detailQuery;
+    }
+
+    /** 详情返回后的反向校验：非手动匹配且站点年份已知时，详情年份超容差视为错配。 */
+    private static boolean detailConflicts(VodQuery query, MediaMetadata metadata) {
+        if (query == null || metadata == null) return false;
+        int detailYear = TitleMatcher.parseYear(metadata.getYear());
+        return !MetadataCandidateEvaluator.isYearValueCompatible(query, detailYear);
     }
 
     private static List<MetadataProvider> moveToFront(List<MetadataProvider> providers, MetadataProvider target) {
