@@ -62,8 +62,11 @@
 - `MetadataDetailSession.start(provider, query, externalId, priority, awaitEnhancement, timeout, listener)`：
   结果单次投递；声明等待异步增强且基础结果成功时，`onEnhancementFinished` 保证只回调一次（来源漏回调由看门狗兜底）。
 - 主链、候补聚合、剧照回退与面板重试全部经该会话调用详情，不再各自编写回调转发与看门狗。
-- `MetadataScrapeChain` 固定阶段 `BINDING → SEARCH → DETAIL → ENHANCE → AGGREGATE → TRANSLATE → STILLS → COMMIT`；
-  `MetadataEnrichmentOrchestrator` 只管理操作注册表、会话标签取消、回调投递、候选面板与刮削状态快照。
+- `MetadataScrapeChain` 固定阶段 `BINDING → SEARCH → DETAIL → ENHANCE → AGGREGATE → TRANSLATE → STILLS → COMMIT`，
+  阶段推进写入 `MetadataOperation.Phase`；详情与异步增强由 `collectDetail` 统一收集，面板搜索由 `searchScrape` 统一兜底，
+  主来源写入与最终发布分别走 `applyPrimaryResult`、`finalizeScrapeResult`/`publishResult`。
+- `MetadataEnrichmentOrchestrator` 只管理来源注册、操作注册表与会话标签取消、回调投递、候选面板与状态快照入口；
+  `MetadataCacheLookup` 集中缓存绑定解析与清理，`MetadataScrapeStateProjector` 装配 `ScrapeState`。
 - `MediaMetadataAggregator` 仅保留字段合并、增强合并、字段来源标注与分集/演员/短评去重等纯函数，不发请求不持状态。
 
 ### 约束

@@ -61,13 +61,17 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 - `MetadataSearchEngine` 负责双语搜索与轮次口径；`MetadataCandidateEvaluator` 负责准入与选优；
   `MetadataCache` 统一缓存键、条目配置与条目绑定；`MetadataUtil`/`JsonSupport` 提供共享小工具与 JSON 薄封装；
   `TitleMatcher` 统一标题归一化、评分、国家名与汉字判断；`MetadataHttp` 集中 UA 与版本号。
-- `MetadataEnrichmentOrchestrator` 只负责来源注册、操作注册表与令牌、回调投递、候选面板入口、缓存清理与
-  `ScrapeState` 装配；`MetadataOperation` 持有单次操作状态与监听器，`AliasResolver` 负责单次任务内别名 single-flight，
+- `MetadataEnrichmentOrchestrator` 只负责来源注册、操作注册表与会话取消、回调投递、候选面板入口与状态快照入口；
+  `MetadataCacheLookup` 负责锁定/映射/详情绑定解析与条目缓存清理；`MetadataScrapeStateProjector` 负责装配 `ScrapeState`；
+  `MetadataOperation` 持有单次操作状态、监听器与当前阶段枚举，`AliasResolver` 负责单次任务内别名 single-flight，
   `MetadataCandidatePanel` 负责候选面板会话。
 - `MetadataScrapeChain` 是唯一执行链，固定阶段顺序：
   `BINDING`（锁定/条目映射/映射详情命中）→ `SEARCH`（按主源顺序串行搜索）→ `DETAIL`（详情）→
   `ENHANCE`（异步增强）→ `AGGREGATE`（候补源顺序补位）→ `TRANSLATE`（译文）→ `STILLS`（分集剧照回退）→
-  `COMMIT`（单点写缓存与回调）。
+  `COMMIT`（单点写缓存与回调）；每次推进同步写入 `MetadataOperation.Phase` 便于定位。
+- 面板来源搜索统一由 `searchScrape` 处理候选/失败/无结果诊断；详情与异步增强统一由 `collectDetail`
+  （基于 `MetadataDetailSession`）收集最终结果；主来源结果统一由 `applyPrimaryResult` 落盘投递；
+  最终发布统一走 `finalizeScrapeResult`（翻译后 `publishResult`）。
 - 所有阶段回调先校验操作令牌（`cancelled`/`completed`）；草稿合并、详情缓存写入与结果投递只在
   `commitDraft`/`publishMain` 单点完成，缓存写入在操作锁内按版本顺序执行，避免并发写回乱序。
 - `MetadataDetailSession` 统一 `provider.detail` 调用：结果单次投递、增强回调转发、增强看门狗兜底；
@@ -77,8 +81,7 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 ### 数据源与匹配
 
 - 主源顺序（`MetadataEnrichmentPolicy.primaryOrder`）：动画 `Bangumi → AniList → TMDB → OMDb → 豆瓣 → Wikidata`；
-  剧集 `TMDB → OMDb → TVmaze → 豆瓣 → Bangumi → Wikidata`；电影 `TMDB → OMDb → 豆瓣 → Wikidata`；
-  指定源重试成功写入的 `preferred` 只前移顺序不锁定来源。
+  剧集 `TMDB → OMDb → TVmaze → 豆瓣 → Bangumi → Wikidata`；电影 `TMDB → OMDb → 豆瓣 → Wikidata`。
 - 能力声明：TMDB（需 Key）含短评、剧照与 IMDb；OMDb（需 Key）仅 IMDb 与详情；豆瓣含短评、剧照、IMDb 与异步增强；
   TVmaze 含剧照与 IMDb；Bangumi、AniList 仅短评；Wikidata 仅 IMDb。
 - 标题归一化：繁转简、NFKC、去除季/集/画质/语言尾缀，NFD 分解剔除组合音标后 NFC 合成（不分解韩文音节、不做音译）。
@@ -145,8 +148,8 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 - 搜索与未命中键按方向与实际关键词区分：`search:v5:<provider>:<queryKey>:<main|alias>:<hash>`、`miss:v6:...`；
   `hash` 为归一化关键词 `Crypto.sha256` 前 16 位十六进制；清理按来源与 `queryKey` 前缀走 Room `deleteByPrefix`。
 - 条目绑定：`itemlock:<itemKey>` 手动锁定永不过期；`itemmap:v2:<itemKey>` 最近成功映射 TTL 同资料缓存；
-  `itemcfg:<itemKey 或 queryKey>` 保存候补顺序与覆盖开关不过期；`select`/`setPrimarySource` 写锁定与映射并删 `preferred`；
-  详情成功写 `itemmap`；`resetEntry` 清锁定、`itemcfg`、`preferred`、全部来源映射/搜索/未命中/剧照未命中及相关详情缓存；
+  `itemcfg:<itemKey 或 queryKey>` 保存候补顺序与覆盖开关不过期；`select`/`setPrimarySource` 写锁定与映射；
+  详情成功写 `itemmap`；`resetEntry` 清锁定、`itemcfg`、全部来源映射/搜索/未命中/剧照未命中及相关详情缓存；
   `clearCache` 清内存 L1、Room 全表与诊断记忆。
 - 内存 L1（128 条）+ Room L2；候选与映射缓存包含评分、`titleSimilarity`、`indexHit`、`manual`、`searchDirection`、
   `searchKeyword`；旧缓存三值满分组合解析为手动候选。
