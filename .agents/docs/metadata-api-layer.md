@@ -55,7 +55,8 @@
 - `MetadataHttp`：统一 `BuildConfig.VERSION_NAME` User-Agent 与移动端/桌面 UA 常量。
 - 候选装配统一使用 `MetadataCandidate.of(query, providerId, externalId, mediaType, title, originalTitle, year, area)`；
   特殊来源（TVmaze 别名兜底提分、AniList 多标题、OMDb 直接 match、豆瓣以查询类型为详情路径）在工厂结果上追加调整。
-- `MetadataCandidate` 保存评分、相似度、索引命中与搜索轮上下文，`MediaCandidate.toMapping()` 完整透传。
+- `MetadataCandidate` 保存评分、相似度、索引命中、搜索轮上下文、`titleSeason` 与 `confidence`，
+  `MediaCandidate.toMapping()` 完整透传；置信度由 `MetadataCandidateEvaluator` 按硬约束与 top1/top2 裕度计算。
 
 ### 详情会话与阶段管线
 
@@ -71,6 +72,6 @@
 
 ### 约束
 
-- 不改变缓存键版本（`detail:v10`/`search:v5`/`miss:v6`/`map:v4`/`itemmap:v2`/`alias:v4`）与 `MetadataProvider` 接口签名。
+- 不改变缓存键版本（`detail:v10`/`search:v6`/`miss:v6`/`map:v5`/`itemmap:v3`/`alias:v4`）与 `MetadataProvider` 接口签名。
 - 新增来源优先补齐其 `*Api` 与 `MetadataCapability` 声明，共享工具先查 `MetadataUtil`/`TitleMatcher` 是否已有等价实现。
 - metadata 包内不得出现 `catch (Throwable`，异常路径记录日志且不打印 Key/敏感信息。
