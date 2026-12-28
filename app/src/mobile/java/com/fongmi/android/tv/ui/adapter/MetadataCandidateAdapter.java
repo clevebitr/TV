@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.AdapterMetadataCandidateBinding;
+import com.fongmi.android.tv.metadata.MatchConfidence;
 import com.fongmi.android.tv.metadata.MediaCandidate;
 import com.fongmi.android.tv.utils.ResUtil;
 
@@ -103,6 +104,8 @@ public class MetadataCandidateAdapter extends RecyclerView.Adapter<MetadataCandi
         else if ("movie".equals(item.getMediaType())) parts.add(ResUtil.getString(R.string.metadata_scrape_movie));
         if (item.getYear() > 0) parts.add(String.valueOf(item.getYear()));
         if (!TextUtils.isEmpty(item.getArea())) parts.add(item.getArea());
+        parts.add(ResUtil.getString(R.string.metadata_candidate_score, Math.round((float) item.getScore())));
+        if (item.getConfidence() != MatchConfidence.HIGH) parts.add(ResUtil.getString(R.string.metadata_candidate_check));
         return TextUtils.join(ResUtil.getString(R.string.metadata_candidate_separator), parts);
     }
 

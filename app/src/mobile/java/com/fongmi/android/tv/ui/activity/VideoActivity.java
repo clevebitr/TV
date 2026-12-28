@@ -77,6 +77,7 @@ import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.metadata.CastMember;
 import com.fongmi.android.tv.metadata.MediaComment;
 import com.fongmi.android.tv.metadata.MediaIdentity;
+import com.fongmi.android.tv.metadata.MatchConfidence;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.fongmi.android.tv.sync.SyncPlayHud;
@@ -194,6 +195,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     private boolean metadataStillsLoading;
     private boolean metadataNotFound;
     private boolean metadataFailed;
+    private boolean metadataUncertain;
     private boolean metadataFinalized = true;
     private CharSequence metadataFailedText = "";
     private ValueAnimator skeletonAnimator;
@@ -1724,7 +1726,12 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void onMetadataStatusClick() {
-        if (mBinding.metadata.statusRow.isClickable()) refreshMetadata();
+        if (!mBinding.metadata.statusRow.isClickable()) return;
+        if (metadataUncertain) {
+            showMetadataScrape();
+            return;
+        }
+        refreshMetadata();
     }
 
     /** 手动刷新百科：按钮、长按资料区或点击重试提示均走此入口。 */
@@ -1739,6 +1746,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void updateMetadataStatus() {
+        metadataUncertain = false;
         if (metadataLoading) {
             showMetadataStatus(loadingStatusText(), true, false);
             return;
@@ -1757,6 +1765,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         }
         if (metadataFailed) {
             showMetadataStatus(metadataFailedText, false, true);
+            return;
+        }
+        if (mCurrentMetadata != null && mCurrentMetadata.getMatchConfidence() == MatchConfidence.MEDIUM) {
+            metadataUncertain = true;
+            showMetadataStatus(getText(R.string.metadata_match_uncertain), false, true);
             return;
         }
         showMetadataStatus(null, false, false);

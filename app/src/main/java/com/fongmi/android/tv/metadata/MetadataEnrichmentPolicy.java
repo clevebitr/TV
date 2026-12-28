@@ -15,8 +15,8 @@ final class MetadataEnrichmentPolicy {
     static final int MAX_SECONDARY = 3;
     /** 分集剧照回退最多尝试的来源数量。 */
     static final int MAX_STILLS_SOURCES = 3;
-    /** 聚合看门狗：豆瓣等评价源按 0.5 请求/秒限流，串行搜索、详情与短评至少需要数秒。 */
-    static final long AGGREGATE_TIMEOUT_MS = 10_000L;
+    /** 聚合看门狗：豆瓣等评价源按 0.5 请求/秒限流，串行搜索、详情与短评可能超过 15 秒。 */
+    static final long AGGREGATE_TIMEOUT_MS = 20_000L;
     /** 剧照回退看门狗：超时后保持无剧照降级，不阻塞其它展示。 */
     static final long STILLS_TIMEOUT_MS = 12_000L;
     /** 主源异步增强最长等待：来源漏回调时也要收尾，避免任务一直挂在运行表中。 */

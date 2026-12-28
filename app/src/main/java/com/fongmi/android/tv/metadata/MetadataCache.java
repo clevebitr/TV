@@ -569,6 +569,7 @@ final class MetadataCache {
                     .attribution(dto.attribution)
                     .fetchedAt(dto.fetchedAt)
                     .fieldSources(dto.fieldSources)
+                    .matchConfidence(parseConfidence(dto.matchConfidence))
                     .build();
         } catch (Exception e) {
             Log.w(TAG, "解析详情缓存失败: " + entry.cacheKey, e);
@@ -603,6 +604,7 @@ final class MetadataCache {
             candidate.originalTitle = dto.originalTitle;
             candidate.year = dto.year;
             candidate.season = dto.season;
+            candidate.titleSeason = dto.titleSeason;
             candidate.area = dto.area;
             candidate.score = dto.score;
             candidate.titleSimilarity = dto.titleSimilarity;
@@ -611,6 +613,7 @@ final class MetadataCache {
             candidate.manual = dto.manual || (dto.indexHit && dto.titleSimilarity >= 1.0 && dto.score >= 100.0);
             candidate.searchDirection = dto.searchDirection == null ? "" : dto.searchDirection;
             candidate.searchKeyword = dto.searchKeyword == null ? "" : dto.searchKeyword;
+            candidate.confidence = parseConfidence(dto.confidence);
             return candidate;
         } catch (Exception e) {
             Log.w(TAG, "解析候选缓存失败: " + entry.cacheKey, e);
@@ -628,6 +631,15 @@ final class MetadataCache {
         return entry != null && entry.isFresh(System.currentTimeMillis());
     }
 
+    private static MatchConfidence parseConfidence(@Nullable String value) {
+        if (value == null || value.isEmpty()) return MatchConfidence.HIGH;
+        try {
+            return MatchConfidence.valueOf(value);
+        } catch (Exception e) {
+            return MatchConfidence.HIGH;
+        }
+    }
+
     private static String encodeCandidate(MetadataCandidate candidate) {
         CandidateDto dto = new CandidateDto();
         dto.provider = candidate.provider;
@@ -638,6 +650,7 @@ final class MetadataCache {
         dto.originalTitle = candidate.originalTitle;
         dto.year = candidate.year;
         dto.season = candidate.season;
+        dto.titleSeason = candidate.titleSeason;
         dto.area = candidate.area;
         dto.score = candidate.score;
         dto.titleSimilarity = candidate.titleSimilarity;
@@ -645,6 +658,7 @@ final class MetadataCache {
         dto.manual = candidate.manual;
         dto.searchDirection = candidate.searchDirection;
         dto.searchKeyword = candidate.searchKeyword;
+        dto.confidence = (candidate.confidence == null ? MatchConfidence.HIGH : candidate.confidence).name();
         return App.gson().toJson(dto);
     }
 
@@ -701,6 +715,7 @@ final class MetadataCache {
         dto.attribution = metadata.getAttribution();
         dto.fetchedAt = metadata.getFetchedAt();
         dto.fieldSources = metadata.getFieldSources();
+        dto.matchConfidence = metadata.getMatchConfidence().name();
         return App.gson().toJson(dto);
     }
 
@@ -760,6 +775,7 @@ final class MetadataCache {
         String originalTitle;
         int year;
         int season;
+        int titleSeason;
         String area;
         double score;
         double titleSimilarity;
@@ -767,6 +783,7 @@ final class MetadataCache {
         boolean manual;
         String searchDirection;
         String searchKeyword;
+        String confidence;
     }
 
     private static final class CastDto {
@@ -822,6 +839,7 @@ final class MetadataCache {
         String attribution;
         long fetchedAt;
         Map<String, String> fieldSources;
+        String matchConfidence;
     }
 
     private static final class ScrapeConfigDto {

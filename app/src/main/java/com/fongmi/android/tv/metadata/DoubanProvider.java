@@ -472,6 +472,7 @@ final class DoubanProvider implements MetadataProvider {
             candidate.titleSimilarity = TitleMatcher.titleSimilarity(query, title, candidate.originalTitle);
             candidate.score = TitleMatcher.score(query, title, candidate.originalTitle, year, type, "");
             candidate.season = query.season;
+            candidate.titleSeason = MetadataCandidate.titleSeasonOf(title, candidate.originalTitle);
             candidates.add(candidate);
         }
         return candidates;

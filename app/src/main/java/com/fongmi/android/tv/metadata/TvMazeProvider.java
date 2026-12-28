@@ -329,6 +329,7 @@ final class TvMazeProvider implements MetadataProvider {
             candidate.indexHit = indexHit;
             candidate.score = score;
             candidate.season = query.season;
+            candidate.titleSeason = MetadataCandidate.titleSeasonOf(title, "");
             candidates.add(candidate);
         }
         return candidates;

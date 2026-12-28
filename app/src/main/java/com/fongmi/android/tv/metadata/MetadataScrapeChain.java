@@ -8,6 +8,7 @@ import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.github.catvod.utils.Task;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -74,6 +75,8 @@ final class MetadataScrapeChain {
 
         final VodQuery detailQuery;
         final List<MetadataProvider> secondaries;
+        /** 候补阶段确实成功拿到详情的来源，只有它们才写剧照未命中，失败/超时来源保留后续回退机会。 */
+        final Set<String> succeeded = new HashSet<>();
         final AtomicBoolean finished = new AtomicBoolean();
         final AtomicReference<ScheduledFuture<?>> watchdog = new AtomicReference<>();
 
@@ -295,6 +298,13 @@ final class MetadataScrapeChain {
         markFailure(providerId, state, reason, true);
     }
 
+    /** 把选优阶段算出的置信度写入详情，供缓存、面板与详情页提示使用。 */
+    private static MediaMetadata applyConfidence(MediaMetadata metadata, @Nullable MetadataCandidate mapping) {
+        if (metadata == null || mapping == null) return metadata;
+        MatchConfidence confidence = mapping.manual ? MatchConfidence.HIGH : (mapping.confidence == null ? MatchConfidence.HIGH : mapping.confidence);
+        return metadata.getMatchConfidence() == confidence ? metadata : metadata.toBuilder().matchConfidence(confidence).build();
+    }
+
     private void rememberImdb(VodQuery query, @Nullable MediaMetadata metadata) {
         if (query == null || metadata == null) return;
         String imdbId = metadata.getImdbId();
@@ -459,7 +469,7 @@ final class MetadataScrapeChain {
             else searchProvider(task.providers, task.index + 1);
             return;
         }
-        MediaMetadata primary = MediaMetadataAggregator.tagFieldSources(metadata, provider.id());
+        MediaMetadata primary = applyConfidence(MediaMetadataAggregator.tagFieldSources(metadata, provider.id()), task.mapping);
         rememberImdb(detailQuery, primary);
         MetadataCandidate mapping = task.mapping;
         if (isBlank(mapping.imdbId) && !isBlank(primary.getImdbId())) mapping.imdbId = primary.getImdbId();
@@ -543,7 +553,7 @@ final class MetadataScrapeChain {
         boolean supplementing = needed && !secondaries.isEmpty();
         prepareSupplementing(supplementing);
         if (!supplementing) {
-            finishAggregation(detailQuery);
+            finishAggregation(detailQuery, null);
             return;
         }
         AggregateContext ctx = new AggregateContext(detailQuery, secondaries);
@@ -599,6 +609,7 @@ final class MetadataScrapeChain {
                     MediaMetadata cachedDetail = lookup.freshCachedDetail(provider, detailQuery, candidate);
                     if (cachedDetail != null) {
                         markSuccess(provider.id(), "聚合详情缓存命中");
+                        ctx.succeeded.add(provider.id());
                         mergeAggregate(provider, detailQuery, cachedDetail, override);
                         runAggregate(ctx, index + 1);
                         return;
@@ -625,6 +636,7 @@ final class MetadataScrapeChain {
                 else markNoResult(provider.id(), "聚合详情无结果");
             } else {
                 markSuccess(provider.id(), "聚合详情成功");
+                ctx.succeeded.add(provider.id());
                 mergeAggregate(provider, detailQuery, detail, override);
             }
             runAggregate(ctx, index + 1);
@@ -647,10 +659,10 @@ final class MetadataScrapeChain {
         ScheduledFuture<?> future = ctx.watchdog.get();
         if (future != null) future.cancel(false);
         if (aborted()) return;
-        finishAggregation(ctx.detailQuery);
+        finishAggregation(ctx.detailQuery, ctx.succeeded);
     }
 
-    private void finishAggregation(VodQuery detailQuery) {
+    private void finishAggregation(VodQuery detailQuery, @Nullable Set<String> succeeded) {
         if (aborted()) return;
         MediaMetadata current = currentDraft();
         if (current == null) {
@@ -659,18 +671,17 @@ final class MetadataScrapeChain {
         }
         boolean keyGap = MetadataEnrichmentPolicy.needsKeySupplement(op.query, current);
         boolean notifySupplementFinished = false;
-        Set<String> attempted;
         synchronized (op.stateLock) {
             op.keyGap = keyGap;
-            attempted = new LinkedHashSet<>(op.attemptedProviders);
             if (op.supplementing && !op.supplementFinishedNotified) {
                 op.supplementFinishedNotified = true;
                 notifySupplementFinished = true;
             }
         }
         if (notifySupplementFinished) orch.deliverSupplementFinished(op);
-        if ("tv".equals(detailQuery.mediaType)) {
-            for (String id : attempted) MetadataCache.putStillsMiss(id, op.query.key);
+        // 只有成功拿到详情的候补来源才记剧照未命中；失败或超时来源留给剧照回退再试
+        if ("tv".equals(detailQuery.mediaType) && succeeded != null) {
+            for (String id : succeeded) MetadataCache.putStillsMiss(id, op.query.key);
         }
         finalizeScrapeResult(current, true);
     }
@@ -1029,9 +1040,9 @@ final class MetadataScrapeChain {
         }
         int season = effectiveSeason(query, mapping);
         mapping.season = season;
-        MediaMetadata tagged = freshlyFetched
+        MediaMetadata tagged = applyConfidence(freshlyFetched
                 ? MediaMetadataAggregator.tagFieldSources(detail, provider.id())
-                : MediaMetadataAggregator.ensureFieldSources(detail, provider.id());
+                : MediaMetadataAggregator.ensureFieldSources(detail, provider.id()), mapping);
         if (isBlank(mapping.imdbId) && !isBlank(tagged.getImdbId())) mapping.imdbId = tagged.getImdbId();
         VodQuery detailQuery = query.withSeason(season);
         rememberImdb(detailQuery, tagged);
@@ -1120,9 +1131,9 @@ final class MetadataScrapeChain {
 
     private void onSetPrimaryDetail(MetadataProvider provider, MetadataCandidate candidate, VodQuery detailQuery, MediaMetadata detail, boolean freshlyFetched) {
         if (aborted()) return;
-        MediaMetadata primary = freshlyFetched
+        MediaMetadata primary = applyConfidence(freshlyFetched
                 ? MediaMetadataAggregator.tagFieldSources(detail, provider.id())
-                : MediaMetadataAggregator.ensureFieldSources(detail, provider.id());
+                : MediaMetadataAggregator.ensureFieldSources(detail, provider.id()), candidate);
         VodQuery query = op.query;
         if (isBlank(candidate.imdbId) && !isBlank(primary.getImdbId())) candidate.imdbId = primary.getImdbId();
         candidate.season = effectiveSeason(query, candidate);

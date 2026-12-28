@@ -18,6 +18,7 @@ public final class MediaCandidate {
     private final boolean indexHit;
     private final String searchDirection;
     private final String searchKeyword;
+    private final MatchConfidence confidence;
 
     MediaCandidate(MetadataCandidate candidate, String source) {
         this.provider = candidate.provider == null ? "" : candidate.provider;
@@ -35,6 +36,7 @@ public final class MediaCandidate {
         this.indexHit = candidate.indexHit;
         this.searchDirection = candidate.searchDirection == null ? "" : candidate.searchDirection;
         this.searchKeyword = candidate.searchKeyword == null ? "" : candidate.searchKeyword;
+        this.confidence = candidate.confidence == null ? MatchConfidence.HIGH : candidate.confidence;
     }
 
     MetadataCandidate toMapping() {
@@ -53,6 +55,7 @@ public final class MediaCandidate {
         candidate.indexHit = indexHit;
         candidate.searchDirection = searchDirection;
         candidate.searchKeyword = searchKeyword;
+        candidate.confidence = confidence;
         return candidate;
     }
 
@@ -115,5 +118,9 @@ public final class MediaCandidate {
 
     public String getSearchKeyword() {
         return searchKeyword;
+    }
+
+    public MatchConfidence getConfidence() {
+        return confidence;
     }
 }

@@ -68,6 +68,7 @@ public final class MediaMetadata {
     private final String attribution;
     private final long fetchedAt;
     private final Map<String, String> fieldSources;
+    private final MatchConfidence matchConfidence;
 
     private MediaMetadata(Builder builder) {
         this.title = nonNull(builder.title);
@@ -96,6 +97,7 @@ public final class MediaMetadata {
         this.attribution = nonNull(builder.attribution);
         this.fetchedAt = builder.fetchedAt > 0 ? builder.fetchedAt : System.currentTimeMillis();
         this.fieldSources = sanitizeFieldSources(builder.fieldSources);
+        this.matchConfidence = builder.matchConfidence == null ? MatchConfidence.HIGH : builder.matchConfidence;
     }
 
     /** 只保留实际有值字段的来源，值缺失或来源为空时不保留。 */
@@ -143,7 +145,8 @@ public final class MediaMetadata {
                 .imdbId(imdbId)
                 .attribution(attribution)
                 .fetchedAt(fetchedAt)
-                .fieldSources(fieldSources);
+                .fieldSources(fieldSources)
+                .matchConfidence(matchConfidence);
     }
 
     private static String nonNull(String value) {
@@ -275,6 +278,11 @@ public final class MediaMetadata {
         return fieldSources;
     }
 
+    /** 自动匹配置信度：旧缓存缺失时按 HIGH 处理。 */
+    public MatchConfidence getMatchConfidence() {
+        return matchConfidence;
+    }
+
     /** 按字段 key 判断当前值是否非空，字段缺口与来源清理共用同一口径。 */
     boolean hasFieldValue(String key) {
         if (key == null) return false;
@@ -352,6 +360,7 @@ public final class MediaMetadata {
         private String attribution;
         private long fetchedAt;
         private Map<String, String> fieldSources;
+        private MatchConfidence matchConfidence;
 
         public Builder title(String value) {
             this.title = value;
@@ -475,6 +484,11 @@ public final class MediaMetadata {
 
         public Builder fetchedAt(long value) {
             this.fetchedAt = value;
+            return this;
+        }
+
+        public Builder matchConfidence(@Nullable MatchConfidence value) {
+            this.matchConfidence = value;
             return this;
         }
 

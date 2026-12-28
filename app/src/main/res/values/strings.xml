@@ -972,6 +972,9 @@
     <string name="metadata_scrape_status_unknown">Not tried</string>
     <string name="metadata_scrape_fields_empty">Unable to load scrape state</string>
     <string name="metadata_scrape_secondary_toggle">Use %1$s as backup</string>
+    <string name="metadata_candidate_score">Match %1$d</string>
+    <string name="metadata_candidate_check">Check</string>
+    <string name="metadata_match_uncertain">Match may be incorrect. Tap to check</string>
     <string name="metadata_field_title">Title</string>
     <string name="metadata_field_original_title">Original title</string>
     <string name="metadata_field_overview">Overview</string>

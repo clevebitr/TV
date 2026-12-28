@@ -38,6 +38,7 @@ import com.fongmi.android.tv.library.LibraryItem;
 import com.fongmi.android.tv.library.LibraryRepository;
 import com.fongmi.android.tv.metadata.CastMember;
 import com.fongmi.android.tv.metadata.EpisodeInfo;
+import com.fongmi.android.tv.metadata.MatchConfidence;
 import com.fongmi.android.tv.metadata.MediaMetadata;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.github.catvod.utils.Task;
@@ -90,6 +91,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
     private boolean mMetadataLoading;
     private boolean mMetadataSupplementing;
     private boolean mMetadataFailed;
+    private boolean mMetadataUncertain;
     /** 用户在本页通过刮削面板改选过资料，站点分集晚到时不再触发自动补全覆盖选择结果。 */
     private boolean mMetadataManuallySelected;
     /** 是否已为本站点详情发起过元数据请求，避免站点结果与手动刷新各自触发重复加载。 */
@@ -441,6 +443,10 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
 
     private void onMetadataStatusClick() {
         if (mMetadataLoading || mMetadataSupplementing) return;
+        if (mMetadataUncertain) {
+            showMetadataScrape();
+            return;
+        }
         loadMetadata(true);
     }
 
@@ -734,6 +740,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
     private void updateMetadataStatus() {
         updateMetaSkeleton();
         boolean enrichEnabled = MediaMetadataSetting.isEnrichEnabled();
+        mMetadataUncertain = false;
         // 补全关闭时数据层 select 不会生效，改选入口随之隐藏，避免无效点击
         mBinding.metadataSelect.setVisibility(enrichEnabled ? View.VISIBLE : View.GONE);
         if (!enrichEnabled) {
@@ -770,6 +777,9 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
             showMetadataStatusRow(R.string.metadata_status_supplementing, true, false);
         } else if (mMetadataFailed) {
             showMetadataStatusRow(metadataFailureText(), false, true);
+        } else if (mMetadata != null && mMetadata.getMatchConfidence() == MatchConfidence.MEDIUM) {
+            mMetadataUncertain = true;
+            showMetadataStatusRow(R.string.metadata_match_uncertain, false, true);
         } else {
             mBinding.metadataStatusRow.setVisibility(View.GONE);
         }

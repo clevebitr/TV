@@ -933,6 +933,9 @@
     <string name="metadata_scrape_status_unknown">待尝试</string>
     <string name="metadata_scrape_fields_empty">无法读取刮削状态</string>
     <string name="metadata_scrape_secondary_toggle">将 %1$s 设为候补</string>
+    <string name="metadata_candidate_score">匹配 %1$d</string>
+    <string name="metadata_candidate_check">待核对</string>
+    <string name="metadata_match_uncertain">匹配结果可能有误，点击核对</string>
     <string name="metadata_field_title">标题</string>
     <string name="metadata_field_original_title">原名</string>
     <string name="metadata_field_overview">简介</string>

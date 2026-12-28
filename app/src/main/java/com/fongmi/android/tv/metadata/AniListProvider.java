@@ -209,6 +209,7 @@ final class AniListProvider implements MetadataProvider {
             candidate.titleSimilarity = bestTitleSimilarity(query, titles);
             candidate.score = bestScore(query, titles, year, mediaType, area);
             candidate.season = query.season;
+            candidate.titleSeason = MetadataCandidate.titleSeasonOf(title, original);
             candidates.add(candidate);
         }
         return candidates;
