@@ -52,8 +52,8 @@
 - `com.github.catvod.utils.Json`：容错解析入口，`parse`、`safeString`、`safeObject`、`safeListString`、
   `safeListElement`、`toMap`、`isObj`、`isArray`。解析接口响应优先用它，不要再写一套空值判断。
 - `App.gson()`：全进程共享 Gson 实例，用于 DTO 序列化/反序列化。
-- `metadata.JsonSupport`：Provider 专用薄封装，内部复用 `Json`，仅补充数值/布尔容错、数组取值、
-  HTML 清理与日期格式化；新代码优先直接复用，不再新增同名工具。
+- `metadata.JsonSupport`：Provider 专用薄封装，内部复用 `Json`，仅补充数值容错、数组取值、
+  HTML 清理、日期格式化与解析失败日志；新代码优先直接复用，不再新增同名工具。
 - 业务模型位于 `bean/`（`Vod`、`Flag`、`Episode`、`Result`、`History`、`Keep`、`Site`、`Config`、
   `MediaMetadataCache` 等），带 Gson 注解与 getter/setter；不要在业务包里另建重复模型。
 
@@ -99,11 +99,13 @@
 
 ### 影视资料、字幕与弹幕
 
-- 影视资料统一走 `metadata.MediaMetadataService`（`load`/`refresh`/`prefetch`/`peekCached`/`select`/`retryFrom`/
-  `candidates`），缓存键、匹配准入、聚合与调度规则见 `media-metadata.md`；不要绕过服务直接请求资料源。
+- 影视资料统一走 `metadata.MediaMetadataService`（`load`/`refresh`/`prefetch`/`peekCached`/`select`/
+  `candidates`/`scrapeState`/`retryProvider`/`setPrimarySource`/`reaggregate`/`saveScrapeConfig`/`resetEntry`/
+  `cancel`/`clearCache`），页面会话通过 `tag` 绑定并在销毁时调用 `cancel(tag)`；
+  缓存键、匹配准入、阶段管线、聚合与调度规则见 `media-metadata.md`；不要绕过服务直接请求资料源。
 - `metadata.MediaIdentity`：清洗后的片名、季、集、年份与译名/IMDb 预取，字幕与弹幕搜索的预填内容取自它。
 - `metadata.TitleDictionary`：双向译名解析；`metadata.ImdbDictionary`：IMDb 编号解析与回写；
-  `setting.MediaMetadataSetting`：开关、Key、缓存天数与清除缓存。
+  `setting.MediaMetadataSetting`：只读写开关、Key 与缓存天数等偏好；清除缓存由设置页调用 `MediaMetadataService.clearCache()`。
 - 字幕：`api.SubtitleApi`、`SubtitleQuery`、`SubtitleServiceSource`、`player.subtitle.ExternalSubtitleOverlay`、
   `SubtitleSetting`、`SubtitleCache`，细节见 `subtitle-style.md`。
 - 弹幕：`api.DanmakuApi`、`setting.DanmakuSetting`/`DanmakuConfig`、`player/danmaku/DanmakuFetcher`/
