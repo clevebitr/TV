@@ -29,7 +29,8 @@
 ### 现有 `*Api` 覆盖范围
 
 - `DoubanApi`：`suggest`、`subjectImdb` 与 `SuggestItem`；豆瓣请求头（移动端 UA、Referer、Accept）与 suggest 解析在此。
-- `TmdbApi`：`search`、`externalImdbId`、`imdbId` 与 `SearchItem`；`api_key`、`language=zh-CN` 与图片路径拼接口径集中在此。
+- `TmdbApi`：`search`、`findByImdb`、`externalImdbId`、`imdbId` 与 `SearchItem`（带 `imdbId` 字段标记直查命中）；
+  `api_key`、`language=zh-CN` 与图片路径拼接口径集中在此。
 - `TvMazeApi`：`searchShows`、`showExternalImdb`、`imdbId` 与 `ShowItem`（含 network/webChannel 国家名归一化）。
 - `WikidataApi`：`searchEntities`、`fetchEntities`、`parseSearchIds`、`pickLabel`；语言、props 与 limit 由调用方传入。
 - `OmdbApi`：`BASE`、`detailRequest`、`searchRequest`、`isResponseOk`、`isApiError`、`field`（过滤 `N/A`）、
@@ -72,6 +73,6 @@
 
 ### 约束
 
-- 不改变缓存键版本（`detail:v10`/`search:v6`/`miss:v6`/`map:v5`/`itemmap:v3`/`alias:v4`）与 `MetadataProvider` 接口签名。
+- 不改变缓存键版本（`detail:v10`/`search:v6`/`miss:v6`/`map:v5`/`itemmap:v3`/`alias:v5`）与 `MetadataProvider` 接口签名。
 - 新增来源优先补齐其 `*Api` 与 `MetadataCapability` 声明，共享工具先查 `MetadataUtil`/`TitleMatcher` 是否已有等价实现。
 - metadata 包内不得出现 `catch (Throwable`，异常路径记录日志且不打印 Key/敏感信息。

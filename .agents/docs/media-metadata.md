@@ -99,12 +99,15 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
   且有年份/季号/类型佐证为 HIGH；分数 ≥ 60 且领先或年份一致为 MEDIUM；其余为 LOW，LOW 候选不自动采用（交由面板人工核对）。
   详情页对 MEDIUM 结果显示「匹配结果可能有误，点击核对」，点击打开刮削面板；面板候选副标题展示匹配分与待核对标记。
 - `VodQuery` 查询键为 `mediaType:归一化标题:年份:地区:季号`，条目身份 `itemKey = siteKey|vodId|cid`；
-  `searchKey` 默认同查询键，面板会话带独立 `panel<id>:` 前缀用于调度键隔离。
+  `searchKey` 默认同查询键，面板会话带独立 `panel<id>:` 前缀用于调度键隔离；
+  查询缺 IMDb 编号时复用已缓存的 `imdb:v1`；站点类型缺失（`typeKnown=false`）时 TMDB 走 `multi` 搜索，
+  详情请求按命中候选的媒体类型切换端点。
 - `MediaIdentity` 按片名、集名、备注、年份与条目编号缓存，预取译名与 IMDb 编号；
   `getEnglishTitle()`/`getImdbId()` 供字幕与弹幕搜索复用。
 - 分季与分集：季号从标题与备注解析，季号 > 0 时 TMDB 追加季接口、TVmaze 取嵌入季/集数据并覆盖季简介、海报、首播年；
   豆瓣剧集用条目相册按顺序作为分集剧照兜底；分集按集号合并只补缺失标题、剧照与日期；详情缓存与请求共用有效季号。
-- 各来源要点：TMDB `language=zh-CN` 并遵守署名与 6 个月缓存限制；OMDb 每日免费额度预留余量、无效 Key 本地短路；
+- 各来源要点：TMDB `language=zh-CN` 并遵守署名与 6 个月缓存限制，查询带 IMDb 编号时先走 `/find/{id}?external_source=imdb_id`
+  直查，命中候选携带 IMDb 编号并按 IMDb 一致高置信通过，直查失败或无结果再回退关键词搜索；OMDb 每日免费额度预留余量、无效 Key 本地短路；
   Bangumi 短评取吐槽箱；AniList 仅动画 GraphQL；TVmaze 需按 CC BY-SA 署名；Wikidata 取中文维基摘要放各类型末尾兜底；
   豆瓣为非官方接口，短评、演职员与剧照走异步增强，图片追加站内 Referer，详情类型失败时切换另一类型重试一次；
   Provider 的 JSON 取值经 `JsonSupport`（复用 catvod `Json`），解析失败记录日志后按无结果处理。
@@ -113,8 +116,9 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 
 - `TitleDictionary` 正向解析（中文→外文）：豆瓣 `sub_title`（相似度 ≥ 0.9）→ Wikidata → TMDB；
   反向解析（非汉字→中文）：Wikidata 中文标签 → TMDB `zh-CN` → 豆瓣 suggest。
-- 别名缓存键 `alias:v4:<out|in>:<normalized>:<year>`，TTL 30 天；确认无别名写 6 小时空结果，失败不写；
-  整链限时 2.5 秒、全程后台执行；`AliasResolver` 在单次任务或面板会话内共享一次解析。
+- 别名缓存键 `alias:v5:<out|in>:<normalized>:<year>:<mediaType>`，TTL 30 天；确认无别名写 6 小时空结果，失败不写；
+  整链限时 2.5 秒、全程后台执行；`AliasResolver` 在单次任务或面板会话内共享一次解析；
+  TMDB 正反向别名均要求标题/原名与原关键词相似度达标，不再无条件采用首个兼容结果。
 - 双语搜索由 `MetadataSearchEngine` 承接，模式 `CHAIN`/`STRICT`/`PANEL`；主语言先搜，无可用候选时按别名回退一次；
   主语言命中不解析别名；两轮全失败才记失败来源；同一次请求共享别名解析；缓存读写在 `STRICT` 下重新准入。
 - 候选去重键包含标题、原名、IMDb 编号与来源条目编号；同分保留主语言命中；TVmaze 按别名搜索与索引命中兜底提分；
@@ -136,6 +140,7 @@ TMDB 与 OMDb 为高优先源，需配置 API Key 且开关开启。英文源结
 - 聚合与翻译完成后提交结果，随后启动分集剧照回退（仅剧集且存在无剧照分集时）：按 `EPISODE_STILLS` 候选顺序
   （配置模式按配置顺序）跳过已尝试与 `stills-miss` 来源，搜索走 `STRICT` 并复用缓存，详情等待增强后按集号合并，
   12 秒看门狗兜底；失败或空结果写 1 小时 `stills-miss` 且不触发补全失败提示；剧照回退结果通过同一提交点写缓存并追加投递。
+- 详情返回后反向校验：非手动且非锁定命中时，详情年份超出查询容差视为错配，记录详情失败并回退下一来源，避免把同名异年作品写成主资料。
 - 步骤重试：`ALL` 清该源映射/搜索/未命中与对应详情缓存后重跑搜索、准入与详情；`SEARCH` 只清搜索/未命中，
   映射未变且已有详情时复用；`DETAIL` 保留映射清详情缓存强制重拉；`ENHANCEMENT` 仅对声明 `ASYNC_ENHANCEMENT` 的来源可用，
   只接收增强字段按去重/集号合并。主来源重试写回并更新锁定/映射后进入聚合、翻译、剧照与完成收尾；
