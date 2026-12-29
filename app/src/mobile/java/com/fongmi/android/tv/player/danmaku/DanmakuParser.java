@@ -32,6 +32,7 @@ import com.fongmi.android.tv.setting.DanmakuConfig;
  */
 public final class DanmakuParser extends BaseDanmakuParser {
 
+    private static final String TAG = "TV-Danmaku";
     private static final Pattern XML_ITEM = Pattern.compile("<d\\s+p=\"([^\"]*)\"[^>]*>(.*?)</d>", Pattern.DOTALL);
     private static final Pattern TEXT_LINE = Pattern.compile("^\\[([^\\]]+)]\\s*(.*)$");
     private static final float DEFAULT_TEXT_SIZE_SP = 14f;
@@ -59,7 +60,7 @@ public final class DanmakuParser extends BaseDanmakuParser {
         Danmakus result = new Danmakus(IDanmakus.ST_BY_TIME, false, mContext.getBaseComparator());
         try {
             List<Entry> entries = parseContent(content);
-            Log.i("TV-Danmaku", "parse contentLength=" + content.length() + " entries=" + entries.size());
+            Log.i(TAG, "parse contentLength=" + content.length() + " entries=" + entries.size());
             for (Entry entry : entries) {
                 BaseDanmaku item = createDanmaku(entry);
                 if (item == null) continue;
@@ -71,9 +72,9 @@ public final class DanmakuParser extends BaseDanmakuParser {
                 }
                 parsedCount++;
             }
-            Log.i("TV-Danmaku", "parse items=" + parsedCount);
+            Log.i(TAG, "parse items=" + parsedCount);
         } catch (Exception e) {
-            Log.w("TV-Danmaku", "parse failed", e);
+            Log.w(TAG, "parse failed", e);
         }
         return result;
     }
@@ -93,7 +94,7 @@ public final class DanmakuParser extends BaseDanmakuParser {
         item.setTime(entry.timeMs);
         item.textSize = textSizePx(entry.fontSize);
         item.textColor = 0xFF000000 | entry.color;
-        item.textShadowColor = entry.color <= Color.BLACK ? Color.WHITE : Color.BLACK;
+        item.textShadowColor = (entry.color & 0xFFFFFF) == 0 ? Color.WHITE : Color.BLACK;
         DanmakuUtils.fillText(item, entry.text);
         return item;
     }
@@ -110,7 +111,7 @@ public final class DanmakuParser extends BaseDanmakuParser {
             item.setTime(entry.timeMs);
             item.textSize = textSizePx(entry.fontSize);
             item.textColor = 0xFF000000 | entry.color;
-            item.textShadowColor = entry.color <= Color.BLACK ? Color.WHITE : Color.BLACK;
+            item.textShadowColor = (entry.color & 0xFFFFFF) == 0 ? Color.WHITE : Color.BLACK;
             DanmakuUtils.fillText(item, text);
             float beginX = normalize(array.optDouble(0, 0), DanmakuFactory.BILI_PLAYER_WIDTH);
             float beginY = normalize(array.optDouble(1, 0), DanmakuFactory.BILI_PLAYER_HEIGHT);
@@ -181,6 +182,7 @@ public final class DanmakuParser extends BaseDanmakuParser {
 
     static List<Entry> parseContent(String content) {
         List<Entry> entries = new ArrayList<>();
+        if (content.startsWith("\uFEFF")) content = content.substring(1);
         String trimmed = content.trim();
         if (trimmed.isEmpty()) return entries;
         if (trimmed.startsWith("<") && trimmed.contains("<d")) {
@@ -241,7 +243,8 @@ public final class DanmakuParser extends BaseDanmakuParser {
                 int color = parseColor(object);
                 entries.add(new Entry(time, mode, fontSize, color, 0, text));
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "parse json danmaku failed", e);
         }
     }
 
@@ -385,7 +388,7 @@ public final class DanmakuParser extends BaseDanmakuParser {
 
     public static Immediate parseImmediate(String raw) {
         if (raw == null) return null;
-        String value = raw.trim();
+        String value = raw.replace('\r', ' ').replace('\n', ' ').trim();
         if (value.isEmpty()) return null;
         int mode = 1;
         int fontSize = 25;
@@ -396,10 +399,14 @@ public final class DanmakuParser extends BaseDanmakuParser {
             String[] values = matcher.group(1).split(",");
             if (values.length >= 4) {
                 try {
-                    mode = Integer.parseInt(values[1].trim());
-                    fontSize = Integer.parseInt(values[2].trim());
-                    color = Long.parseLong(values[3].trim()) & 0xFFFFFFL;
-                    text = matcher.group(2).trim();
+                    int parsedMode = Integer.parseInt(values[1].trim());
+                    int parsedFontSize = Integer.parseInt(values[2].trim());
+                    long parsedColor = Long.parseLong(values[3].trim()) & 0xFFFFFFL;
+                    String parsedText = matcher.group(2).trim();
+                    mode = parsedMode;
+                    fontSize = parsedFontSize;
+                    color = parsedColor;
+                    text = parsedText;
                 } catch (NumberFormatException ignored) {
                 }
             }

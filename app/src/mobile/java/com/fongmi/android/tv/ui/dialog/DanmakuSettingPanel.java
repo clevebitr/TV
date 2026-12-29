@@ -10,6 +10,7 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.DialogDanmakuSettingBinding;
 import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.setting.DanmakuSetting;
+import com.fongmi.android.tv.utils.ResUtil;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.slider.Slider;
@@ -226,6 +227,11 @@ final class DanmakuSettingPanel {
 
     private void setupSlider(Slider slider, TextView label, float initial, Function<Float, String> formatter, Consumer<Float> setter) {
         float clamped = Math.clamp(initial, slider.getValueFrom(), slider.getValueTo());
+        float step = slider.getStepSize();
+        if (step > 0f) {
+            clamped = slider.getValueFrom() + Math.round((clamped - slider.getValueFrom()) / step) * step;
+            clamped = Math.clamp(clamped, slider.getValueFrom(), slider.getValueTo());
+        }
         slider.clearOnChangeListeners();
         slider.setLabelFormatter(formatter::apply);
         slider.setValue(clamped);
@@ -263,7 +269,7 @@ final class DanmakuSettingPanel {
     }
 
     private String linesText(int value) {
-        return value == 0 ? binding.getRoot().getContext().getString(R.string.danmaku_auto) : String.valueOf(value);
+        return value == 0 ? ResUtil.getString(R.string.danmaku_auto) : String.valueOf(value);
     }
 
     private int visibleIf(boolean condition) {

@@ -1,10 +1,12 @@
 package com.fongmi.android.tv.player.danmaku;
 
 import android.net.Uri;
-import android.util.Base64;
 import android.util.Log;
 
 import com.github.catvod.net.OkHttp;
+import com.github.catvod.utils.Crypto;
+import com.github.catvod.utils.UriUtil;
+import com.github.catvod.utils.Util;
 
 import org.brotli.dec.BrotliInputStream;
 import org.json.JSONException;
@@ -16,14 +18,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
 import okhttp3.Cookie;
@@ -47,6 +48,8 @@ import okhttp3.ResponseBody;
 final class DanmakuFetcher {
 
     private static final String TAG = "TV-Danmaku";
+    private static final long MAX_BYTES = DanmakuPlayer.MAX_CONTENT_BYTES;
+    // 平台接口按浏览器访问模拟，UA 版本需随平台反爬策略调整，不使用 App 版本号。
     private static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
     private static final MediaType FORM = MediaType.get("application/x-www-form-urlencoded");
 
@@ -84,7 +87,7 @@ final class DanmakuFetcher {
 
     static boolean supports(String address) {
         String host = host(address);
-        if (host == null) return false;
+        if (host.isEmpty()) return false;
         return host.endsWith(".youku.com")
                 || host.equals("v.qq.com") || host.endsWith(".v.qq.com")
                 || "www.bilibili.com".equals(host) || "m.bilibili.com".equals(host)
@@ -92,16 +95,16 @@ final class DanmakuFetcher {
                 || host.endsWith(".iqiyi.com");
     }
 
-    static String fetch(String address, long durationMs) throws IOException {
+    static String fetch(String address, long durationMs, String tag, BooleanSupplier canceled) throws IOException {
         String host = host(address);
-        if (host == null) throw new IOException("Invalid danmaku source: " + address);
+        if (host.isEmpty()) throw new IOException("Invalid danmaku source");
         OkHttpClient client = OkHttp.player();
         Log.i(TAG, "platform fetch host=" + host + " durationMs=" + durationMs);
-        if (host.endsWith(".youku.com")) return requireEntries("youku", fetchYouku(address, client, durationMs));
-        if (host.equals("v.qq.com") || host.endsWith(".v.qq.com")) return requireEntries("qq", fetchQQ(address, client, durationMs));
-        if ("www.bilibili.com".equals(host) || "m.bilibili.com".equals(host)) return fetchBili(address, client);
-        if (host.endsWith(".mgtv.com")) return requireEntries("mgtv", fetchMGTV(address, client, durationMs));
-        if (host.endsWith(".iqiyi.com")) return requireEntries("iqiyi", fetchIQIYI(address, client, durationMs));
+        if (host.endsWith(".youku.com")) return requireEntries("youku", fetchYouku(address, client, durationMs, tag, canceled));
+        if (host.equals("v.qq.com") || host.endsWith(".v.qq.com")) return requireEntries("qq", fetchQQ(address, client, durationMs, tag, canceled));
+        if ("www.bilibili.com".equals(host) || "m.bilibili.com".equals(host)) return fetchBili(address, client, tag);
+        if (host.endsWith(".mgtv.com")) return requireEntries("mgtv", fetchMGTV(address, client, durationMs, tag, canceled));
+        if (host.endsWith(".iqiyi.com")) return requireEntries("iqiyi", fetchIQIYI(address, client, durationMs, tag, canceled));
         throw new IOException("Unsupported danmaku host: " + host);
     }
 
@@ -111,26 +114,27 @@ final class DanmakuFetcher {
         return DanmakuParser.serializeEntries(entries);
     }
 
-    private static List<DanmakuParser.Entry> fetchYouku(String address, OkHttpClient baseClient, long durationMs) throws IOException {
+    private static List<DanmakuParser.Entry> fetchYouku(String address, OkHttpClient baseClient, long durationMs, String tag, BooleanSupplier canceled) throws IOException {
         SessionCookieJar cookieJar = new SessionCookieJar();
         OkHttpClient client = baseClient.newBuilder().cookieJar(cookieJar).build();
-        String vid = resolveYoukuVid(address, client);
+        String vid = resolveYoukuVid(address, client, tag);
         double durationSec = durationMs / 1000.0;
         if (durationSec <= 0) {
-            String info = fetchString(client, YOUKU_INFO_URL + vid, "https://www.youku.com", null);
+            String info = fetchString(client, YOUKU_INFO_URL + vid, "https://www.youku.com", null, tag);
             try {
                 durationSec = Double.parseDouble(new JSONObject(info).getString("duration"));
             } catch (JSONException | NumberFormatException e) {
                 throw new IOException("Cannot parse Youku duration", e);
             }
         }
-        String token = obtainYoukuToken(cookieJar, client);
+        String token = obtainYoukuToken(cookieJar, client, tag);
         int count = Math.max(1, (int) Math.ceil(durationSec / 60.0));
         Log.i(TAG, "youku vid=" + vid + " segments=" + count);
         List<DanmakuParser.Entry> entries = new ArrayList<>();
         for (int i = 0; i < count; i++) {
+            if (canceled.getAsBoolean()) break;
             try {
-                String result = fetchYoukuSegment(vid, i, token, client);
+                String result = fetchYoukuSegment(vid, i, token, client, tag);
                 if (result == null) continue;
                 List<DanmakuParser.Entry> segment = DanmakuParser.parseContent(result);
                 entries.addAll(segment);
@@ -142,9 +146,9 @@ final class DanmakuFetcher {
         return entries;
     }
 
-    private static String resolveYoukuVid(String url, OkHttpClient client) throws IOException {
+    private static String resolveYoukuVid(String url, OkHttpClient client, String tag) throws IOException {
         if (YOUKU_SHOW_ID.matcher(url).find()) {
-            String content = fetchString(client, url, "https://www.youku.com", null);
+            String content = fetchString(client, url, "https://www.youku.com", null, tag);
             String vid = extractGroup(YOUKU_PATH_VID, content, true);
             if (vid == null) vid = extractGroup(YOUKU_QUERY_VID, content, true);
             if (vid != null) return vid;
@@ -155,8 +159,8 @@ final class DanmakuFetcher {
         return vid;
     }
 
-    private static String obtainYoukuToken(SessionCookieJar cookieJar, OkHttpClient client) throws IOException {
-        fetchString(client, YOUKU_TOKEN_URL, null, null);
+    private static String obtainYoukuToken(SessionCookieJar cookieJar, OkHttpClient client, String tag) throws IOException {
+        fetchString(client, YOUKU_TOKEN_URL, null, null, tag);
         HttpUrl tokenUrl = new Request.Builder().url(YOUKU_TOKEN_URL).build().url();
         for (Cookie cookie : cookieJar.loadForRequest(tokenUrl)) {
             if (YOUKU_TOKEN_NAME.equals(cookie.name())) return cookie.value().split("_")[0];
@@ -164,15 +168,15 @@ final class DanmakuFetcher {
         throw new IOException("Cannot obtain Youku token cookie");
     }
 
-    private static String fetchYoukuSegment(String vid, int segmentIndex, String token, OkHttpClient client) throws IOException {
+    private static String fetchYoukuSegment(String vid, int segmentIndex, String token, OkHttpClient client, String tag) throws IOException {
         long timestamp = System.currentTimeMillis();
         String message = String.format(Locale.US, YOUKU_MESSAGE_FORMAT, timestamp, YOUKU_GUID, segmentIndex, vid);
-        String encoded = Base64.encodeToString(message.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-        String dataSign = md5Hex(encoded + YOUKU_SECRET);
+        String encoded = Util.base64(message.getBytes(StandardCharsets.UTF_8));
+        String dataSign = Crypto.md5(encoded + YOUKU_SECRET);
         String dataJson = String.format(Locale.US, YOUKU_DATA_FORMAT, timestamp, YOUKU_GUID, vid, segmentIndex, encoded, dataSign);
-        String requestSign = md5Hex(token + "&" + timestamp + "&24679788&" + dataJson);
+        String requestSign = Crypto.md5(token + "&" + timestamp + "&24679788&" + dataJson);
         String requestUrl = String.format(Locale.US, YOUKU_API_FORMAT, timestamp, requestSign);
-        String response = postForm(client, requestUrl, "data=" + Uri.encode(dataJson), "https://v.youku.com");
+        String response = postForm(client, requestUrl, "data=" + Uri.encode(dataJson), "https://v.youku.com", tag);
         String result;
         try {
             result = new JSONObject(response).getJSONObject("data").getString("result");
@@ -181,18 +185,19 @@ final class DanmakuFetcher {
         }
         try {
             if (new JSONObject(result).optInt("code", -1) != 1) return null;
-        } catch (JSONException ignored) {
+        } catch (JSONException e) {
+            Log.w(TAG, "parse Youku segment code failed", e);
         }
         return result;
     }
 
-    private static List<DanmakuParser.Entry> fetchQQ(String address, OkHttpClient client, long durationMs) throws IOException {
+    private static List<DanmakuParser.Entry> fetchQQ(String address, OkHttpClient client, long durationMs, String tag, BooleanSupplier canceled) throws IOException {
         String vid = extractGroup(QQ_VID_QUERY, address, false);
         if (vid == null) vid = extractGroup(QQ_VID_PATH, address, false);
         if (vid == null) throw new IOException("Cannot extract Tencent vid: " + address);
         int durationSec = (int) (durationMs / 1000L);
         if (durationSec <= 0) {
-            String info = fetchString(client, QQ_INFO_URL + vid, "https://v.qq.com/", "https://v.qq.com");
+            String info = fetchString(client, QQ_INFO_URL + vid, "https://v.qq.com/", "https://v.qq.com", tag);
             Matcher matcher = QQ_DURATION.matcher(info);
             if (matcher.find()) {
                 try {
@@ -206,10 +211,11 @@ final class DanmakuFetcher {
         Log.i(TAG, "qq vid=" + vid + " segments=" + count);
         List<DanmakuParser.Entry> entries = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
+            if (canceled.getAsBoolean()) break;
             try {
                 long start = (long) (i - 1) * 60_000L;
                 String url = String.format(Locale.US, QQ_SEGMENT_URL, vid, start, start + 60_000L);
-                String segment = fetchString(client, url, "https://v.qq.com/", "https://v.qq.com");
+                String segment = fetchString(client, url, "https://v.qq.com/", "https://v.qq.com", tag);
                 List<DanmakuParser.Entry> parsed = DanmakuParser.parseContent(segment);
                 entries.addAll(parsed);
                 Log.i(TAG, "qq segment " + i + "/" + count + " entries=" + parsed.size());
@@ -220,25 +226,25 @@ final class DanmakuFetcher {
         return entries;
     }
 
-    private static String fetchBili(String address, OkHttpClient client) throws IOException {
-        String page = fetchString(client, address, "https://www.bilibili.com/", "https://www.bilibili.com");
+    private static String fetchBili(String address, OkHttpClient client, String tag) throws IOException {
+        String page = fetchString(client, address, "https://www.bilibili.com/", "https://www.bilibili.com", tag);
         Matcher matcher = Pattern.compile("\"cid\"\\s*:\\s*(\\d+)").matcher(page);
         if (!matcher.find()) throw new IOException("Cannot extract Bilibili cid");
         String url = "https://comment.bilibili.com/" + matcher.group(1) + ".xml";
         Log.i(TAG, "bili cid=" + matcher.group(1));
-        String xml = fetchString(client, url, "https://www.bilibili.com/", "https://www.bilibili.com");
+        String xml = fetchString(client, url, "https://www.bilibili.com/", "https://www.bilibili.com", tag);
         if (xml.trim().isEmpty()) throw new IOException("Empty Bilibili danmaku");
         return xml;
     }
 
-    private static List<DanmakuParser.Entry> fetchMGTV(String address, OkHttpClient client, long durationMs) throws IOException {
+    private static List<DanmakuParser.Entry> fetchMGTV(String address, OkHttpClient client, long durationMs, String tag, BooleanSupplier canceled) throws IOException {
         Matcher matcher = MGTV_URL.matcher(address);
         if (!matcher.find()) throw new IOException("Cannot extract MGTV cid/vid: " + address);
         String cid = matcher.group(1);
         String vid = matcher.group(2);
         int durationSec = (int) (durationMs / 1000L);
         if (durationSec <= 0) {
-            String page = fetchString(client, address, "https://www.mgtv.com/", "https://www.mgtv.com");
+            String page = fetchString(client, address, "https://www.mgtv.com/", "https://www.mgtv.com", tag);
             Matcher blockMatcher = MGTV_NUXT.matcher(page);
             if (blockMatcher.find()) {
                 Matcher durationMatcher = MGTV_DURATION.matcher(blockMatcher.group(1));
@@ -248,17 +254,19 @@ final class DanmakuFetcher {
         if (durationSec <= 0) durationSec = 3600;
         String baseUrl = null;
         try {
-            String cdnJson = fetchString(client, String.format(Locale.US, MGTV_CDN_URL, vid, cid), "https://www.mgtv.com/", "https://www.mgtv.com");
+            String cdnJson = fetchString(client, String.format(Locale.US, MGTV_CDN_URL, vid, cid), "https://www.mgtv.com/", "https://www.mgtv.com", tag);
             baseUrl = parseMgtvCdnBase(cdnJson);
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            Log.w(TAG, "mgtv cdn request failed", e);
         }
         int count = Math.max(1, (int) Math.ceil(durationSec / 60.0));
         Log.i(TAG, "mgtv cid=" + cid + " vid=" + vid + " segments=" + count);
         List<DanmakuParser.Entry> entries = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
+            if (canceled.getAsBoolean()) break;
             try {
                 String url = baseUrl != null ? baseUrl + "/" + (i - 1) + ".json" : String.format(Locale.US, MGTV_FALLBACK_URL, vid, cid, (long) (i - 1) * 60_000L);
-                String segment = fetchString(client, url, "https://www.mgtv.com/", "https://www.mgtv.com");
+                String segment = fetchString(client, url, "https://www.mgtv.com/", "https://www.mgtv.com", tag);
                 List<DanmakuParser.Entry> parsed = DanmakuParser.parseContent(segment);
                 entries.addAll(parsed);
                 Log.i(TAG, "mgtv segment " + i + "/" + count + " entries=" + parsed.size());
@@ -269,16 +277,17 @@ final class DanmakuFetcher {
         return entries;
     }
 
-    private static List<DanmakuParser.Entry> fetchIQIYI(String address, OkHttpClient client, long durationMs) throws IOException {
+    private static List<DanmakuParser.Entry> fetchIQIYI(String address, OkHttpClient client, long durationMs, String tag, BooleanSupplier canceled) throws IOException {
         String pageUrl = address;
         if (address.contains("mesh.if.iqiyi.com")) {
-            String json = fetchString(client, address, "https://www.iqiyi.com/", "https://www.iqiyi.com");
+            String json = fetchString(client, address, "https://www.iqiyi.com/", "https://www.iqiyi.com", tag);
             try {
                 pageUrl = new JSONObject(json).getJSONObject("data").optString("pageurl_iqiyi_pc", address);
-            } catch (JSONException ignored) {
+            } catch (JSONException e) {
+                Log.w(TAG, "iqiyi page json parse failed", e);
             }
         }
-        String js = fetchString(client, IQIYI_ACCELERATOR_URL, pageUrl, "https://www.iqiyi.com");
+        String js = fetchString(client, IQIYI_ACCELERATOR_URL, pageUrl, "https://www.iqiyi.com", tag);
         Matcher tvidMatcher = IQIYI_TVID.matcher(js);
         if (!tvidMatcher.find()) throw new IOException("Cannot extract iQIYI tvid");
         String tvid = tvidMatcher.group(1);
@@ -299,13 +308,14 @@ final class DanmakuFetcher {
         Log.i(TAG, "iqiyi tvid=" + tvid + " segments=" + count);
         List<DanmakuParser.Entry> entries = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
+            if (canceled.getAsBoolean()) break;
             try {
-                String token = md5Hex(tvid + "_60_" + i + "cbzuw1259a");
+                String token = Crypto.md5(tvid + "_60_" + i + "cbzuw1259a");
                 token = token.substring(token.length() - 8);
                 String url = String.format(Locale.US, IQIYI_SEGMENT_URL, dir1, dir2, tvid, i, token);
-                byte[] data = fetchBytes(client, url, "https://www.iqiyi.com/", "https://www.iqiyi.com");
+                byte[] data = fetchBytes(client, url, "https://www.iqiyi.com/", "https://www.iqiyi.com", tag);
                 try (InputStream input = new BrotliInputStream(new ByteArrayInputStream(data))) {
-                    List<DanmakuParser.Entry> parsed = parseIqiyi(readAllBytes(input));
+                    List<DanmakuParser.Entry> parsed = parseIqiyi(readLimited(input));
                     entries.addAll(parsed);
                     Log.i(TAG, "iqiyi segment " + i + "/" + count + " entries=" + parsed.size());
                 }
@@ -340,7 +350,8 @@ final class DanmakuFetcher {
                     skipField(buffer, wire);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Log.w(TAG, "iqiyi parse failed", e);
         }
         Collections.sort(result, (a, b) -> Long.compare(a.timeMs(), b.timeMs()));
         return result;
@@ -472,9 +483,10 @@ final class DanmakuFetcher {
 
     private static String host(String address) {
         try {
-            return Uri.parse(address).getHost();
+            return UriUtil.host(address);
         } catch (Exception e) {
-            return null;
+            Log.w(TAG, "parse danmaku host failed", e);
+            return "";
         }
     }
 
@@ -485,49 +497,48 @@ final class DanmakuFetcher {
         return decode ? Uri.decode(value) : value;
     }
 
-    private static String fetchString(OkHttpClient client, String url, String referer, String origin) throws IOException {
-        return new String(fetchBytes(client, url, referer, origin), StandardCharsets.UTF_8);
+    private static String fetchString(OkHttpClient client, String url, String referer, String origin, String tag) throws IOException {
+        return new String(fetchBytes(client, url, referer, origin, tag), StandardCharsets.UTF_8);
     }
 
-    private static byte[] fetchBytes(OkHttpClient client, String url, String referer, String origin) throws IOException {
-        Request.Builder builder = new Request.Builder().url(url).header("User-Agent", UA);
+    private static byte[] fetchBytes(OkHttpClient client, String url, String referer, String origin, String tag) throws IOException {
+        Request.Builder builder = new Request.Builder().url(url).header("User-Agent", UA).tag(tag);
         if (referer != null) builder.header("Referer", referer);
         if (origin != null) builder.header("Origin", origin);
         try (Response response = client.newCall(builder.build()).execute()) {
-            if (!response.isSuccessful()) throw new IOException("HTTP " + response.code() + " for " + url);
+            if (!response.isSuccessful()) throw new IOException("HTTP " + response.code() + " for " + UriUtil.host(url));
             ResponseBody body = response.body();
-            return body == null ? new byte[0] : body.bytes();
+            if (body == null) return new byte[0];
+            if (body.contentLength() > MAX_BYTES) throw new IOException("Danmaku content too large");
+            return readLimited(body.byteStream());
         }
     }
 
-    private static String postForm(OkHttpClient client, String url, String form, String referer) throws IOException {
+    private static String postForm(OkHttpClient client, String url, String form, String referer, String tag) throws IOException {
         RequestBody body = RequestBody.create(form, FORM);
-        Request request = new Request.Builder().url(url).header("User-Agent", UA).header("Referer", referer).post(body).build();
+        Request request = new Request.Builder().url(url).header("User-Agent", UA).header("Referer", referer).post(body).tag(tag).build();
         try (Response response = client.newCall(request).execute()) {
-            if (!response.isSuccessful()) throw new IOException("HTTP " + response.code() + " for " + url);
+            if (!response.isSuccessful()) throw new IOException("HTTP " + response.code() + " for " + UriUtil.host(url));
             ResponseBody responseBody = response.body();
-            return responseBody == null ? "" : responseBody.string();
+            if (responseBody == null) return "";
+            if (responseBody.contentLength() > MAX_BYTES) throw new IOException("Danmaku content too large");
+            return new String(readLimited(responseBody.byteStream()), StandardCharsets.UTF_8);
         }
     }
 
-    private static byte[] readAllBytes(InputStream input) throws IOException {
+    private static byte[] readLimited(InputStream input) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
+        long total = 0;
         int read;
-        while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+        while ((read = input.read(buffer)) != -1) {
+            total += read;
+            if (total > MAX_BYTES) throw new IOException("Danmaku content too large");
+            output.write(buffer, 0, read);
+        }
         return output.toByteArray();
     }
 
-    private static String md5Hex(String input) throws IOException {
-        try {
-            byte[] digest = MessageDigest.getInstance("MD5").digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder builder = new StringBuilder(digest.length * 2);
-            for (byte value : digest) builder.append(String.format(Locale.US, "%02x", value));
-            return builder.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IOException("MD5 unavailable", e);
-        }
-    }
 
     private static final class SessionCookieJar implements CookieJar {
 

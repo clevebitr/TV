@@ -39,19 +39,23 @@ final class DanmakuPainter extends SimpleTextCacheStuffer {
     protected void drawText(BaseDanmaku danmaku, String lineText, android.graphics.Canvas canvas, float left, float top, TextPaint paint, boolean fromWorkerThread) {
         DanmakuConfig current = config;
         Shader previousShader = paint.getShader();
+        boolean shadowLayer = false;
         if (current != null && current.colorMode != DanmakuConfig.COLOR_MODE_DEFAULT && danmaku.tag != ROOM_TAG) {
             applyColorMode(danmaku, current, paint, left, top);
         }
         if (current != null && current.styleMode == DanmakuConfig.STYLE_SHADOW) {
-            float radius = Math.max(1.5f, danmaku.textSize * 0.16f);
-            int alpha = Math.round(255f * (1f - clamp(current.shadowTransparency, 0f, 0.9f)));
+            float textSize = paint.getTextSize() > 0 ? paint.getTextSize() : danmaku.textSize;
+            float radius = Math.max(1.5f, textSize * 0.16f);
+            int alpha = Math.round(255f * (1f - Math.clamp(current.shadowTransparency, 0f, 0.9f)));
             int color = (danmaku.textShadowColor & 0x00FFFFFF) | (alpha << 24);
             paint.setShadowLayer(radius, 0, 0, color);
+            shadowLayer = true;
         }
         try {
             super.drawText(danmaku, lineText, canvas, left, top, paint, fromWorkerThread);
         } finally {
             paint.setShader(previousShader);
+            if (shadowLayer) paint.clearShadowLayer();
         }
     }
 
@@ -70,7 +74,4 @@ final class DanmakuPainter extends SimpleTextCacheStuffer {
         }
     }
 
-    private static float clamp(float value, float min, float max) {
-        return Math.clamp(value, min, max);
-    }
 }
