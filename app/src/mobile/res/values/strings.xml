@@ -39,6 +39,7 @@
     <string name="library_episodes_loading">Loading episodes…</string>
     <string name="library_episodes_empty">No episodes available yet. You can still play it.</string>
     <string name="library_episodes_failed">Unable to load episodes. Tap to retry or play now.</string>
+    <string name="library_scraping">Scraping media info…</string>
 
     <!-- Detail -->
     <string name="detail_flag">Flag</string>
@@ -97,5 +98,29 @@
     <string name="dialog_action_sync_upload">Sync mode: upload</string>
     <string name="dialog_action_sync_download">Sync mode: download</string>
 
+    <!-- Logs -->
+    <string name="log_search_hint">Search logs</string>
+    <string name="log_level_all">All</string>
+    <string name="log_level_v" translatable="false">V</string>
+    <string name="log_level_d" translatable="false">D</string>
+    <string name="log_level_i" translatable="false">I</string>
+    <string name="log_level_w" translatable="false">W</string>
+    <string name="log_level_e" translatable="false">E</string>
+    <string name="log_follow">Follow latest</string>
+    <string name="log_nowrap">No wrap</string>
+    <string name="log_record">Record logs locally</string>
+    <string name="log_pause">Pause</string>
+    <string name="log_resume">Resume</string>
+    <string name="log_clear">Clear</string>
+    <string name="log_clear_title">Clear all logs?</string>
+    <string name="log_clear_message">All saved application logs will be deleted.</string>
+    <string name="log_export">Export</string>
+    <string name="log_share">Share</string>
+    <string name="log_empty">No logs yet</string>
+    <string name="log_no_matches">No matching logs</string>
+    <string name="log_summary">Showing %1$d / %2$d · keeping up to %3$d files</string>
+    <string name="log_export_success">Logs saved to %1$s</string>
+    <string name="log_export_failed">Failed to export logs: %1$s</string>
+    <string name="log_share_failed">No app available to share logs</string>
 
 </resources>

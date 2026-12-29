@@ -1,7 +1,5 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
@@ -10,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.fongmi.android.tv.log.AppLog;
 
 /**
  * 双语搜索链路：主语言先搜，返回空或按当前模式筛不出可用候选时才按别名回退一次，最多两轮不递归。
@@ -57,7 +56,7 @@ final class MetadataSearchEngine {
                     onSingleRoundSearched(request, mainRound, copyCandidates(candidates), failed);
                 });
             } catch (Exception e) {
-                Log.w(TAG, "单轮来源搜索异常: " + provider.id() + " " + query.key, e);
+                AppLog.w(TAG, "单轮来源搜索异常: " + provider.id() + " " + query.key, e);
                 if (isAborted(request)) return;
                 onSingleRoundSearched(request, mainRound, Collections.emptyList(), true);
             }
@@ -88,7 +87,7 @@ final class MetadataSearchEngine {
                 onMainSearched(request, mainRound, copyCandidates(candidates), failed);
             });
         } catch (Exception e) {
-            Log.w(TAG, "主语言搜索异常: " + provider.id() + " " + query.key, e);
+            AppLog.w(TAG, "主语言搜索异常: " + provider.id() + " " + query.key, e);
             if (!mainHandled.compareAndSet(false, true)) return;
             if (isAborted(request)) return;
             onMainSearched(request, mainRound, Collections.emptyList(), true);
@@ -237,14 +236,14 @@ final class MetadataSearchEngine {
                         onAliasSearched(request, aliasQuery, aliasRound, mainCandidates, mainFailed, copyCandidates(candidates), failed);
                     });
                 } catch (Exception e) {
-                    Log.w(TAG, "别名搜索异常: " + provider.id() + " " + aliasQuery.key, e);
+                    AppLog.w(TAG, "别名搜索异常: " + provider.id() + " " + aliasQuery.key, e);
                     if (!aliasHandled.compareAndSet(false, true)) return;
                     if (isAborted(request)) return;
                     onAliasSearched(request, aliasQuery, aliasRound, mainCandidates, mainFailed, Collections.emptyList(), true);
                 }
             });
         } catch (Exception e) {
-            Log.w(TAG, "别名回退流程异常: " + provider.id() + " " + query.key, e);
+            AppLog.w(TAG, "别名回退流程异常: " + provider.id() + " " + query.key, e);
             finishAliasOutcome(mainRound, mainCandidates, mainFailed, request.callback);
         }
     }

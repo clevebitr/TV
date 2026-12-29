@@ -3,7 +3,6 @@ package com.fongmi.android.tv.ui.dialog;
 import static android.view.View.GONE;
 import static android.view.View.VISIBLE;
 
-import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,6 +20,7 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.api.DanmakuApi;
 import com.fongmi.android.tv.bean.Danmaku;
 import com.fongmi.android.tv.databinding.DialogDanmakuSearchBinding;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.metadata.MediaIdentity;
 import com.fongmi.android.tv.playback.vod.VodPlaybackMedia;
 import com.fongmi.android.tv.player.PlayerManager;
@@ -169,7 +169,7 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
             if (items.isEmpty()) throw new IOException("Empty result");
             App.post(() -> onSuccess(items));
         } catch (Exception e) {
-            Log.w(TAG, "danmaku search parse failed", e);
+            AppLog.w(TAG, "danmaku search parse failed", e);
             App.post(this::onError);
         }
     }
@@ -177,7 +177,7 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
     @Override
     public void onFailure(@NonNull Call call, @NonNull IOException e) {
         if (call.isCanceled()) return;
-        Log.w(TAG, "danmaku search failed", e);
+        AppLog.w(TAG, "danmaku search failed", e);
         App.post(this::onError);
     }
 

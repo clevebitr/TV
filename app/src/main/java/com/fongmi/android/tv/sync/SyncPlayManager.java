@@ -2,13 +2,13 @@ package com.fongmi.android.tv.sync;
 
 import android.os.SystemClock;
 import android.text.TextUtils;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 
@@ -364,7 +364,7 @@ public final class SyncPlayManager {
                 client = null;
                 connecting = false;
                 String message = e.getMessage() == null ? e.toString() : e.getMessage();
-                Log.w(TAG, "connect failed", e);
+                AppLog.w(TAG, "connect failed", e);
                 App.post(() -> {
                     if (id != session) return;
                     // A network that is still down must keep backing off, not end the session.
@@ -1326,7 +1326,7 @@ public final class SyncPlayManager {
     }
 
     private static void log(String format, Object... args) {
-        Log.d(TAG, args.length == 0 ? format : String.format(Locale.ROOT, format, args));
+        AppLog.d(TAG, args.length == 0 ? format : String.format(Locale.ROOT, format, args));
     }
 
     private void addUser(String name) {

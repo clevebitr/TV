@@ -1,9 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.utils.Task;
 
 import java.util.concurrent.ScheduledFuture;
@@ -49,7 +48,7 @@ final class MetadataDetailSession {
         try {
             provider.detail(query, externalId, priority, session.callback());
         } catch (Exception e) {
-            Log.w(TAG, "来源详情调用异常: " + provider.id() + " " + query.key, e);
+            AppLog.w(TAG, "来源详情调用异常: " + provider.id() + " " + query.key, e);
             session.fail();
         }
     }
@@ -62,7 +61,7 @@ final class MetadataDetailSession {
                 try {
                     listener.onResult(metadata, failed);
                 } catch (Exception e) {
-                    Log.w(TAG, "详情结果回调异常", e);
+                    AppLog.w(TAG, "详情结果回调异常", e);
                 }
                 afterResult(metadata, failed);
             }
@@ -73,7 +72,7 @@ final class MetadataDetailSession {
                 try {
                     listener.onEnhanced(enhanced);
                 } catch (Exception e) {
-                    Log.w(TAG, "详情增强回调异常", e);
+                    AppLog.w(TAG, "详情增强回调异常", e);
                 }
             }
 
@@ -96,7 +95,7 @@ final class MetadataDetailSession {
         try {
             watchdog.set(Task.scheduler().schedule(this::notifyEnhancementFinished, timeout, TimeUnit.MILLISECONDS));
         } catch (Exception e) {
-            Log.w(TAG, "安排增强看门狗失败", e);
+            AppLog.w(TAG, "安排增强看门狗失败", e);
             notifyEnhancementFinished();
         }
     }
@@ -108,7 +107,7 @@ final class MetadataDetailSession {
         try {
             listener.onEnhancementFinished();
         } catch (Exception e) {
-            Log.w(TAG, "增强结束回调异常", e);
+            AppLog.w(TAG, "增强结束回调异常", e);
         }
     }
 
@@ -117,7 +116,7 @@ final class MetadataDetailSession {
         try {
             listener.onResult(null, true);
         } catch (Exception e) {
-            Log.w(TAG, "详情失败回调异常", e);
+            AppLog.w(TAG, "详情失败回调异常", e);
         }
     }
 }

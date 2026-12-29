@@ -5,7 +5,6 @@ import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
-import android.util.Log;
 import android.widget.FrameLayout;
 
 import androidx.media3.common.C;
@@ -15,6 +14,7 @@ import androidx.media3.common.VideoSize;
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Danmaku;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.DanmakuConfig;
 import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.fongmi.android.tv.utils.Notify;
@@ -244,7 +244,7 @@ public final class DanmakuPlayer {
         }
         long sourceDurationMs = durationMs;
         loading = true;
-        Log.i(TAG, "load source host=" + UriUtil.host(value) + " durationMs=" + durationMs);
+        AppLog.i(TAG, "load source host=" + UriUtil.host(value) + " durationMs=" + durationMs);
         executor.execute(() -> {
             if (currentGeneration != generation) return;
             try {
@@ -255,7 +255,7 @@ public final class DanmakuPlayer {
                     onContentLoaded(content);
                 });
             } catch (Exception e) {
-                Log.w(TAG, "load failed", e);
+                AppLog.w(TAG, "load failed", e);
                 App.post(() -> {
                     if (currentGeneration != generation) return;
                     loading = false;
@@ -298,7 +298,7 @@ public final class DanmakuPlayer {
     public void setEnabled(boolean enabled) {
         if (this.enabled == enabled) return;
         this.enabled = enabled;
-        Log.i(TAG, "enabled=" + enabled + " layerVisible=" + layerVisible);
+        AppLog.i(TAG, "enabled=" + enabled + " layerVisible=" + layerVisible);
         // 剧集弹幕开关只影响剧集弹幕，房间弹幕保持可用：关闭时改用空解析器。
         if (!enabled) {
             pendingSend.clear();
@@ -345,7 +345,7 @@ public final class DanmakuPlayer {
     private void onSeek() {
         updateClock();
         if (!prepared || !ready || !started) return;
-        Log.i(TAG, "seek clock=" + clockPositionMs);
+        AppLog.i(TAG, "seek clock=" + clockPositionMs);
         view.seekTo(clockPositionMs);
         if (!playing) view.pause();
         else view.resume();
@@ -370,7 +370,7 @@ public final class DanmakuPlayer {
             return;
         }
         episodeContent = content;
-        Log.i(TAG, "content loaded length=" + content.length() + " enabled=" + enabled);
+        AppLog.i(TAG, "content loaded length=" + content.length() + " enabled=" + enabled);
         if (enabled) {
             rawContent = content;
             startPrepared();
@@ -389,7 +389,7 @@ public final class DanmakuPlayer {
         parser = new DanmakuParser(rawContent, config);
         ready = false;
         activePrepareToken = ++prepareToken;
-        Log.i(TAG, "prepare rawLength=" + rawContent.length() + " enabled=" + enabled + " layerVisible=" + layerVisible);
+        AppLog.i(TAG, "prepare rawLength=" + rawContent.length() + " enabled=" + enabled + " layerVisible=" + layerVisible);
         view.prepare(parser, context);
         prepared = true;
         started = false;
@@ -416,7 +416,7 @@ public final class DanmakuPlayer {
         updateClock();
         boolean visible = isLayerVisible();
         int parsed = parser == null ? -1 : parser.getParsedCount();
-        Log.i(TAG, "prepared parsed=" + parsed + " playing=" + playing + " visible=" + visible + " clock=" + clockPositionMs + " view=" + view.getWidth() + "x" + view.getHeight());
+        AppLog.i(TAG, "prepared parsed=" + parsed + " playing=" + playing + " visible=" + visible + " clock=" + clockPositionMs + " view=" + view.getWidth() + "x" + view.getHeight());
         if (parsed == 0 && rawContent != null && !rawContent.isEmpty()) Notify.show(R.string.error_danmaku_empty);
         if (playing && visible) {
             view.start(clockPositionMs);
@@ -504,7 +504,7 @@ public final class DanmakuPlayer {
             updateClock();
             return;
         }
-        if (playing != nowPlaying) Log.i(TAG, "playing=" + nowPlaying + " prepared=" + prepared + " ready=" + ready + " started=" + started + " enabled=" + enabled + " layerVisible=" + layerVisible + " clock=" + clockPositionMs);
+        if (playing != nowPlaying) AppLog.i(TAG, "playing=" + nowPlaying + " prepared=" + prepared + " ready=" + ready + " started=" + started + " enabled=" + enabled + " layerVisible=" + layerVisible + " clock=" + clockPositionMs);
         playing = nowPlaying;
         boolean visible = isLayerVisible();
         if (nowPlaying) {
@@ -529,7 +529,7 @@ public final class DanmakuPlayer {
 
     public void sendNow(String text) {
         if (text == null || text.trim().isEmpty()) return;
-        Log.i(TAG, "sendNow requested");
+        AppLog.i(TAG, "sendNow requested");
         if (!enabled || !layerVisible) return;
         if (!prepared || rawContent == null) {
             pendingSend.add(text);
@@ -576,7 +576,7 @@ public final class DanmakuPlayer {
         String text = message.replace('\r', ' ').replace('\n', ' ').trim();
         String line = name.isEmpty() ? text : name + ": " + text;
         if (line.length() > 200) line = line.substring(0, 200);
-        Log.i(TAG, "room danmaku received");
+        AppLog.i(TAG, "room danmaku received");
         long duration = config == null ? 4500L : Math.max(2000L, config.durationMs);
         roomHoldUntil = SystemClock.elapsedRealtime() + duration + ROOM_HIDE_DELAY_MS;
         scheduleRoomHide();
@@ -636,7 +636,7 @@ public final class DanmakuPlayer {
         view.addDanmaku(item);
         view.forceRender();
         view.invalidate();
-        Log.i(TAG, "sendNow added type=" + type + " clock=" + clockPositionMs);
+        AppLog.i(TAG, "sendNow added type=" + type + " clock=" + clockPositionMs);
     }
 
     private int mapImmediateType(int mode) {

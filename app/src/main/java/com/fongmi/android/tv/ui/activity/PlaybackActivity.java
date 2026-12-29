@@ -8,7 +8,6 @@ import android.content.ServiceConnection;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
-import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -27,6 +26,7 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.player.PlaybackCompletion;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -645,7 +645,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         try {
             mController = future.get();
         } catch (Exception e) {
-            Log.e("PlaybackActivity", "Failed to connect media controller", e);
+            AppLog.e("PlaybackActivity", "Failed to connect media controller", e);
             return;
         }
         syncSeekPlayer();

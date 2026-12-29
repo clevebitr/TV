@@ -1,12 +1,11 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.api.config.VodConfig;
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.github.catvod.utils.Task;
 
@@ -163,7 +162,7 @@ final class MetadataEnrichmentOrchestrator {
                 try {
                     callback.onResult(null);
                 } catch (Exception e) {
-                    Log.w(TAG, "刮削状态空回调异常", e);
+                    AppLog.w(TAG, "刮削状态空回调异常", e);
                 }
             });
             return;
@@ -173,14 +172,14 @@ final class MetadataEnrichmentOrchestrator {
             try {
                 state = MetadataScrapeStateProjector.project(query, providers, lookup, diagnostics);
             } catch (Exception e) {
-                Log.w(TAG, "读取刮削状态异常: " + query.key, e);
+                AppLog.w(TAG, "读取刮削状态异常: " + query.key, e);
             }
             ScrapeState snapshot = state;
             App.post(() -> {
                 try {
                     callback.onResult(snapshot);
                 } catch (Exception e) {
-                    Log.w(TAG, "刮削状态回调异常", e);
+                    AppLog.w(TAG, "刮削状态回调异常", e);
                 }
             });
         });
@@ -210,13 +209,13 @@ final class MetadataEnrichmentOrchestrator {
                     if (snapshot == null) MetadataCache.deleteItemConfig(query);
                     else MetadataCache.putItemConfig(query, snapshot);
                 } catch (Exception e) {
-                    Log.w(TAG, "保存条目刮削配置异常: " + query.key, e);
+                    AppLog.w(TAG, "保存条目刮削配置异常: " + query.key, e);
                 }
                 MediaMetadata metadata = null;
                 try {
                     metadata = lookup.resolveCurrent(query, lookup.primaryOrder(query)).metadata;
                 } catch (Exception e) {
-                    Log.w(TAG, "读取条目当前资料异常: " + query.key, e);
+                    AppLog.w(TAG, "读取条目当前资料异常: " + query.key, e);
                 }
                 if (task.cancelled.get()) return;
                 MediaMetadata result = metadata;
@@ -229,14 +228,14 @@ final class MetadataEnrichmentOrchestrator {
                         callback.onResult(result);
                         callback.onComplete();
                     } catch (Exception e) {
-                        Log.w(TAG, "保存配置回调异常", e);
+                        AppLog.w(TAG, "保存配置回调异常", e);
                     }
                 });
             } catch (Exception e) {
                 synchronized (lock) {
                     configSaves.remove(task);
                 }
-                Log.w(TAG, "保存条目刮削配置任务异常: " + query.key, e);
+                AppLog.w(TAG, "保存条目刮削配置任务异常: " + query.key, e);
             }
         });
     }
@@ -258,7 +257,7 @@ final class MetadataEnrichmentOrchestrator {
             try {
                 lookup.clearEntryCaches(query);
             } catch (Exception e) {
-                Log.w(TAG, "清理条目缓存异常: " + query.key, e);
+                AppLog.w(TAG, "清理条目缓存异常: " + query.key, e);
             }
             diagnostics.clear(query.key);
             start(vod, callback, tag, RequestScheduler.Priority.MANUAL, Mode.AUTO, null, null);
@@ -335,7 +334,7 @@ final class MetadataEnrichmentOrchestrator {
             diagnostics.clearAll();
             MetadataCache.clear();
         } catch (Exception e) {
-            Log.w(TAG, "清空资料缓存异常", e);
+            AppLog.w(TAG, "清空资料缓存异常", e);
         }
     }
 
@@ -506,7 +505,7 @@ final class MetadataEnrichmentOrchestrator {
                 try {
                     action.accept(listener);
                 } catch (Exception e) {
-                    Log.w(TAG, scene, e);
+                    AppLog.w(TAG, scene, e);
                 }
             });
         }
@@ -519,7 +518,7 @@ final class MetadataEnrichmentOrchestrator {
             try {
                 listener.callback.onResult(metadata);
             } catch (Exception e) {
-                Log.w(TAG, "资料结果回调异常", e);
+                AppLog.w(TAG, "资料结果回调异常", e);
             }
         });
     }
@@ -530,7 +529,7 @@ final class MetadataEnrichmentOrchestrator {
                 callback.onResult(null);
                 callback.onComplete();
             } catch (Exception e) {
-                Log.w(TAG, "回传空结果异常", e);
+                AppLog.w(TAG, "回传空结果异常", e);
             }
         });
     }
@@ -541,7 +540,7 @@ final class MetadataEnrichmentOrchestrator {
                 callback.onResult(Collections.emptyList());
                 callback.onComplete();
             } catch (Exception e) {
-                Log.w(TAG, "候选面板空回调异常", e);
+                AppLog.w(TAG, "候选面板空回调异常", e);
             }
         });
     }

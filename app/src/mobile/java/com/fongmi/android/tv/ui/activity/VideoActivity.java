@@ -17,7 +17,6 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.style.ClickableSpan;
-import android.util.Log;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.MotionEvent;
@@ -43,6 +42,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.ui.custom.ControlOverlayAnimator;
 import com.fongmi.android.tv.ui.custom.PlayerSeekView;
 import androidx.media3.ui.PlayerView;
@@ -249,7 +249,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             String current = site == null ? "" : site.getKey();
             String vodName = mHistory == null ? "" : mHistory.getVodName();
             boolean sameVod = !item.hasVodName() || vodName.isEmpty() || item.getVodName().equals(vodName);
-            Log.d("SyncPlay", "switchTo episode=" + item.getEpisode() + " site=" + item.getSite() + " vod=" + item.getVodId() + " index=" + item.getIndex() + " sameVod=" + sameVod);
+            AppLog.d("SyncPlay", "switchTo episode=" + item.getEpisode() + " site=" + item.getSite() + " vod=" + item.getVodId() + " index=" + item.getIndex() + " sameVod=" + sameVod);
             if (sameVod && mVod.selectEpisode(item.getEpisode(), item.getIndex())) return true;
             if (!item.hasSource() || item.getSite().equals(current)) return false;
             if (item.getSite().equals(lastSite) && SystemClock.elapsedRealtime() - lastSwitchAt < SOURCE_SWITCH_GUARD) return true;
@@ -2614,7 +2614,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     @Override
     protected void onDanmakuSent(String text) {
         if (danmakuPlayer != null) danmakuPlayer.sendNow(text);
-        else Log.i("TV-Danmaku", "send ignored: player detached");
+        else AppLog.i("TV-Danmaku", "send ignored: player detached");
     }
 
     @Override

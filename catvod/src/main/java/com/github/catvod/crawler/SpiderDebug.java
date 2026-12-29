@@ -10,7 +10,7 @@ public class SpiderDebug {
     private static final int MAX_LENGTH = 4096;
 
     public static void log(Throwable th) {
-        if (th != null) th.printStackTrace();
+        if (th != null) Logger.log(Logger.ERROR, TAG, th.toString(), th);
     }
 
     public static void log(String msg) {

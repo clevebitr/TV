@@ -1,9 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.github.catvod.utils.Task;
 
@@ -143,7 +142,7 @@ final class MetadataScrapeChain {
                     runAuto();
             }
         } catch (Exception e) {
-            Log.w(TAG, "资料任务执行异常: " + op.query.key, e);
+            AppLog.w(TAG, "资料任务执行异常: " + op.query.key, e);
             finishWithoutResult();
         }
     }
@@ -158,7 +157,7 @@ final class MetadataScrapeChain {
         MetadataOperation.Phase previous = op.phase;
         if (previous == value) return;
         op.phase = value;
-        Log.d(TAG, "阶段推进: " + op.query.key + " " + previous + " -> " + value);
+        AppLog.d(TAG, "阶段推进: " + op.query.key + " " + previous + " -> " + value);
     }
 
     /** 详情缓存落盘：按草稿版本顺序写入，较早版本的慢写不会覆盖较新版本。 */
@@ -554,7 +553,7 @@ final class MetadataScrapeChain {
                 }
             }));
         } catch (Exception e) {
-            Log.w(TAG, "调用来源搜索异常: " + provider.id() + " " + op.query.key, e);
+            AppLog.w(TAG, "调用来源搜索异常: " + provider.id() + " " + op.query.key, e);
             markFailure(provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "搜索调用异常");
             searchProvider(providers, index + 1);
         }
@@ -638,13 +637,13 @@ final class MetadataScrapeChain {
                     }
                     fetchAggregateDetail(ctx, provider, detailQuery, candidate, index, override);
                 } catch (Exception e) {
-                    Log.w(TAG, "处理候补搜索结果异常: " + provider.id(), e);
+                    AppLog.w(TAG, "处理候补搜索结果异常: " + provider.id(), e);
                     markFailure(provider.id(), MetadataSourceDiagnostics.State.DETAIL_FAILED, "聚合处理异常");
                     runAggregate(ctx, index + 1);
                 }
             }));
         } catch (Exception e) {
-            Log.w(TAG, "候补来源搜索异常: " + provider.id(), e);
+            AppLog.w(TAG, "候补来源搜索异常: " + provider.id(), e);
             markFailure(provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, "聚合搜索异常");
             runAggregate(ctx, index + 1);
         }
@@ -776,7 +775,7 @@ final class MetadataScrapeChain {
                 fetchStillsDetail(ctx, provider, candidate, index);
             }));
         } catch (Exception e) {
-            Log.w(TAG, "剧照回退搜索异常: " + provider.id() + " " + op.query.key, e);
+            AppLog.w(TAG, "剧照回退搜索异常: " + provider.id() + " " + op.query.key, e);
             MetadataCache.putStillsMiss(provider.id(), op.query.key);
             runStillsStep(ctx, index + 1);
         }
@@ -918,7 +917,7 @@ final class MetadataScrapeChain {
         try {
             MetadataSearchEngine.search(new SearchRequest(op, op.aliasResolver, provider, query, op.priority, SearchMode.CHAIN, false, true, callback));
         } catch (Exception e) {
-            Log.w(TAG, "来源重试搜索异常: " + provider.id() + " " + query.key, e);
+            AppLog.w(TAG, "来源重试搜索异常: " + provider.id() + " " + query.key, e);
             if (!handled.compareAndSet(false, true) || aborted()) return;
             failScrape(provider.id(), MetadataSourceDiagnostics.State.SEARCH_FAILED, failedReason);
         }
@@ -1249,7 +1248,7 @@ final class MetadataScrapeChain {
                     try {
                         outcome.onDetail(metadata, failed);
                     } catch (Exception e) {
-                        Log.w(TAG, "详情结果处理异常: " + provider.id(), e);
+                        AppLog.w(TAG, "详情结果处理异常: " + provider.id(), e);
                     }
                 }
 
@@ -1259,7 +1258,7 @@ final class MetadataScrapeChain {
                     try {
                         outcome.onEnhancement(enhanced);
                     } catch (Exception e) {
-                        Log.w(TAG, "增强结果处理异常: " + provider.id(), e);
+                        AppLog.w(TAG, "增强结果处理异常: " + provider.id(), e);
                     }
                 }
 
@@ -1269,12 +1268,12 @@ final class MetadataScrapeChain {
                     try {
                         outcome.onEnhancementDone();
                     } catch (Exception e) {
-                        Log.w(TAG, "增强结束处理异常: " + provider.id(), e);
+                        AppLog.w(TAG, "增强结束处理异常: " + provider.id(), e);
                     }
                 }
             });
         } catch (Exception e) {
-            Log.w(TAG, "调用详情会话异常: " + provider.id(), e);
+            AppLog.w(TAG, "调用详情会话异常: " + provider.id(), e);
             if (!aborted()) outcome.onDetail(null, true);
         }
     }

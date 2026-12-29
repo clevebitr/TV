@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -66,7 +65,7 @@ final class TvMazeApi {
             try {
                 items = parseShows(body);
             } catch (Exception e) {
-                Log.w(TAG, "解析 TVmaze 搜索失败: " + schedulerKey, e);
+                AppLog.w(TAG, "解析 TVmaze 搜索失败: " + schedulerKey, e);
                 callback.onResult(Collections.emptyList(), false);
                 return;
             }
@@ -96,7 +95,7 @@ final class TvMazeApi {
                 }
                 imdbId = imdbId(root);
             } catch (Exception e) {
-                Log.w(TAG, "解析 TVmaze 外部编号失败: " + schedulerKey, e);
+                AppLog.w(TAG, "解析 TVmaze 外部编号失败: " + schedulerKey, e);
                 callback.onResult("", false);
                 return;
             }

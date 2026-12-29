@@ -21,6 +21,7 @@ import com.fongmi.android.tv.library.LibraryItem;
 import com.fongmi.android.tv.library.LibraryRepository;
 import com.fongmi.android.tv.metadata.MediaMetadata;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
+import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.ui.activity.LibraryDetailActivity;
 import com.fongmi.android.tv.ui.adaptive.AdaptiveWindow;
@@ -41,6 +42,7 @@ import java.util.Set;
 public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnClickListener {
 
     private final Set<String> mRequestedMetadata = new HashSet<>();
+    private final Set<String> mPrefetching = new HashSet<>();
     private final Object mMetadataTag = new Object();
     private FragmentLibraryBinding mBinding;
     private LibraryAdapter mAdapter;
@@ -126,6 +128,7 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
                 mBinding.summary.setText(getString(R.string.library_summary, items.size()));
                 mBinding.summary.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
                 mBinding.progressLayout.showContent(true, items.size());
+                updateScrapeStatus();
             });
         });
     }
@@ -182,7 +185,9 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
 
     @Override
     public void onItemBound(LibraryItem item) {
-        if (item.getMetadata() != null || !mRequestedMetadata.add(item.getKey())) return;
+        if (!MediaMetadataSetting.isEnrichEnabled() || item.getMetadata() != null || !mRequestedMetadata.add(item.getKey())) return;
+        mPrefetching.add(item.getKey());
+        updateScrapeStatus();
         MediaMetadataService.get().prefetch(item.toVod(), new MediaMetadataService.Callback() {
             @Override
             public void onResult(@Nullable MediaMetadata metadata) {
@@ -198,8 +203,19 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
             @Override
             public void onComplete() {
                 // 保留本次视图生命周期内的已请求标记，避免未命中或失败条目在重绑/返回时持续重试浪费接口
+                finishPrefetch(item);
             }
         }, mMetadataTag);
+    }
+
+    private void finishPrefetch(LibraryItem item) {
+        if (!mPrefetching.remove(item.getKey())) return;
+        if (mBinding != null) updateScrapeStatus();
+    }
+
+    private void updateScrapeStatus() {
+        if (mBinding == null) return;
+        mBinding.scrapeStatus.setVisibility(mPrefetching.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     /** 同一来源与季号的资料才算同一条目，用于避免不同候选的旧预取覆盖新选择。 */
@@ -214,6 +230,7 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
         mGeneration++;
         MediaMetadataService.get().cancel(mMetadataTag);
         mRequestedMetadata.clear();
+        mPrefetching.clear();
         mBinding = null;
         mAdapter = null;
         super.onDestroyView();

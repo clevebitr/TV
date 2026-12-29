@@ -1,12 +1,11 @@
 package com.fongmi.android.tv.player;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.utils.Task;
 import com.google.common.util.concurrent.MoreExecutors;
@@ -184,9 +183,9 @@ public final class PlaybackReporter {
                 String response = target.action().send(action.toString());
                 int code = JsonParser.parseString(response).getAsJsonObject().get("code").getAsInt();
                 denied = code == 401 || code == 403;
-                if (code < 200 || code >= 300) Log.w("TV-Playback", "Playback report " + event + " failed: HTTP " + code);
+                if (code < 200 || code >= 300) AppLog.w("TV-Playback", "Playback report " + event + " failed: HTTP " + code);
             } catch (Exception e) {
-                Log.w("TV-Playback", "Playback report " + event + " failed: " + e.getClass().getSimpleName());
+                AppLog.w("TV-Playback", "Playback report " + event + " failed: " + e.getClass().getSimpleName());
             }
         }
     }

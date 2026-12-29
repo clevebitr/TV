@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -75,7 +74,7 @@ final class WikidataProvider implements MetadataProvider {
                 }
                 fetchSearchEntities(query, keyword, ids, priority, callback);
             } catch (Exception e) {
-                Log.w(TAG, "解析搜索候选编号失败: " + query.key, e);
+                AppLog.w(TAG, "解析搜索候选编号失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -90,7 +89,7 @@ final class WikidataProvider implements MetadataProvider {
             try {
                 callback.onResult(parseCandidates(query, root), false);
             } catch (Exception e) {
-                Log.w(TAG, "解析搜索实体失败: " + query.key, e);
+                AppLog.w(TAG, "解析搜索实体失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -115,7 +114,7 @@ final class WikidataProvider implements MetadataProvider {
                 }
                 loadLabels(externalId, item, query, priority, callback);
             } catch (Exception e) {
-                Log.w(TAG, "解析详情实体失败: " + externalId, e);
+                AppLog.w(TAG, "解析详情实体失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -196,7 +195,7 @@ final class WikidataProvider implements MetadataProvider {
             try {
                 if (ok && root != null) applyLabels(item, root);
             } catch (Exception e) {
-                Log.w(TAG, "应用标签失败: " + qid, e);
+                AppLog.w(TAG, "应用标签失败: " + qid, e);
             }
             loadSummary(qid, item, query, priority, callback);
         });
@@ -246,7 +245,7 @@ final class WikidataProvider implements MetadataProvider {
                     summaryPoster = JsonSupport.str(original, "source");
                 }
             } catch (Exception e) {
-                Log.w(TAG, "解析维基摘要失败: " + qid, e);
+                AppLog.w(TAG, "解析维基摘要失败: " + qid, e);
             }
             if (item.poster.isEmpty() && !summaryPoster.isEmpty()) item.poster = summaryPoster;
             MediaMetadata metadata = buildMetadata(item, query, overview);

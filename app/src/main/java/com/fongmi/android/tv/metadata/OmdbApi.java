@@ -1,7 +1,7 @@
 package com.fongmi.android.tv.metadata;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
-import android.util.Log;
 
 import com.google.gson.JsonObject;
 
@@ -74,13 +74,13 @@ final class OmdbApi {
         String key = apiKey == null ? "" : apiKey.trim();
         if (key.isEmpty()) return false;
         if (isInvalidKey(key)) {
-            Log.w(TAG, "OMDb API key is invalid; skip request");
+            AppLog.w(TAG, "OMDb API key is invalid; skip request");
             return false;
         }
         if (isTestKey(key)) return true;
         synchronized (QUOTA_LOCK) {
             if (!consumeQuotaLocked(key)) {
-                Log.w(TAG, "OMDb daily request quota reached (" + DAILY_REQUEST_CAP + "/" + DAILY_FREE_LIMIT + "); skip request");
+                AppLog.w(TAG, "OMDb daily request quota reached (" + DAILY_REQUEST_CAP + "/" + DAILY_FREE_LIMIT + "); skip request");
                 return false;
             }
         }
@@ -95,12 +95,12 @@ final class OmdbApi {
         String error = JsonSupport.str(root, "Error").toLowerCase(Locale.ROOT);
         if (error.contains("invalid api key")) {
             invalidKey = key;
-            Log.w(TAG, "OMDb API key rejected; stop sending requests for this key");
+            AppLog.w(TAG, "OMDb API key rejected; stop sending requests for this key");
             return;
         }
         if (error.contains("request limit")) {
             exhaustQuota(key);
-            Log.w(TAG, "OMDb API daily limit reported; stop sending requests for today");
+            AppLog.w(TAG, "OMDb API daily limit reported; stop sending requests for today");
         }
     }
 

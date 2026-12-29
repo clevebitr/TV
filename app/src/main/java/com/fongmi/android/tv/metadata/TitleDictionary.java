@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.github.catvod.utils.Task;
 
@@ -105,7 +104,7 @@ public final class TitleDictionary {
         Resolution resolution = new Resolution(keyword, direction, Math.max(0, year), normalizeMediaType(mediaType), priority, callback);
         ScheduledFuture<?> timer = Task.scheduler().schedule(() -> {
             if (resolution.finishEmpty(false)) {
-                Log.w(TAG, "译名解析整体超时: keyword=" + keyword + " direction=" + direction);
+                AppLog.w(TAG, "译名解析整体超时: keyword=" + keyword + " direction=" + direction);
             }
         }, RESOLVE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         resolution.setOverallTimer(timer);
@@ -114,7 +113,7 @@ public final class TitleDictionary {
             try {
                 start(resolution);
             } catch (Exception e) {
-                Log.w(TAG, "译名解析任务异常: " + keyword + " " + direction, e);
+                AppLog.w(TAG, "译名解析任务异常: " + keyword + " " + direction, e);
                 resolution.finishEmpty(false);
             }
         });
@@ -259,11 +258,11 @@ public final class TitleDictionary {
         ScheduledFuture<?> timer = Task.scheduler().schedule(() -> {
             if (!step.claim()) return;
             if (res.isFinished()) return;
-            Log.w(TAG, "译名来源超时: source=" + sourceName + " keyword=" + res.keyword);
+            AppLog.w(TAG, "译名来源超时: source=" + sourceName + " keyword=" + res.keyword);
             try {
                 handler.onTimeout();
             } catch (Exception e) {
-                Log.w(TAG, "译名超时回退异常: source=" + sourceName + " keyword=" + res.keyword, e);
+                AppLog.w(TAG, "译名超时回退异常: source=" + sourceName + " keyword=" + res.keyword, e);
                 res.finishEmpty(false);
             }
         }, SOURCE_STEP_TIMEOUT_MS, TimeUnit.MILLISECONDS);
@@ -277,7 +276,7 @@ public final class TitleDictionary {
         try {
             task.start((alias, ok) -> deliverStepResult(step, handler, alias, ok));
         } catch (Exception e) {
-            Log.w(TAG, "译名来源调用异常: source=" + sourceName + " keyword=" + res.keyword, e);
+            AppLog.w(TAG, "译名来源调用异常: source=" + sourceName + " keyword=" + res.keyword, e);
             deliverStepResult(step, handler, "", false);
         }
     }
@@ -296,7 +295,7 @@ public final class TitleDictionary {
             return;
         }
         if (!ok && value.isEmpty()) {
-            Log.w(TAG, "译名来源失败: source=" + step.source + " keyword=" + step.res.keyword);
+            AppLog.w(TAG, "译名来源失败: source=" + step.source + " keyword=" + step.res.keyword);
         }
         handler.onResult(value, ok);
     }
@@ -310,7 +309,7 @@ public final class TitleDictionary {
         try {
             MetadataCache.putAlias(keyword, direction.cacheDirection, year, mediaType, value);
         } catch (Exception e) {
-            Log.w(TAG, "写入译名缓存失败: " + keyword, e);
+            AppLog.w(TAG, "写入译名缓存失败: " + keyword, e);
         }
     }
 
@@ -442,7 +441,7 @@ public final class TitleDictionary {
             try {
                 source.onResult(reverse ? pickDoubanChineseAlias(keyword, items, year) : pickDoubanAlias(keyword, items, year), true);
             } catch (Exception e) {
-                Log.w(TAG, "解析豆瓣译名失败: " + keyword, e);
+                AppLog.w(TAG, "解析豆瓣译名失败: " + keyword, e);
                 source.onResult("", false);
             }
         });
@@ -502,7 +501,7 @@ public final class TitleDictionary {
             try {
                 source.onResult(reverse ? pickTmdbChineseAlias(keyword, year, mediaType, items) : pickTmdbAlias(keyword, year, mediaType, items), true);
             } catch (Exception e) {
-                Log.w(TAG, "解析 TMDB 译名失败: " + keyword, e);
+                AppLog.w(TAG, "解析 TMDB 译名失败: " + keyword, e);
                 source.onResult("", false);
             }
         });
@@ -550,7 +549,7 @@ public final class TitleDictionary {
         try {
             callback.onResult(alias == null ? "" : alias);
         } catch (Exception e) {
-            Log.w(TAG, "译名回调执行异常: " + keyword, e);
+            AppLog.w(TAG, "译名回调执行异常: " + keyword, e);
         }
     }
 

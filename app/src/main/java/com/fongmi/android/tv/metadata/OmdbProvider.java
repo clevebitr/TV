@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonObject;
 
@@ -121,7 +120,7 @@ final class OmdbProvider implements MetadataProvider {
                 if (builder == null) callback.onResult(null, true);
                 else callback.onResult(builder.build(), false);
             } catch (Exception e) {
-                Log.w(TAG, "解析详情失败: " + externalId, e);
+                AppLog.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -196,7 +195,7 @@ final class OmdbProvider implements MetadataProvider {
             double rating = Double.parseDouble(value.trim());
             return rating > 0 && rating <= 10 ? rating : null;
         } catch (Exception e) {
-            Log.w(TAG, "解析评分失败: " + value, e);
+            AppLog.w(TAG, "解析评分失败: " + value, e);
             return null;
         }
     }
@@ -213,7 +212,7 @@ final class OmdbProvider implements MetadataProvider {
             long votes = Long.parseLong(digits.toString());
             return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, votes));
         } catch (Exception e) {
-            Log.w(TAG, "解析投票数失败: " + value, e);
+            AppLog.w(TAG, "解析投票数失败: " + value, e);
             return 0;
         }
     }

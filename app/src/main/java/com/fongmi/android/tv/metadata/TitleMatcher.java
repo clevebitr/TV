@@ -1,7 +1,5 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
 import java.text.Normalizer;
@@ -12,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.fongmi.android.tv.log.AppLog;
 
 /** 标题归一化与匹配评分。 */
 final class TitleMatcher {
@@ -45,7 +44,7 @@ final class TitleMatcher {
         try {
             return Integer.parseInt(text);
         } catch (Exception e) {
-            Log.w(TAG, "解析标题中的季集数字失败: " + text, e);
+            AppLog.w(TAG, "解析标题中的季集数字失败: " + text, e);
             return 0;
         }
     }
@@ -141,7 +140,7 @@ final class TitleMatcher {
         try {
             return com.github.catvod.utils.Trans.t2s(false, raw);
         } catch (Exception e) {
-            Log.w(TAG, "标题繁转简失败，沿用原文", e);
+            AppLog.w(TAG, "标题繁转简失败，沿用原文", e);
             return raw;
         }
     }

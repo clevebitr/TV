@@ -3,7 +3,6 @@ package com.fongmi.android.tv.ui.dialog;
 import android.content.Context;
 import android.os.Bundle;
 import android.text.TextUtils;
-import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -19,6 +18,7 @@ import androidx.viewbinding.ViewBinding;
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.DialogMetadataScrapeBinding;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.metadata.MediaCandidate;
 import com.fongmi.android.tv.metadata.MediaMetadata;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
@@ -108,7 +108,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
     public void show(FragmentActivity activity) {
         FragmentManager manager = activity.getSupportFragmentManager();
         if (manager.isStateSaved()) {
-            Log.w(TAG, "状态已保存，跳过刮削面板展示");
+            AppLog.w(TAG, "状态已保存，跳过刮削面板展示");
             return;
         }
         for (Fragment fragment : manager.getFragments()) if (fragment instanceof MetadataScrapeDialog) return;
@@ -571,7 +571,7 @@ public final class MetadataScrapeDialog extends BaseBottomSheetDialog implements
         try {
             call.run(callback);
         } catch (Exception e) {
-            Log.w(TAG, "刮削面板操作异常", e);
+            AppLog.w(TAG, "刮削面板操作异常", e);
             if (isAlive(gen)) {
                 operationRunning = false;
                 busyProviderId = "";

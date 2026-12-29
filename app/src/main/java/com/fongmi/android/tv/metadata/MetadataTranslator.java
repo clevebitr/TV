@@ -1,9 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonObject;
 
@@ -93,7 +92,7 @@ final class MetadataTranslator {
                 try {
                     translated = parseTranslation(body);
                 } catch (Exception e) {
-                    Log.w(TAG, "解析翻译响应失败", e);
+                    AppLog.w(TAG, "解析翻译响应失败", e);
                 }
             }
             if (translated == null || translated.isEmpty()) {

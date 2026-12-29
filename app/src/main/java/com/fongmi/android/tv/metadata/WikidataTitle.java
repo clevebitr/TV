@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.google.gson.JsonObject;
 
 import java.util.List;
@@ -38,7 +37,7 @@ final class WikidataTitle {
                 }
                 fetchLabels(keyword, ids, priority, callback);
             } catch (Exception e) {
-                Log.w(TAG, "解析 Wikidata 标题搜索结果失败: " + keyword, e);
+                AppLog.w(TAG, "解析 Wikidata 标题搜索结果失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -62,7 +61,7 @@ final class WikidataTitle {
                 }
                 fetchChineseLabels(keyword, ids, priority, callback);
             } catch (Exception e) {
-                Log.w(TAG, "解析 Wikidata 反向标题搜索结果失败: " + keyword, e);
+                AppLog.w(TAG, "解析 Wikidata 反向标题搜索结果失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -77,7 +76,7 @@ final class WikidataTitle {
             try {
                 callback.onResult(pickChinese(root, ids), true);
             } catch (Exception e) {
-                Log.w(TAG, "解析 Wikidata 中文标签失败: " + keyword, e);
+                AppLog.w(TAG, "解析 Wikidata 中文标签失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -92,7 +91,7 @@ final class WikidataTitle {
             try {
                 callback.onResult(pickEnglish(root, ids), true);
             } catch (Exception e) {
-                Log.w(TAG, "解析 Wikidata 英文标签失败: " + keyword, e);
+                AppLog.w(TAG, "解析 Wikidata 英文标签失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });

@@ -826,9 +826,16 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
             }
             return;
         }
-        mBinding.posterStatus.setVisibility(View.GONE);
+        if (mMetadataLoading || mMetadataSupplementing) {
+            mBinding.posterStatus.setVisibility(View.VISIBLE);
+            mBinding.posterStatusProgress.setVisibility(View.VISIBLE);
+            mBinding.posterStatusText.setText(mMetadataSupplementing ? R.string.metadata_status_supplementing : R.string.metadata_status_refreshing);
+            mBinding.posterStatus.setClickable(false);
+        } else {
+            mBinding.posterStatus.setVisibility(View.GONE);
+        }
         if (mMetadataLoading) {
-            showMetadataStatusRow(R.string.metadata_status_loading, true, false);
+            showMetadataStatusRow(mMetadataSupplementing ? R.string.metadata_status_supplementing : R.string.metadata_status_refreshing, true, false);
         } else if (mMetadataSupplementing) {
             showMetadataStatusRow(R.string.metadata_status_supplementing, true, false);
         } else if (mMetadataFailed) {

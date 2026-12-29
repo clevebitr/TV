@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.github.catvod.utils.Task;
 import com.google.gson.JsonArray;
@@ -68,7 +67,7 @@ final class ImdbDictionary {
         try {
             MetadataCache.putImdbId(title, year, id);
         } catch (Exception e) {
-            Log.w(TAG, "写入 IMDb 缓存失败: " + key, e);
+            AppLog.w(TAG, "写入 IMDb 缓存失败: " + key, e);
         }
     }
 
@@ -127,7 +126,7 @@ final class ImdbDictionary {
             }
             resolveNetwork(key, title, keyword, year, mediaType, priority);
         } catch (Exception e) {
-            Log.w(TAG, "解析 IMDb 编号任务异常: " + key, e);
+            AppLog.w(TAG, "解析 IMDb 编号任务异常: " + key, e);
             finish(key, "", true);
         }
     }
@@ -188,7 +187,7 @@ final class ImdbDictionary {
                     remember(title, year, imdbId);
                 }
             } catch (Exception e) {
-                Log.w(TAG, "缓存 IMDb 编号失败: " + key, e);
+                AppLog.w(TAG, "缓存 IMDb 编号失败: " + key, e);
             }
         }
         finish(key, imdbId, failed);
@@ -205,7 +204,7 @@ final class ImdbDictionary {
             try {
                 callback.onResult(value, failed);
             } catch (Exception e) {
-                Log.w(TAG, "IMDb 回调执行异常: " + key, e);
+                AppLog.w(TAG, "IMDb 回调执行异常: " + key, e);
             }
         }
     }
@@ -250,7 +249,7 @@ final class ImdbDictionary {
                 }
                 DoubanApi.subjectImdb(subjectId, "imdb-page:" + subjectId, priority, (imdbId, imdbOk) -> callback.onResult(imdbId, imdbOk));
             } catch (Exception e) {
-                Log.w(TAG, "解析豆瓣 IMDb 候选失败: " + finalQuery, e);
+                AppLog.w(TAG, "解析豆瓣 IMDb 候选失败: " + finalQuery, e);
                 callback.onResult("", false);
             }
         });
@@ -297,7 +296,7 @@ final class ImdbDictionary {
                 }
                 TmdbApi.externalImdbId(hit.type, hit.id, apiKey, "imdb-detail:" + hit.type + ":" + hit.id, priority, (imdbId, imdbOk) -> callback.onResult(imdbId, imdbOk));
             } catch (Exception e) {
-                Log.w(TAG, "解析 TMDB IMDb 候选失败: " + keyword, e);
+                AppLog.w(TAG, "解析 TMDB IMDb 候选失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -338,7 +337,7 @@ final class ImdbDictionary {
                 }
                 TvMazeApi.showExternalImdb(showId, "imdb-detail:" + showId, priority, (imdbId, imdbOk) -> callback.onResult(imdbId, imdbOk));
             } catch (Exception e) {
-                Log.w(TAG, "解析 TVmaze IMDb 候选失败: " + keyword, e);
+                AppLog.w(TAG, "解析 TVmaze IMDb 候选失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -391,7 +390,7 @@ final class ImdbDictionary {
                 }
                 callback.onResult(pickOmdbId(root, keyword, year, mediaType), true);
             } catch (Exception e) {
-                Log.w(TAG, "解析 OMDb IMDb 结果失败: " + keyword, e);
+                AppLog.w(TAG, "解析 OMDb IMDb 结果失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -437,7 +436,7 @@ final class ImdbDictionary {
                 }
                 fetchWikidataId(keyword, ids, priority, callback);
             } catch (Exception e) {
-                Log.w(TAG, "解析 Wikidata IMDb 候选失败: " + keyword, e);
+                AppLog.w(TAG, "解析 Wikidata IMDb 候选失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });
@@ -452,7 +451,7 @@ final class ImdbDictionary {
             try {
                 callback.onResult(parseWikidataId(root, ids), true);
             } catch (Exception e) {
-                Log.w(TAG, "解析 Wikidata IMDb 编号失败: " + keyword, e);
+                AppLog.w(TAG, "解析 Wikidata IMDb 编号失败: " + keyword, e);
                 callback.onResult("", false);
             }
         });

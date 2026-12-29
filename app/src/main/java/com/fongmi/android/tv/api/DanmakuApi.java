@@ -2,7 +2,6 @@ package com.fongmi.android.tv.api;
 
 import android.net.Uri;
 import android.text.TextUtils;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -10,6 +9,7 @@ import androidx.collection.ArrayMap;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.Danmaku;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Trans;
@@ -60,13 +60,13 @@ public class DanmakuApi {
         if (url.contains("{name}") || url.contains("{episode}")) {
             String resolved = templateUrl(url, name, episode);
             if (HttpUrl.parse(resolved) == null) {
-                Log.w(TAG, "invalid danmaku api url");
+                AppLog.w(TAG, "invalid danmaku api url");
                 return null;
             }
             return OkHttp.newCall(resolved, tag);
         } else {
             if (HttpUrl.parse(url) == null) {
-                Log.w(TAG, "invalid danmaku api url");
+                AppLog.w(TAG, "invalid danmaku api url");
                 return null;
             }
             ArrayMap<String, String> params = new ArrayMap<>();
@@ -91,21 +91,21 @@ public class DanmakuApi {
             public void onResponse(@NonNull Call call, @NonNull Response response) {
                 try (ResponseBody body = response.body()) {
                     if (!response.isSuccessful()) {
-                        Log.w(TAG, "danmaku search HTTP " + response.code());
+                        AppLog.w(TAG, "danmaku search HTTP " + response.code());
                         return;
                     }
                     if (body == null) return;
                     Danmaku.arrayFrom(body.string()).stream().findFirst().ifPresent(item -> App.post(() -> found.accept(item)));
                 } catch (IOException e) {
-                    Log.w(TAG, "danmaku search response read failed", e);
+                    AppLog.w(TAG, "danmaku search response read failed", e);
                 } catch (Exception e) {
-                    Log.w(TAG, "danmaku search parse failed", e);
+                    AppLog.w(TAG, "danmaku search parse failed", e);
                 }
             }
 
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                if (!call.isCanceled()) Log.w(TAG, "danmaku search failed", e);
+                if (!call.isCanceled()) AppLog.w(TAG, "danmaku search failed", e);
             }
         });
     }

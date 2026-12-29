@@ -1,7 +1,5 @@
 package com.fongmi.android.tv.service;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 import androidx.media3.common.MediaItem;
 import androidx.media3.session.LibraryResult;
@@ -12,6 +10,7 @@ import androidx.media3.session.SessionError;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.browse.BrowseTree;
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.utils.Task;
 import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Futures;
@@ -61,7 +60,7 @@ final class BrowseLibrary {
             if (session != null && current == generation) session.notifySearchResultChanged(browser, query, results.size(), params);
         }, error -> {
             searchTasks.remove(query, task);
-            if (session != null && current == generation && !(error instanceof CancellationException)) Log.w("BrowseLibrary", "Unable to search media", error);
+            if (session != null && current == generation && !(error instanceof CancellationException)) AppLog.w("BrowseLibrary", "Unable to search media", error);
         }), App::post);
         return Futures.immediateFuture(LibraryResult.ofVoid(params));
     }
@@ -78,7 +77,7 @@ final class BrowseLibrary {
         Futures.addCallback(task, Task.callback(count -> {
             if (childCountTasks.remove(parent, task) && session != null) session.notifyChildrenChanged(parent, count, null);
         }, error -> {
-            if (childCountTasks.remove(parent, task) && !(error instanceof CancellationException)) Log.w("BrowseLibrary", "Unable to refresh browse children: " + parent, error);
+            if (childCountTasks.remove(parent, task) && !(error instanceof CancellationException)) AppLog.w("BrowseLibrary", "Unable to refresh browse children: " + parent, error);
         }), App::post);
     }
 

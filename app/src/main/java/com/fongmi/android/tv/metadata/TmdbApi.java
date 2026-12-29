@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -85,7 +84,7 @@ final class TmdbApi {
             try {
                 items = parseSearch(searchType, body);
             } catch (Exception e) {
-                Log.w(TAG, "解析 TMDB 搜索失败: " + schedulerKey, e);
+                AppLog.w(TAG, "解析 TMDB 搜索失败: " + schedulerKey, e);
                 callback.onResult(Collections.emptyList(), false);
                 return;
             }
@@ -118,7 +117,7 @@ final class TmdbApi {
             try {
                 callback.onResult(parseFindResults(body, imdbId), true);
             } catch (Exception e) {
-                Log.w(TAG, "解析 TMDB IMDb 直查失败: " + schedulerKey, e);
+                AppLog.w(TAG, "解析 TMDB IMDb 直查失败: " + schedulerKey, e);
                 callback.onResult(Collections.emptyList(), false);
             }
         });
@@ -186,7 +185,7 @@ final class TmdbApi {
                 imdbId = MetadataUtil.normalizeImdbId(JsonSupport.str(JsonSupport.obj(root, "external_ids"), "imdb_id"));
                 if (imdbId.isEmpty()) imdbId = MetadataUtil.normalizeImdbId(JsonSupport.str(root, "imdb_id"));
             } catch (Exception e) {
-                Log.w(TAG, "解析 TMDB 外部编号失败: " + schedulerKey, e);
+                AppLog.w(TAG, "解析 TMDB 外部编号失败: " + schedulerKey, e);
                 callback.onResult("", false);
                 return;
             }

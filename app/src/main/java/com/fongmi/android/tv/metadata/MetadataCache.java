@@ -1,12 +1,11 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.MediaMetadataCache;
 import com.fongmi.android.tv.db.AppDatabase;
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.utils.Crypto;
 
 import java.util.ArrayList;
@@ -388,7 +387,7 @@ final class MetadataCache {
             try {
                 AppDatabase.get().getMediaMetadataDao().deleteByPrefix(likePrefix(prefix));
             } catch (Exception e) {
-                Log.w(TAG, "清理缓存前缀失败: " + prefix, e);
+                AppLog.w(TAG, "清理缓存前缀失败: " + prefix, e);
             }
         }
     }
@@ -433,7 +432,7 @@ final class MetadataCache {
         try {
             AppDatabase.get().getMediaMetadataDao().delete(key);
         } catch (Exception e) {
-            Log.w(TAG, "删除缓存失败: " + key, e);
+            AppLog.w(TAG, "删除缓存失败: " + key, e);
         }
     }
 
@@ -448,7 +447,7 @@ final class MetadataCache {
             l1().put(key, entry);
             return entry;
         } catch (Exception e) {
-            Log.w(TAG, "读取缓存失败: " + key, e);
+            AppLog.w(TAG, "读取缓存失败: " + key, e);
             return null;
         }
     }
@@ -475,7 +474,7 @@ final class MetadataCache {
             row.setKind(kind);
             AppDatabase.get().getMediaMetadataDao().insert(row);
         } catch (Exception e) {
-            Log.w(TAG, "写入缓存失败: " + key, e);
+            AppLog.w(TAG, "写入缓存失败: " + key, e);
         }
     }
 
@@ -485,7 +484,7 @@ final class MetadataCache {
         try {
             AppDatabase.get().getMediaMetadataDao().deleteAll();
         } catch (Exception e) {
-            Log.w(TAG, "清空缓存失败", e);
+            AppLog.w(TAG, "清空缓存失败", e);
         }
     }
 
@@ -496,9 +495,9 @@ final class MetadataCache {
             int expired = AppDatabase.get().getMediaMetadataDao().deleteExpired(now);
             int stale = 0;
             for (String prefix : STALE_PREFIXES) stale += AppDatabase.get().getMediaMetadataDao().deleteByPrefix(likePrefix(prefix));
-            if (expired > 0 || stale > 0) Log.d(TAG, "清理过期与旧版本缓存: expired=" + expired + ", stale=" + stale);
+            if (expired > 0 || stale > 0) AppLog.d(TAG, "清理过期与旧版本缓存: expired=" + expired + ", stale=" + stale);
         } catch (Exception e) {
-            Log.w(TAG, "清理过期缓存失败", e);
+            AppLog.w(TAG, "清理过期缓存失败", e);
         }
     }
 
@@ -536,7 +535,7 @@ final class MetadataCache {
             MediaMetadata.Builder builder = App.gson().fromJson(entry.payloadJson, MediaMetadata.Builder.class);
             return builder == null ? null : builder.build();
         } catch (Exception e) {
-            Log.w(TAG, "解析详情缓存失败: " + entry.cacheKey, e);
+            AppLog.w(TAG, "解析详情缓存失败: " + entry.cacheKey, e);
             return null;
         }
     }
@@ -559,7 +558,7 @@ final class MetadataCache {
         try {
             return normalizeCandidate(App.gson().fromJson(entry.payloadJson, MetadataCandidate.class));
         } catch (Exception e) {
-            Log.w(TAG, "解析候选缓存失败: " + entry.cacheKey, e);
+            AppLog.w(TAG, "解析候选缓存失败: " + entry.cacheKey, e);
             return null;
         }
     }
@@ -614,7 +613,7 @@ final class MetadataCache {
             config.setSecondaryOrder(config.getSecondaryOrder());
             return config;
         } catch (Exception e) {
-            Log.w(TAG, "解析条目配置缓存失败: " + entry.cacheKey, e);
+            AppLog.w(TAG, "解析条目配置缓存失败: " + entry.cacheKey, e);
             return null;
         }
     }

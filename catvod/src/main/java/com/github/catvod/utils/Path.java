@@ -54,6 +54,10 @@ public class Path {
         return Runtime.context().getFilesDir();
     }
 
+    public static File logs() {
+        return mkdir(new File(files(), "logs"));
+    }
+
     public static String rootPath() {
         return root().getAbsolutePath();
     }

@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -131,7 +130,7 @@ final class AniListProvider implements MetadataProvider {
             try {
                 callback.onResult(parseCandidates(query, body), false);
             } catch (Exception e) {
-                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
+                AppLog.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -143,7 +142,7 @@ final class AniListProvider implements MetadataProvider {
         try {
             variables.addProperty("id", Integer.parseInt(externalId));
         } catch (Exception e) {
-            Log.w(TAG, "非法条目编号: " + externalId, e);
+            AppLog.w(TAG, "非法条目编号: " + externalId, e);
             callback.onResult(null, true);
             return;
         }
@@ -161,7 +160,7 @@ final class AniListProvider implements MetadataProvider {
                 MediaMetadata metadata = parseDetail(query, externalId, body);
                 callback.onResult(metadata, metadata == null);
             } catch (Exception e) {
-                Log.w(TAG, "解析详情失败: " + externalId, e);
+                AppLog.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });

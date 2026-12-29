@@ -39,6 +39,7 @@
     <string name="library_episodes_loading">正在載入選集…</string>
     <string name="library_episodes_empty">暫無可播放選集，可直接播放。</string>
     <string name="library_episodes_failed">選集載入失敗，點擊重試或直接播放。</string>
+    <string name="library_scraping">正在刮削影視資料…</string>
 
     <!-- Detail -->
     <string name="detail_flag">線路</string>
@@ -97,5 +98,24 @@
     <string name="dialog_action_sync_upload">同步模式：上傳</string>
     <string name="dialog_action_sync_download">同步模式：下載</string>
 
+    <!-- Logs -->
+    <string name="log_search_hint">搜尋日誌</string>
+    <string name="log_level_all">全部</string>
+    <string name="log_follow">跟隨最新</string>
+    <string name="log_nowrap">不換行</string>
+    <string name="log_record">本機記錄日誌</string>
+    <string name="log_pause">暫停</string>
+    <string name="log_resume">繼續</string>
+    <string name="log_clear">清空</string>
+    <string name="log_clear_title">清空全部日誌？</string>
+    <string name="log_clear_message">將刪除已儲存的全部應用日誌。</string>
+    <string name="log_export">匯出</string>
+    <string name="log_share">分享</string>
+    <string name="log_empty">暫無日誌</string>
+    <string name="log_no_matches">沒有符合條件的日誌</string>
+    <string name="log_summary">顯示 %1$d / %2$d 筆 · 最多保留 %3$d 個檔案</string>
+    <string name="log_export_success">日誌已儲存到 %1$s</string>
+    <string name="log_export_failed">匯出日誌失敗：%1$s</string>
+    <string name="log_share_failed">沒有可用於分享日誌的應用程式</string>
 
 </resources>

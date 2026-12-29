@@ -27,6 +27,8 @@
     <color name="white_90">#E6FFFFFF</color>
     <color name="sync_rtt_good">#4CD964</color>
     <color name="sync_rtt_fair">#FFC107</color>
+    <color name="log_warn">#FFC107</color>
+    <color name="log_error">#FF5252</color>
     <color name="sync_rtt_poor">#FF5252</color>
     <color name="sync_tempo">#FFD54F</color>
     <color name="splash_background">#141218</color>

@@ -1,12 +1,11 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import com.fongmi.android.tv.log.AppLog;
 
 /** 影视资料各来源共用的小工具：文本判断与数值解析口径集中在此，避免各 Provider 复制。 */
 final class MetadataUtil {
@@ -38,7 +37,7 @@ final class MetadataUtil {
         try {
             return Integer.parseInt(digits.toString());
         } catch (Exception e) {
-            Log.w(TAG, "解析前导数字失败: " + text, e);
+            AppLog.w(TAG, "解析前导数字失败: " + text, e);
             return 0;
         }
     }

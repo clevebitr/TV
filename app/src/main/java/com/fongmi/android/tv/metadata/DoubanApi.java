@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -74,7 +73,7 @@ final class DoubanApi {
             try {
                 items = parseSuggest(body);
             } catch (Exception e) {
-                Log.w(TAG, "解析豆瓣建议失败: " + schedulerKey, e);
+                AppLog.w(TAG, "解析豆瓣建议失败: " + schedulerKey, e);
                 callback.onResult(Collections.emptyList(), false);
                 return;
             }
@@ -108,7 +107,7 @@ final class DoubanApi {
             try {
                 imdbId = extractImdbFromPage(body);
             } catch (Exception e) {
-                Log.w(TAG, "解析豆瓣条目页 IMDb 失败: " + subjectId, e);
+                AppLog.w(TAG, "解析豆瓣条目页 IMDb 失败: " + subjectId, e);
                 callback.onResult("", false);
                 return;
             }

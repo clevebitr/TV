@@ -1,9 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -64,7 +63,7 @@ final class WikidataApi {
             try {
                 ids = parseSearchIds(JsonSupport.parseObject(body));
             } catch (Exception e) {
-                Log.w(TAG, "解析 Wikidata 搜索失败: " + schedulerKey, e);
+                AppLog.w(TAG, "解析 Wikidata 搜索失败: " + schedulerKey, e);
                 callback.onResult(Collections.emptyList(), false);
                 return;
             }
@@ -100,7 +99,7 @@ final class WikidataApi {
             try {
                 root = JsonSupport.parseObject(body);
             } catch (Exception e) {
-                Log.w(TAG, "解析 Wikidata 实体失败: " + schedulerKey, e);
+                AppLog.w(TAG, "解析 Wikidata 实体失败: " + schedulerKey, e);
                 callback.onResult(null, false);
                 return;
             }

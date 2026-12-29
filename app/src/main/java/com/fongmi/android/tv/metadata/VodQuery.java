@@ -1,12 +1,11 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.bean.Site;
 import com.fongmi.android.tv.bean.Vod;
+import com.fongmi.android.tv.log.AppLog;
 
 import java.util.Locale;
 
@@ -167,7 +166,7 @@ final class VodQuery {
                 if (flag.getEpisodes().size() > 1) return true;
             }
         } catch (Exception e) {
-            Log.w(TAG, "读取分集列表判断媒体类型失败", e);
+            AppLog.w(TAG, "读取分集列表判断媒体类型失败", e);
         }
         return false;
     }

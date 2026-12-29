@@ -2,7 +2,6 @@ package com.fongmi.android.tv.player;
 
 import android.net.Uri;
 import android.text.TextUtils;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -11,6 +10,7 @@ import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.player.PlaybackPreparationTimeout;
 import com.fongmi.android.tv.player.PlaybackSpeedOverride;
 import androidx.media3.common.Player;
@@ -56,7 +56,6 @@ import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Util;
 import com.google.common.net.HttpHeaders;
-
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -149,7 +148,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
     private void logPlaybackAttempt() {
         if (!LogSession.get().isRunning()) return;
         String playerId = Integer.toHexString(System.identityHashCode(player));
-        Log.i("TV-Playback", "player=" + playerId + " event=playbackAttempt playbackId=" + playbackId + " attempt=" + playbackAttempt);
+        AppLog.i("TV-Playback", "player=" + playerId + " event=playbackAttempt playbackId=" + playbackId + " attempt=" + playbackAttempt);
     }
 
     public Tracks getCurrentTracks() {
@@ -980,7 +979,7 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
         @Override
         public void onPlayerError(@NonNull PlaybackException e) {
             PlaybackLog.recordError(PlaybackLog.capture(PlayerManager.this), e);
-            if (LogSession.get().isRunning()) Log.e("TV-Playback", "player=" + Integer.toHexString(System.identityHashCode(player)) + " event=playerError playbackId=" + playbackId + " attempt=" + playbackAttempt + " code=" + e.getErrorCodeName());
+            if (LogSession.get().isRunning()) AppLog.e("TV-Playback", "player=" + Integer.toHexString(System.identityHashCode(player)) + " event=playerError playbackId=" + playbackId + " attempt=" + playbackAttempt + " code=" + e.getErrorCodeName());
             if (spec == null) return;
             clearPreload();
             PlayerEngine.ErrorAction action = engine.handleError(e);

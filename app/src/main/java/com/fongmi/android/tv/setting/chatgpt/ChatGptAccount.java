@@ -1,11 +1,10 @@
 package com.fongmi.android.tv.setting.chatgpt;
 
-import android.util.Log;
-
 import androidx.annotation.Keep;
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.net.OkHttp;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -122,9 +121,9 @@ public final class ChatGptAccount {
     public void complete(ChatGptSignIn attempt) throws IOException {
         try {
             completeSignIn(attempt);
-            Log.i(TAG, "stage=sign_in outcome=connected");
+            AppLog.i(TAG, "stage=sign_in outcome=connected");
         } catch (IOException e) {
-            Log.w(TAG, "stage=sign_in outcome=" + signInOutcome(attempt, e));
+            AppLog.w(TAG, "stage=sign_in outcome=" + signInOutcome(attempt, e));
             throw e;
         }
     }
@@ -172,19 +171,19 @@ public final class ChatGptAccount {
         } catch (OAuthException e) {
             if (INVALID_REFRESH_CODES.contains(e.code)) {
                 update(clientId, registration.withoutToken(), null);
-                Log.w(TAG, "stage=token_refresh outcome=sign_in_required");
+                AppLog.w(TAG, "stage=token_refresh outcome=sign_in_required");
                 throw new NotConnectedException();
             }
             throw e;
         }
         if (!hasPlanPermission(result)) {
             update(clientId, new Registration(registration.subject(), registration.email(), true, null), null);
-            Log.w(TAG, "stage=token_refresh outcome=permission_missing");
+            AppLog.w(TAG, "stage=token_refresh outcome=permission_missing");
             throw new NotConnectedException();
         }
         Token token = readToken(result, previous.identity());
         update(clientId, new Registration(registration.subject(), registration.email(), false, token), clientId);
-        Log.i(TAG, "stage=token_refresh outcome=refreshed");
+        AppLog.i(TAG, "stage=token_refresh outcome=refreshed");
         return token.access();
     }
 
@@ -201,17 +200,17 @@ public final class ChatGptAccount {
         Registration registration = activeRegistration(clientId);
         boolean revoked = revoke(clientId, registration.token().refresh());
         update(clientId, registration.withoutToken(), null);
-        Log.i(TAG, "stage=sign_out outcome=" + (revoked ? "revoked" : "signed_out_locally"));
+        AppLog.i(TAG, "stage=sign_out outcome=" + (revoked ? "revoked" : "signed_out_locally"));
         return revoked;
     }
 
     private boolean revoke(String clientId, String token) {
         FormBody form = new FormBody.Builder().add("client_id", clientId).add("token", token).add("token_type_hint", "refresh_token").build();
         try (Response response = http.newCall(post("revoke", form)).execute()) {
-            if (response.code() != 200) Log.w(TAG, "stage=token_revoke http=" + response.code());
+            if (response.code() != 200) AppLog.w(TAG, "stage=token_revoke http=" + response.code());
             return response.code() == 200;
         } catch (IOException e) {
-            Log.w(TAG, "stage=token_revoke outcome=network_failure");
+            AppLog.w(TAG, "stage=token_revoke outcome=network_failure");
             return false;
         }
     }
@@ -244,15 +243,15 @@ public final class ChatGptAccount {
 
     private static JsonObject request(Call call, String stage) throws IOException {
         try (Response response = call.execute()) {
-            if (!response.isSuccessful()) Log.w(TAG, "stage=" + stage + " http=" + response.code());
+            if (!response.isSuccessful()) AppLog.w(TAG, "stage=" + stage + " http=" + response.code());
             String body = Objects.requireNonNull(response.body()).string();
             if (!response.isSuccessful()) throw new OAuthException(response.code(), errorCode(body));
             return JsonParser.parseString(body).getAsJsonObject();
         } catch (IOException e) {
-            if (!(e instanceof OAuthException)) Log.w(TAG, "stage=" + stage + " outcome=io_failure");
+            if (!(e instanceof OAuthException)) AppLog.w(TAG, "stage=" + stage + " outcome=io_failure");
             throw e;
         } catch (RuntimeException e) {
-            Log.w(TAG, "stage=" + stage + " outcome=invalid_response");
+            AppLog.w(TAG, "stage=" + stage + " outcome=invalid_response");
             throw new IOException("Invalid ChatGPT account response");
         }
     }

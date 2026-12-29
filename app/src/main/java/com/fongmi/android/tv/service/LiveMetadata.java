@@ -1,12 +1,11 @@
 package com.fongmi.android.tv.service;
 
-import android.util.Log;
-
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.browse.BrowseTree;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.player.PlayerManager;
 import com.github.catvod.utils.Task;
 
@@ -41,7 +40,7 @@ final class LiveMetadata {
         try {
             return BrowseTree.loadLiveMetadata(mediaId);
         } catch (Exception error) {
-            Log.w("LiveMetadata", "Unable to load live programme information", error);
+            AppLog.w("LiveMetadata", "Unable to load live programme information", error);
             return null;
         }
     }

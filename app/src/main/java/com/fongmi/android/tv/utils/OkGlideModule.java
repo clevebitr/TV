@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.utils;
 
 import android.content.Context;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 
@@ -12,6 +11,7 @@ import com.bumptech.glide.annotation.GlideModule;
 import com.bumptech.glide.integration.okhttp3.OkHttpUrlLoader;
 import com.bumptech.glide.load.model.GlideUrl;
 import com.bumptech.glide.module.AppGlideModule;
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.net.OkHttp;
 
 import java.io.InputStream;
@@ -24,7 +24,7 @@ public class OkGlideModule extends AppGlideModule {
 
     @Override
     public void applyOptions(@NonNull Context context, @NonNull GlideBuilder builder) {
-        builder.setLogLevel(Log.ERROR);
+        builder.setLogLevel(AppLog.ERROR);
     }
 
     @Override

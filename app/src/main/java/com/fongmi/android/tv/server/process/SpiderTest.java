@@ -2,11 +2,11 @@ package com.fongmi.android.tv.server.process;
 
 import android.os.SystemClock;
 import android.util.Base64;
-import android.util.Log;
 
 import com.fongmi.android.tv.api.loader.SpiderTestSession;
 import com.fongmi.android.tv.bean.Result;
 import com.fongmi.android.tv.event.ServerEvent;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.server.Server;
 import com.fongmi.android.tv.server.SpiderSource;
 import com.fongmi.android.tv.server.impl.Process;
@@ -456,7 +456,7 @@ public final class SpiderTest implements Process, AutoCloseable {
 
         private void fail(int request, Throwable error, long start) {
             SpiderDebug.log(error);
-            complete(request, "error", Log.getStackTraceString(error), start);
+            complete(request, "error", AppLog.getStackTraceString(error), start);
         }
 
         String format(Object value, int request) throws Exception {

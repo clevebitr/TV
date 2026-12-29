@@ -1,10 +1,9 @@
 package com.fongmi.android.tv.db;
 
-import android.util.Log;
-
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.bean.Backup;
 import com.fongmi.android.tv.impl.Callback;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.utils.Formatters;
 import com.github.catvod.utils.Archive;
 import com.github.catvod.utils.Path;
@@ -87,7 +86,7 @@ public final class BackupManager {
         try {
             Path.move(file, target);
         } catch (IOException e) {
-            Log.w(TAG, "Unable to migrate backup file=" + file, e);
+            AppLog.w(TAG, "Unable to migrate backup file=" + file, e);
         }
     }
 

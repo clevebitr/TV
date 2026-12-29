@@ -64,7 +64,7 @@
   `SpeedSetting`、`PreloadSetting` 等），不要在业务代码直接读写 SharedPreferences。
 - `AppDatabase.get()` 与 `db/dao/*`：Room 数据库与 DAO；新增表需同步数据库版本与 Migration，
   不得清空现有 History/Keep/Site/Config 表；缓存表不参与备份恢复。
-- `com.github.catvod.utils.Path`：应用目录（cache、files、backup、wall 等）；`Asset` 读取内置资源；
+- `com.github.catvod.utils.Path`：应用目录（cache、files、logs、backup、wall 等）；`Asset` 读取内置资源；
   `FileUtil` 处理打开文件、显示名、缓存大小与分享 URI；`RuntimeModule` 管理运行时模块。
 
 ### 文本、编码与文件
@@ -95,7 +95,10 @@
   `detail`、`player`、`subtitle`、`danmaku` 等）与 `ConfigEvent`；页面刷新通过事件通知，不互相持有引用。
 - 播放：`playback.vod.VodPlaybackController`、`VodPlaybackMedia`、`player.PlayerManager`、`service.PlaybackService`、
   `PlaybackActivity`；改动前先读对应 `.agents/docs/` 文档。
-- 日志与爬虫调试：`android.util.Log`（带稳定 TAG）、爬虫侧 `SpiderDebug.log`；不要静默吞异常。
+- 日志与爬虫调试：应用日志统一用 `log.AppLog`（保留 `android.util.Log` 方法签名，始终写 logcat，
+  仅在 `setting.LogSetting` 本地记录开关开启时写入 `log.LogStore`）；不要直接调用 `android.util.Log` 记录业务日志。
+  `log.LogStore` 负责有界内存与滚动文件，`log.LogExporter` 生成报告，`log.AppLogAdapter` 捕获 orhanobut Logger 输出；
+  爬虫侧 `SpiderDebug.log` 经 Logger 接入；不要静默吞异常。
 
 ### 影视资料、字幕与弹幕
 
@@ -131,4 +134,5 @@
 | 页面刷新联动 | `RefreshEvent` + `EventBus` |
 | 版本号与 User-Agent | `BuildConfig.VERSION_NAME`，不硬编码版本号 |
 | 影视资料匹配、缓存、限流 | `MediaMetadataService`、`RequestScheduler`、`TitleDictionary`、`ImdbDictionary` |
+| 应用日志记录、查看与导出 | `log.AppLog`、`log.LogStore`、`log.LogExporter`、`ui.activity.LogActivity` |
 | 字幕名/语言/压缩包处理 | `SubtitleName`、`SubtitleLanguage`、`SubtitleArchive` |

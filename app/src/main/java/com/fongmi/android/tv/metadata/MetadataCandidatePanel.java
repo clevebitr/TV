@@ -1,10 +1,9 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.utils.Task;
 
 import java.util.ArrayList;
@@ -81,7 +80,7 @@ final class MetadataCandidatePanel {
                     return;
                 }
                 if (outcome.failed) {
-                    Log.w(TAG, "面板来源搜索失败: " + provider.id() + " " + query.key);
+                    AppLog.w(TAG, "面板来源搜索失败: " + provider.id() + " " + query.key);
                 }
                 synchronized (stateLock) {
                     if (outcome.failed) recordFailedSourceLocked(provider);
@@ -90,7 +89,7 @@ final class MetadataCandidatePanel {
                 onProviderCandidates();
             }));
         } catch (Exception e) {
-            Log.w(TAG, "面板候选搜索异常: " + provider.id() + " " + query.key, e);
+            AppLog.w(TAG, "面板候选搜索异常: " + provider.id() + " " + query.key, e);
             if (cancelled.get()) return;
             if (!handled.compareAndSet(false, true)) return;
             onProviderFailed(provider);
@@ -160,7 +159,7 @@ final class MetadataCandidatePanel {
                     callback.onResult(merged);
                     callback.onFailedSources(failed);
                 } catch (Exception e) {
-                    Log.w(TAG, "候选面板回调异常", e);
+                    AppLog.w(TAG, "候选面板回调异常", e);
                 }
             });
         }
@@ -191,7 +190,7 @@ final class MetadataCandidatePanel {
             try {
                 callback.onComplete();
             } catch (Exception e) {
-                Log.w(TAG, "候选面板完成回调异常", e);
+                AppLog.w(TAG, "候选面板完成回调异常", e);
             }
         });
     }

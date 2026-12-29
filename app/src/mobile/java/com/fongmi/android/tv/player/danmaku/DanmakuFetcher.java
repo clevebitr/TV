@@ -1,8 +1,8 @@
 package com.fongmi.android.tv.player.danmaku;
 
 import android.net.Uri;
-import android.util.Log;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Crypto;
 import com.github.catvod.utils.UriUtil;
@@ -99,7 +99,7 @@ final class DanmakuFetcher {
         String host = host(address);
         if (host.isEmpty()) throw new IOException("Invalid danmaku source");
         OkHttpClient client = OkHttp.player();
-        Log.i(TAG, "platform fetch host=" + host + " durationMs=" + durationMs);
+        AppLog.i(TAG, "platform fetch host=" + host + " durationMs=" + durationMs);
         if (host.endsWith(".youku.com")) return requireEntries("youku", fetchYouku(address, client, durationMs, tag, canceled));
         if (host.equals("v.qq.com") || host.endsWith(".v.qq.com")) return requireEntries("qq", fetchQQ(address, client, durationMs, tag, canceled));
         if ("www.bilibili.com".equals(host) || "m.bilibili.com".equals(host)) return fetchBili(address, client, tag);
@@ -109,7 +109,7 @@ final class DanmakuFetcher {
     }
 
     private static String requireEntries(String platform, List<DanmakuParser.Entry> entries) throws IOException {
-        Log.i(TAG, platform + " fetched entries=" + entries.size());
+        AppLog.i(TAG, platform + " fetched entries=" + entries.size());
         if (entries.isEmpty()) throw new IOException("No danmaku fetched from " + platform);
         return DanmakuParser.serializeEntries(entries);
     }
@@ -129,7 +129,7 @@ final class DanmakuFetcher {
         }
         String token = obtainYoukuToken(cookieJar, client, tag);
         int count = Math.max(1, (int) Math.ceil(durationSec / 60.0));
-        Log.i(TAG, "youku vid=" + vid + " segments=" + count);
+        AppLog.i(TAG, "youku vid=" + vid + " segments=" + count);
         List<DanmakuParser.Entry> entries = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             if (canceled.getAsBoolean()) break;
@@ -138,9 +138,9 @@ final class DanmakuFetcher {
                 if (result == null) continue;
                 List<DanmakuParser.Entry> segment = DanmakuParser.parseContent(result);
                 entries.addAll(segment);
-                Log.i(TAG, "youku segment " + (i + 1) + "/" + count + " entries=" + segment.size());
+                AppLog.i(TAG, "youku segment " + (i + 1) + "/" + count + " entries=" + segment.size());
             } catch (IOException e) {
-                Log.w(TAG, "youku segment failed " + (i + 1) + "/" + count, e);
+                AppLog.w(TAG, "youku segment failed " + (i + 1) + "/" + count, e);
             }
         }
         return entries;
@@ -186,7 +186,7 @@ final class DanmakuFetcher {
         try {
             if (new JSONObject(result).optInt("code", -1) != 1) return null;
         } catch (JSONException e) {
-            Log.w(TAG, "parse Youku segment code failed", e);
+            AppLog.w(TAG, "parse Youku segment code failed", e);
         }
         return result;
     }
@@ -208,7 +208,7 @@ final class DanmakuFetcher {
         }
         if (durationSec <= 0) durationSec = 3600;
         int count = Math.max(1, (int) Math.ceil(durationSec / 60.0));
-        Log.i(TAG, "qq vid=" + vid + " segments=" + count);
+        AppLog.i(TAG, "qq vid=" + vid + " segments=" + count);
         List<DanmakuParser.Entry> entries = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
             if (canceled.getAsBoolean()) break;
@@ -218,9 +218,9 @@ final class DanmakuFetcher {
                 String segment = fetchString(client, url, "https://v.qq.com/", "https://v.qq.com", tag);
                 List<DanmakuParser.Entry> parsed = DanmakuParser.parseContent(segment);
                 entries.addAll(parsed);
-                Log.i(TAG, "qq segment " + i + "/" + count + " entries=" + parsed.size());
+                AppLog.i(TAG, "qq segment " + i + "/" + count + " entries=" + parsed.size());
             } catch (IOException e) {
-                Log.w(TAG, "qq segment failed " + i + "/" + count, e);
+                AppLog.w(TAG, "qq segment failed " + i + "/" + count, e);
             }
         }
         return entries;
@@ -231,7 +231,7 @@ final class DanmakuFetcher {
         Matcher matcher = Pattern.compile("\"cid\"\\s*:\\s*(\\d+)").matcher(page);
         if (!matcher.find()) throw new IOException("Cannot extract Bilibili cid");
         String url = "https://comment.bilibili.com/" + matcher.group(1) + ".xml";
-        Log.i(TAG, "bili cid=" + matcher.group(1));
+        AppLog.i(TAG, "bili cid=" + matcher.group(1));
         String xml = fetchString(client, url, "https://www.bilibili.com/", "https://www.bilibili.com", tag);
         if (xml.trim().isEmpty()) throw new IOException("Empty Bilibili danmaku");
         return xml;
@@ -257,10 +257,10 @@ final class DanmakuFetcher {
             String cdnJson = fetchString(client, String.format(Locale.US, MGTV_CDN_URL, vid, cid), "https://www.mgtv.com/", "https://www.mgtv.com", tag);
             baseUrl = parseMgtvCdnBase(cdnJson);
         } catch (IOException e) {
-            Log.w(TAG, "mgtv cdn request failed", e);
+            AppLog.w(TAG, "mgtv cdn request failed", e);
         }
         int count = Math.max(1, (int) Math.ceil(durationSec / 60.0));
-        Log.i(TAG, "mgtv cid=" + cid + " vid=" + vid + " segments=" + count);
+        AppLog.i(TAG, "mgtv cid=" + cid + " vid=" + vid + " segments=" + count);
         List<DanmakuParser.Entry> entries = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
             if (canceled.getAsBoolean()) break;
@@ -269,9 +269,9 @@ final class DanmakuFetcher {
                 String segment = fetchString(client, url, "https://www.mgtv.com/", "https://www.mgtv.com", tag);
                 List<DanmakuParser.Entry> parsed = DanmakuParser.parseContent(segment);
                 entries.addAll(parsed);
-                Log.i(TAG, "mgtv segment " + i + "/" + count + " entries=" + parsed.size());
+                AppLog.i(TAG, "mgtv segment " + i + "/" + count + " entries=" + parsed.size());
             } catch (IOException e) {
-                Log.w(TAG, "mgtv segment failed " + i + "/" + count, e);
+                AppLog.w(TAG, "mgtv segment failed " + i + "/" + count, e);
             }
         }
         return entries;
@@ -284,7 +284,7 @@ final class DanmakuFetcher {
             try {
                 pageUrl = new JSONObject(json).getJSONObject("data").optString("pageurl_iqiyi_pc", address);
             } catch (JSONException e) {
-                Log.w(TAG, "iqiyi page json parse failed", e);
+                AppLog.w(TAG, "iqiyi page json parse failed", e);
             }
         }
         String js = fetchString(client, IQIYI_ACCELERATOR_URL, pageUrl, "https://www.iqiyi.com", tag);
@@ -305,7 +305,7 @@ final class DanmakuFetcher {
         int count = Math.max(1, (int) Math.ceil(durationSec / 60.0));
         String dir1 = tvid.substring(tvid.length() - 4, tvid.length() - 2);
         String dir2 = tvid.substring(tvid.length() - 2);
-        Log.i(TAG, "iqiyi tvid=" + tvid + " segments=" + count);
+        AppLog.i(TAG, "iqiyi tvid=" + tvid + " segments=" + count);
         List<DanmakuParser.Entry> entries = new ArrayList<>();
         for (int i = 1; i <= count; i++) {
             if (canceled.getAsBoolean()) break;
@@ -317,10 +317,10 @@ final class DanmakuFetcher {
                 try (InputStream input = new BrotliInputStream(new ByteArrayInputStream(data))) {
                     List<DanmakuParser.Entry> parsed = parseIqiyi(readLimited(input));
                     entries.addAll(parsed);
-                    Log.i(TAG, "iqiyi segment " + i + "/" + count + " entries=" + parsed.size());
+                    AppLog.i(TAG, "iqiyi segment " + i + "/" + count + " entries=" + parsed.size());
                 }
             } catch (IOException e) {
-                Log.w(TAG, "iqiyi segment failed " + i + "/" + count, e);
+                AppLog.w(TAG, "iqiyi segment failed " + i + "/" + count, e);
             }
         }
         return entries;
@@ -351,7 +351,7 @@ final class DanmakuFetcher {
                 }
             }
         } catch (Exception e) {
-            Log.w(TAG, "iqiyi parse failed", e);
+            AppLog.w(TAG, "iqiyi parse failed", e);
         }
         Collections.sort(result, (a, b) -> Long.compare(a.timeMs(), b.timeMs()));
         return result;
@@ -485,7 +485,7 @@ final class DanmakuFetcher {
         try {
             return UriUtil.host(address);
         } catch (Exception e) {
-            Log.w(TAG, "parse danmaku host failed", e);
+            AppLog.w(TAG, "parse danmaku host failed", e);
             return "";
         }
     }

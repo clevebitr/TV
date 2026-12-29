@@ -1,9 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Task;
 
@@ -130,7 +129,7 @@ final class RequestScheduler {
             long millis = target.toInstant().toEpochMilli() - System.currentTimeMillis();
             return Math.max(0, Math.min(60_000L, millis));
         } catch (Exception e) {
-            Log.w(TAG, "解析 Retry-After 时间失败: " + text, e);
+            AppLog.w(TAG, "解析 Retry-After 时间失败: " + text, e);
             return 0;
         }
     }
@@ -217,7 +216,7 @@ final class RequestScheduler {
                         outcome = executeWithRetry(job);
                     } catch (Exception e) {
                         if (job.cancelled) continue;
-                        Log.w(TAG, "调度任务执行异常: " + job.key, e);
+                        AppLog.w(TAG, "调度任务执行异常: " + job.key, e);
                         outcome = Outcome.failure();
                     }
                     List<Callback> callbacks;
@@ -240,7 +239,7 @@ final class RequestScheduler {
                                 try {
                                     callback.onResult(body, failed);
                                 } catch (Exception e) {
-                                    Log.w(TAG, "调度回调执行异常: " + job.key, e);
+                                    AppLog.w(TAG, "调度回调执行异常: " + job.key, e);
                                 }
                             }
                         } finally {
@@ -253,7 +252,7 @@ final class RequestScheduler {
                     Thread.currentThread().interrupt();
                     return;
                 } catch (Exception e) {
-                    Log.w(TAG, "调度线程循环异常: " + provider, e);
+                    AppLog.w(TAG, "调度线程循环异常: " + provider, e);
                 }
             }
         }
@@ -286,7 +285,7 @@ final class RequestScheduler {
                 try {
                     call.cancel();
                 } catch (Exception e) {
-                    Log.w(TAG, "取消请求异常: " + provider, e);
+                    AppLog.w(TAG, "取消请求异常: " + provider, e);
                 }
             }
         }
@@ -344,7 +343,7 @@ final class RequestScheduler {
                     if (code == 429) {
                         if (attempt < attempts - 1) {
                             long retryAfter = parseRetryAfter(response.header("Retry-After"));
-                            Log.w(TAG, "请求被限流: provider=" + provider + " host=" + request.url().host() + " code=429");
+                            AppLog.w(TAG, "请求被限流: provider=" + provider + " host=" + request.url().host() + " code=429");
                             if (!waitCancellable(retryAfter > 0 ? retryAfter : backoffMillis(attempt), job)) return Outcome.failure();
                             continue;
                         }
@@ -362,7 +361,7 @@ final class RequestScheduler {
                         authFailure = true;
                         break;
                     }
-                    Log.w(TAG, "请求失败: provider=" + provider + " host=" + request.url().host() + " code=" + code + " key=" + job.key);
+                    AppLog.w(TAG, "请求失败: provider=" + provider + " host=" + request.url().host() + " code=" + code + " key=" + job.key);
                     return last;
                 } catch (IOException e) {
                     if (job.cancelled) return Outcome.failure();
@@ -375,7 +374,7 @@ final class RequestScheduler {
                     break;
                 } catch (Exception e) {
                     if (job.cancelled) return Outcome.failure();
-                    Log.w(TAG, "请求执行异常: " + provider + " " + request.url().host(), e);
+                    AppLog.w(TAG, "请求执行异常: " + provider + " " + request.url().host(), e);
                     last = Outcome.failure();
                     break;
                 } finally {
@@ -384,7 +383,7 @@ final class RequestScheduler {
                         try {
                             response.close();
                         } catch (Exception e) {
-                            Log.w(TAG, "关闭响应失败: " + provider, e);
+                            AppLog.w(TAG, "关闭响应失败: " + provider, e);
                         }
                     }
                 }
@@ -401,11 +400,11 @@ final class RequestScheduler {
                 }
             }
             if (lastCode > 0) {
-                Log.w(TAG, "请求失败: provider=" + provider + " host=" + request.url().host() + " code=" + lastCode + " key=" + job.key);
+                AppLog.w(TAG, "请求失败: provider=" + provider + " host=" + request.url().host() + " code=" + lastCode + " key=" + job.key);
             } else if (lastError != null) {
-                Log.w(TAG, "请求异常: provider=" + provider + " host=" + request.url().host() + " key=" + job.key, lastError);
+                AppLog.w(TAG, "请求异常: provider=" + provider + " host=" + request.url().host() + " key=" + job.key, lastError);
             }
-            if (circuitOpened) Log.w(TAG, "来源熔断: provider=" + provider + " " + CIRCUIT_OPEN_MS + "ms");
+            if (circuitOpened) AppLog.w(TAG, "来源熔断: provider=" + provider + " " + CIRCUIT_OPEN_MS + "ms");
             return last;
         }
     }

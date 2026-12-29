@@ -1,11 +1,10 @@
 package com.fongmi.android.tv.sync;
 
-import android.util.Log;
-
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.utils.ResUtil;
 
 import org.json.JSONException;
@@ -225,7 +224,7 @@ public class SyncPlayClient {
         try {
             socket.close();
         } catch (IOException e) {
-            Log.w(TAG, "close socket", e);
+            AppLog.w(TAG, "close socket", e);
         }
     }
 
@@ -268,7 +267,7 @@ public class SyncPlayClient {
             message.put("Set", set);
             send(message);
         } catch (JSONException e) {
-            Log.w(TAG, "build Set.file", e);
+            AppLog.w(TAG, "build Set.file", e);
         }
     }
 
@@ -276,7 +275,7 @@ public class SyncPlayClient {
         try {
             send(new JSONObject().put("List", JSONObject.NULL));
         } catch (JSONException e) {
-            Log.w(TAG, "build List", e);
+            AppLog.w(TAG, "build List", e);
         }
     }
 
@@ -289,7 +288,7 @@ public class SyncPlayClient {
         try {
             send(new JSONObject().put("Chat", value));
         } catch (JSONException e) {
-            Log.w(TAG, "build Chat", e);
+            AppLog.w(TAG, "build Chat", e);
         }
     }
 
@@ -342,7 +341,7 @@ public class SyncPlayClient {
             message.put("State", state);
             send(message);
         } catch (JSONException e) {
-            Log.w(TAG, "build State", e);
+            AppLog.w(TAG, "build State", e);
         }
     }
 
@@ -356,7 +355,7 @@ public class SyncPlayClient {
         try {
             writer.execute(() -> write(data));
         } catch (java.util.concurrent.RejectedExecutionException e) {
-            Log.w(TAG, "writer rejected", e);
+            AppLog.w(TAG, "writer rejected", e);
         }
     }
 
@@ -369,7 +368,7 @@ public class SyncPlayClient {
                 stream.flush();
             }
         } catch (IOException e) {
-            Log.w(TAG, "write", e);
+            AppLog.w(TAG, "write", e);
             String message = e.getMessage() == null ? e.toString() : e.getMessage();
             if (closed) return;
             closed = true;
@@ -401,7 +400,7 @@ public class SyncPlayClient {
                 handle(line);
             }
         } catch (IOException e) {
-            Log.w(TAG, "read loop", e);
+            AppLog.w(TAG, "read loop", e);
             reason = e.getMessage() == null ? reason : e.getMessage();
         }
         Socket current = socket;
@@ -443,7 +442,7 @@ public class SyncPlayClient {
             else if (json.has("Chat")) handleChat(json.optJSONObject("Chat"));
             else if (json.has("Error")) handleError(json.optJSONObject("Error"));
         } catch (JSONException e) {
-            Log.w(TAG, "handle message", e);
+            AppLog.w(TAG, "handle message", e);
         }
     }
 

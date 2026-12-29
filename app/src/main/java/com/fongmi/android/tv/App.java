@@ -10,12 +10,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.os.HandlerCompat;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.metadata.MediaMetadataService;
 import com.fongmi.android.tv.receiver.RuntimeReceiver;
 import com.fongmi.android.tv.ui.dialog.SpiderDialog;
@@ -117,13 +117,18 @@ public class App extends Application implements Application.ActivityLifecycleCal
         try {
             module.clean();
         } catch (IOException e) {
-            Log.w("RuntimeModule", "Unable to clean runtime cache", e);
+            AppLog.w("RuntimeModule", "Unable to clean runtime cache", e);
         }
     }
 
-    private boolean isMainProcess() {
+    public static boolean isMainProcess() {
+        return get().isMainProcessInternal();
+    }
+
+    private boolean isMainProcessInternal() {
         String name = getBaseContext().getPackageName();
-        if (Build.VERSION.SDK_INT >= 28) return name.equals(Application.getProcessName());
+        String processName = Build.VERSION.SDK_INT >= 28 ? Application.getProcessName() : null;
+        if (processName != null) return name.equals(processName);
         var processes = getSystemService(ActivityManager.class).getRunningAppProcesses();
         if (processes != null) for (var process : processes) if (process.pid == Process.myPid()) return name.equals(process.processName);
         return false;

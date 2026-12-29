@@ -1,11 +1,10 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.fongmi.android.tv.log.AppLog;
 
 /** 单次任务内共享的别名解析 single-flight：成功、空结果或失败结果都只解析一次。 */
 final class AliasResolver {
@@ -49,7 +48,7 @@ final class AliasResolver {
         try {
             TitleDictionary.resolveAlias(keyword, year, mediaType, priority, alias -> finish(alias == null ? "" : alias.trim()));
         } catch (Exception e) {
-            Log.w(TAG, "发起译名解析异常: " + keyword, e);
+            AppLog.w(TAG, "发起译名解析异常: " + keyword, e);
             finish("");
         }
     }
@@ -67,7 +66,7 @@ final class AliasResolver {
             try {
                 waiter.onResult(result);
             } catch (Exception e) {
-                Log.w(TAG, "译名回调执行异常: " + keyword, e);
+                AppLog.w(TAG, "译名回调执行异常: " + keyword, e);
             }
         }
     }

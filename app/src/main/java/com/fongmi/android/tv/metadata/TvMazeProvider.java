@@ -1,9 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -71,7 +70,7 @@ final class TvMazeProvider implements MetadataProvider {
             try {
                 callback.onResult(parseCandidates(query, items), false);
             } catch (Exception e) {
-                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
+                AppLog.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -121,12 +120,12 @@ final class TvMazeProvider implements MetadataProvider {
                     try {
                         callback.onResult(applySeason(builder, season).build(), false);
                     } catch (Exception e) {
-                        Log.w(TAG, "季分集回调异常: " + externalId, e);
+                        AppLog.w(TAG, "季分集回调异常: " + externalId, e);
                         callback.onResult(null, true);
                     }
                 });
             } catch (Exception e) {
-                Log.w(TAG, "解析详情失败: " + externalId, e);
+                AppLog.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -157,7 +156,7 @@ final class TvMazeProvider implements MetadataProvider {
                 }
                 fetchSeasonEpisodes(seasonId, season, priority, callback);
             } catch (Exception e) {
-                Log.w(TAG, "解析季信息失败: " + showId, e);
+                AppLog.w(TAG, "解析季信息失败: " + showId, e);
                 callback.onResult(null);
             }
         });
@@ -178,7 +177,7 @@ final class TvMazeProvider implements MetadataProvider {
             try {
                 callback.onResult(new SeasonData(season, parseEpisodes(body)));
             } catch (Exception e) {
-                Log.w(TAG, "解析分集列表失败: " + seasonId, e);
+                AppLog.w(TAG, "解析分集列表失败: " + seasonId, e);
                 callback.onResult(new SeasonData(season, List.of()));
             }
         });

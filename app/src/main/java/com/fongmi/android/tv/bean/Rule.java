@@ -1,11 +1,11 @@
 package com.fongmi.android.tv.bean;
 
 import android.text.TextUtils;
-import android.util.Log;
 
 import androidx.annotation.Nullable;
 
 import com.fongmi.android.tv.App;
+import com.fongmi.android.tv.log.AppLog;
 import com.google.gson.JsonElement;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
@@ -94,7 +94,7 @@ public class Rule {
             try {
                 result.add(Pattern.compile(expression));
             } catch (PatternSyntaxException e) {
-                Log.w("Rule", "Invalid regex", e);
+                AppLog.w("Rule", "Invalid regex", e);
             }
         }
         return Collections.unmodifiableList(result);

@@ -4,8 +4,8 @@ import static fi.iki.elonen.NanoHTTPD.newFixedLengthResponse;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.util.Log;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.runtime.OcrRuntime;
 import com.github.catvod.runtime.OcrRuntime.Model;
 import com.github.catvod.utils.RuntimeModule;
@@ -141,7 +141,7 @@ public final class Ocr {
         } catch (RuntimeModule.RestartRequiredException e) {
             return error(Status.SERVICE_UNAVAILABLE, "ocr_restart_required");
         } catch (IOException | IllegalStateException | LinkageError e) {
-            Log.e("Ocr", "Unable to load OCR module", e);
+            AppLog.e("Ocr", "Unable to load OCR module", e);
             return error(Status.SERVICE_UNAVAILABLE, "ocr_module_unavailable");
         }
         return recognizeText(runtime, bitmap, model);
@@ -152,7 +152,7 @@ public final class Ocr {
             Recognition result = model.equals(AUTO) ? recognizeAutomatically(runtime, bitmap) : recognizeModel(runtime, bitmap, MODELS.get(model));
             return textResponse(result);
         } catch (IOException | RuntimeException | LinkageError e) {
-            Log.e("Ocr", "Text recognition failed", e);
+            AppLog.e("Ocr", "Text recognition failed", e);
             return error(Status.INTERNAL_ERROR, "ocr_failed");
         }
     }

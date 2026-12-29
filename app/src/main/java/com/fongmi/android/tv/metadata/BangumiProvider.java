@@ -1,7 +1,6 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -89,7 +88,7 @@ final class BangumiProvider implements MetadataProvider {
             try {
                 callback.onResult(parseCandidates(query, responseBody), false);
             } catch (Exception e) {
-                Log.w(TAG, "解析搜索候选失败: " + query.key, e);
+                AppLog.w(TAG, "解析搜索候选失败: " + query.key, e);
                 callback.onResult(Collections.emptyList(), true);
             }
         });
@@ -124,12 +123,12 @@ final class BangumiProvider implements MetadataProvider {
                     try {
                         callback.onResult(comments.isEmpty() ? metadata : metadata.toBuilder().comments(comments).build(), false);
                     } catch (Exception e) {
-                        Log.w(TAG, "详情回调执行异常: " + externalId, e);
+                        AppLog.w(TAG, "详情回调执行异常: " + externalId, e);
                         callback.onResult(metadata, false);
                     }
                 });
             } catch (Exception e) {
-                Log.w(TAG, "解析详情失败: " + externalId, e);
+                AppLog.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -160,7 +159,7 @@ final class BangumiProvider implements MetadataProvider {
             try {
                 callback.onResult(parseComments(body));
             } catch (Exception e) {
-                Log.w(TAG, "解析短评失败: " + externalId, e);
+                AppLog.w(TAG, "解析短评失败: " + externalId, e);
                 callback.onResult(Collections.emptyList());
             }
         });

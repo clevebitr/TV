@@ -3,7 +3,6 @@ package com.fongmi.android.tv.player.danmaku;
 import android.graphics.Color;
 import android.text.Html;
 import android.text.TextUtils;
-import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -22,6 +21,7 @@ import master.flame.danmaku.danmaku.model.android.Danmakus;
 import master.flame.danmaku.danmaku.parser.BaseDanmakuParser;
 import master.flame.danmaku.danmaku.util.DanmakuUtils;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.DanmakuConfig;
 
 /**
@@ -60,7 +60,7 @@ public final class DanmakuParser extends BaseDanmakuParser {
         Danmakus result = new Danmakus(IDanmakus.ST_BY_TIME, false, mContext.getBaseComparator());
         try {
             List<Entry> entries = parseContent(content);
-            Log.i(TAG, "parse contentLength=" + content.length() + " entries=" + entries.size());
+            AppLog.i(TAG, "parse contentLength=" + content.length() + " entries=" + entries.size());
             for (Entry entry : entries) {
                 BaseDanmaku item = createDanmaku(entry);
                 if (item == null) continue;
@@ -72,9 +72,9 @@ public final class DanmakuParser extends BaseDanmakuParser {
                 }
                 parsedCount++;
             }
-            Log.i(TAG, "parse items=" + parsedCount);
+            AppLog.i(TAG, "parse items=" + parsedCount);
         } catch (Exception e) {
-            Log.w(TAG, "parse failed", e);
+            AppLog.w(TAG, "parse failed", e);
         }
         return result;
     }
@@ -244,7 +244,7 @@ public final class DanmakuParser extends BaseDanmakuParser {
                 entries.add(new Entry(time, mode, fontSize, color, 0, text));
             }
         } catch (Exception e) {
-            Log.w(TAG, "parse json danmaku failed", e);
+            AppLog.w(TAG, "parse json danmaku failed", e);
         }
     }
 

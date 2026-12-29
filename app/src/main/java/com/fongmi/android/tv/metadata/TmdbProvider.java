@@ -1,9 +1,8 @@
 package com.fongmi.android.tv.metadata;
 
-import android.util.Log;
-
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.setting.MediaMetadataSetting;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -104,7 +103,7 @@ final class TmdbProvider implements MetadataProvider {
         try {
             callback.onResult(parseCandidates(query, type, items), false);
         } catch (Exception e) {
-            Log.w(TAG, "解析搜索候选失败: " + query.key, e);
+            AppLog.w(TAG, "解析搜索候选失败: " + query.key, e);
             callback.onResult(Collections.emptyList(), true);
         }
     }
@@ -151,12 +150,12 @@ final class TmdbProvider implements MetadataProvider {
                     try {
                         callback.onResult(applySeason(builder, season).build(), false);
                     } catch (Exception e) {
-                        Log.w(TAG, "季分集回调异常: " + externalId, e);
+                        AppLog.w(TAG, "季分集回调异常: " + externalId, e);
                         callback.onResult(null, true);
                     }
                 });
             } catch (Exception e) {
-                Log.w(TAG, "解析详情失败: " + externalId, e);
+                AppLog.w(TAG, "解析详情失败: " + externalId, e);
                 callback.onResult(null, true);
             }
         });
@@ -198,7 +197,7 @@ final class TmdbProvider implements MetadataProvider {
             try {
                 callback.onResult(JsonSupport.parseObject(body));
             } catch (Exception e) {
-                Log.w(TAG, "解析季信息失败: " + seasonNumber, e);
+                AppLog.w(TAG, "解析季信息失败: " + seasonNumber, e);
                 callback.onResult(null);
             }
         });
@@ -397,7 +396,7 @@ final class TmdbProvider implements MetadataProvider {
                             break;
                         }
                     } catch (Exception e) {
-                        Log.w(TAG, "解析单集时长失败: " + externalId, e);
+                        AppLog.w(TAG, "解析单集时长失败: " + externalId, e);
                     }
                 }
             }

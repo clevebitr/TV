@@ -1,13 +1,13 @@
 package com.fongmi.android.tv.browse;
 
 import android.text.TextUtils;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.media3.common.MediaItem;
 
 import com.fongmi.android.tv.api.config.VodConfig;
+import com.fongmi.android.tv.log.AppLog;
 import com.github.catvod.utils.Task;
 import com.github.catvod.utils.Trans;
 import com.google.common.collect.ImmutableList;
@@ -105,7 +105,7 @@ final class BrowseSearch {
             return false;
         } catch (CancellationException ignored) {
         } catch (ExecutionException | TimeoutException error) {
-            Log.w("BrowseSearch", "Unable to search media source", error);
+            AppLog.w("BrowseSearch", "Unable to search media source", error);
         }
         return true;
     }

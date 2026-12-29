@@ -1,13 +1,12 @@
 package com.fongmi.android.tv.api.parser;
 
-import android.util.Log;
-
 import com.fongmi.android.tv.bean.Channel;
 import com.fongmi.android.tv.bean.Epg;
 import com.fongmi.android.tv.bean.EpgData;
 import com.fongmi.android.tv.bean.Group;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.bean.Tv;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.utils.Formatters;
 import com.github.catvod.net.Download;
 import com.github.catvod.utils.Archive;
@@ -77,7 +76,7 @@ public class EpgParser {
         ProgrammeResult result = processProgramme(data, prepareLiveChannels(live), live.getZoneId());
         checkInterrupted();
         bindResultsToLive(live, result);
-        Log.i(TAG, "start done elapsed=" + (System.currentTimeMillis() - t0) + "ms");
+        AppLog.i(TAG, "start done elapsed=" + (System.currentTimeMillis() - t0) + "ms");
     }
 
     public static Epg getEpg(String xml, String key, ZoneId zoneId) {
@@ -96,7 +95,7 @@ public class EpgParser {
             Map<String, Set<String>> channels = mapEpgChannels(data, key);
             return createDays(key, processProgramme(data, channels, zoneId).programmes.get(key));
         } catch (Exception e) {
-            Log.w(TAG, "getEpg parse failed key=" + key + ": " + e.getMessage());
+            AppLog.w(TAG, "getEpg parse failed key=" + key + ": " + e.getMessage());
             return Map.of();
         }
     }
@@ -117,7 +116,7 @@ public class EpgParser {
                 return parseXmlData(file);
             } catch (Exception e) {
                 checkInterrupted();
-                Log.w(TAG, "Invalid EPG cache; retrying download");
+                AppLog.w(TAG, "Invalid EPG cache; retrying download");
             }
         }
         File download = File.createTempFile("epg-", ".download", Path.epg());
@@ -273,7 +272,7 @@ public class EpgParser {
                 else withoutEpg++;
             }
         }
-        Log.i(TAG, "bindResultsToLive with-epg=" + withEpg + " without-epg=" + withoutEpg);
+        AppLog.i(TAG, "bindResultsToLive with-epg=" + withEpg + " without-epg=" + withoutEpg);
     }
 
     private static boolean bindChannel(Channel channel, Map<String, Map<String, Epg>> epgMap, Map<String, String> srcMap) {

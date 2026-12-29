@@ -1,7 +1,5 @@
 package com.fongmi.android.tv.api;
 
-import android.util.Log;
-
 import androidx.annotation.NonNull;
 
 import com.fongmi.android.tv.Constant;
@@ -16,6 +14,7 @@ import com.fongmi.android.tv.bean.EpgData;
 import com.fongmi.android.tv.bean.Group;
 import com.fongmi.android.tv.bean.Live;
 import com.fongmi.android.tv.bean.Result;
+import com.fongmi.android.tv.log.AppLog;
 import com.fongmi.android.tv.player.extractor.Source;
 import com.fongmi.android.tv.utils.Formatters;
 import com.github.catvod.net.OkHttp;
@@ -151,7 +150,7 @@ public class LiveApi {
         try (Response response = call.execute()) {
             return response.body().string();
         } catch (IOException e) {
-            Log.w(TAG, "XML EPG history request failed", e);
+            AppLog.w(TAG, "XML EPG history request failed", e);
             return "";
         }
     }
