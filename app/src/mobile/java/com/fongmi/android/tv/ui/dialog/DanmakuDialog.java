@@ -44,6 +44,7 @@ public final class DanmakuDialog extends BaseBottomSheetDialog implements Danmak
     }
 
     public void show(FragmentActivity activity) {
+        if (activity.getSupportFragmentManager().isStateSaved()) return;
         for (Fragment f : activity.getSupportFragmentManager().getFragments()) if (f instanceof DanmakuDialog) return;
         show(activity.getSupportFragmentManager(), null);
     }
@@ -55,11 +56,20 @@ public final class DanmakuDialog extends BaseBottomSheetDialog implements Danmak
 
     @Override
     protected void initView() {
+        player = DanmakuSettingDialog.resolvePlayer(this, player);
         binding.recycler.setItemAnimator(null);
         binding.recycler.setHasFixedSize(true);
-        binding.recycler.setAdapter(adapter.addAll(player.getDanmakus()));
+        binding.recycler.setAdapter(adapter);
         binding.recycler.addItemDecoration(new SpaceItemDecoration(1, 16));
-        binding.recycler.post(() -> binding.recycler.scrollToPosition(adapter.getSelected()));
+        if (player == null) {
+            binding.search.setVisibility(View.GONE);
+            return;
+        }
+        adapter.addAll(player.getDanmakus());
+        binding.recycler.post(() -> {
+            if (binding == null) return;
+            binding.recycler.scrollToPosition(adapter.getSelected());
+        });
         binding.recycler.setVisibility(adapter.getItemCount() == 0 ? View.GONE : View.VISIBLE);
         binding.search.setVisibility(player.getMetadata() == null || DanmakuSetting.getEffectiveApiUrl().isEmpty() ? View.GONE : View.VISIBLE);
     }
@@ -72,28 +82,52 @@ public final class DanmakuDialog extends BaseBottomSheetDialog implements Danmak
     }
 
     private void onSearch(View view) {
-        DanmakuSearchDialog.create().player(player).show(getActivity());
+        if (player == null) return;
+        DanmakuSearchDialog.create().player(player).show(requireActivity());
         dismiss();
     }
 
     private void onChoose(View view) {
+        if (player == null) return;
+        if (player.isPlaying()) {
+            pausedForPick = true;
+            player.pause();
+        }
         FileChooser.from(launcher).show(new String[]{"text/*"});
-        player.pause();
     }
 
     private void onSetting(View view) {
+        if (player == null) return;
         DanmakuSettingDialog.create().player(player).show(requireActivity());
         dismiss();
     }
 
     @Override
     public void onItemClick(Danmaku item) {
+        if (player == null) {
+            dismiss();
+            return;
+        }
         player.setDanmaku(item.isSelected() ? Danmaku.empty() : item);
         dismiss();
     }
 
+    @Override
+    public void onDestroyView() {
+        binding = null;
+        player = null;
+        super.onDestroyView();
+    }
+
+    private boolean pausedForPick;
+
     private final ActivityResultLauncher<Intent> launcher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) return;
+        PlayerManager target = pausedForPick ? player : null;
+        if (pausedForPick) {
+            pausedForPick = false;
+            if (target != null && !target.isReleased()) target.play();
+        }
+        if (player == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) return;
         FileChooser.getFileUri(result, uri -> {
             if (player == null) return;
             player.setDanmaku(Danmaku.from(uri.toString()));

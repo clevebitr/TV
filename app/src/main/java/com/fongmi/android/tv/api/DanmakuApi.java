@@ -2,8 +2,10 @@ package com.fongmi.android.tv.api;
 
 import android.net.Uri;
 import android.text.TextUtils;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.collection.ArrayMap;
 
 import com.fongmi.android.tv.App;
@@ -12,9 +14,11 @@ import com.fongmi.android.tv.setting.DanmakuSetting;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Trans;
 
+import java.io.IOException;
 import java.util.function.Consumer;
 
 import okhttp3.Call;
+import okhttp3.Callback;
 import okhttp3.HttpUrl;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
@@ -37,14 +41,34 @@ public class DanmakuApi {
         return newCall(name, episode, TAG);
     }
 
+    /** 校验配置的搜索接口是否为可解析的 URL；占位符按示例值替换后再校验。 */
+    public static boolean isValidApiUrl() {
+        String url = DanmakuSetting.getEffectiveApiUrl();
+        if (TextUtils.isEmpty(url)) return false;
+        String probe = url.replace("{name}", "x").replace("{episode}", "1");
+        return HttpUrl.parse(probe) != null;
+    }
+
+    /** @return null 表示接口地址无效，调用方需提示用户而不是直接请求。 */
+    @Nullable
     public static Call newCall(String name, String episode, String tag) {
+        String url = DanmakuSetting.getEffectiveApiUrl();
+        if (TextUtils.isEmpty(url)) return null;
         OkHttp.cancel(tag);
         name = Trans.t2s(name == null ? "" : name);
         episode = Trans.t2s(episode == null ? "" : episode);
-        String url = DanmakuSetting.getEffectiveApiUrl();
         if (url.contains("{name}") || url.contains("{episode}")) {
-            return OkHttp.newCall(templateUrl(url, name, episode), tag);
+            String resolved = templateUrl(url, name, episode);
+            if (HttpUrl.parse(resolved) == null) {
+                Log.w(TAG, "invalid danmaku api url");
+                return null;
+            }
+            return OkHttp.newCall(resolved, tag);
         } else {
+            if (HttpUrl.parse(url) == null) {
+                Log.w(TAG, "invalid danmaku api url");
+                return null;
+            }
             ArrayMap<String, String> params = new ArrayMap<>();
             params.put("name", name);
             params.put("episode", episode);
@@ -60,14 +84,28 @@ public class DanmakuApi {
     }
 
     public static void search(String name, String episode, Consumer<Danmaku> found) {
-        newCall(name, episode).enqueue(new com.fongmi.android.tv.impl.Callback() {
+        Call call = newCall(name, episode);
+        if (call == null) return;
+        call.enqueue(new Callback() {
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) {
                 try (ResponseBody body = response.body()) {
+                    if (!response.isSuccessful()) {
+                        Log.w(TAG, "danmaku search HTTP " + response.code());
+                        return;
+                    }
                     if (body == null) return;
                     Danmaku.arrayFrom(body.string()).stream().findFirst().ifPresent(item -> App.post(() -> found.accept(item)));
-                } catch (Exception ignored) {
+                } catch (IOException e) {
+                    Log.w(TAG, "danmaku search response read failed", e);
+                } catch (Exception e) {
+                    Log.w(TAG, "danmaku search parse failed", e);
                 }
+            }
+
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                if (!call.isCanceled()) Log.w(TAG, "danmaku search failed", e);
             }
         });
     }

@@ -48,6 +48,12 @@ public class DanmakuApiDialog extends BaseAlertDialog {
         });
     }
 
+    @Override
+    public void onDestroyView() {
+        binding = null;
+        super.onDestroyView();
+    }
+
     private void onPositive(DialogInterface dialog, int which) {
         if (getParentFragment() instanceof DanmakuListener listener) listener.setDanmakuApi(binding.text.getText().toString().trim());
         dismiss();

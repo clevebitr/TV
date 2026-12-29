@@ -61,11 +61,11 @@ public class DanmakuSetting {
     }
 
     public static String getApiUrl() {
-        return Prefers.getString("danmaku_api_url", "");
+        return Prefers.getString("danmaku_api_url", "").trim();
     }
 
     public static void putApiUrl(String url) {
-        Prefers.put("danmaku_api_url", url);
+        Prefers.put("danmaku_api_url", url == null ? "" : url.trim());
     }
 
     public static boolean isShow() {
@@ -293,10 +293,10 @@ public class DanmakuSetting {
     }
 
     public static String getEffectiveApiUrl() {
-        String userUrl = getApiUrl();
+        String userUrl = getApiUrl().trim();
         if (!TextUtils.isEmpty(userUrl)) return userUrl;
         if (VodConfig.get().getConfig() == null || VodConfig.get().getConfig().getDanmaku() == null) return "";
-        return VodConfig.get().getConfig().getDanmaku();
+        return VodConfig.get().getConfig().getDanmaku().trim();
     }
 
     public static void resetAppearance() {

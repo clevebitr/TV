@@ -101,6 +101,7 @@ import com.fongmi.android.tv.playback.vod.VodPlayRequest;
 import com.fongmi.android.tv.playback.vod.VodPlaybackController;
 import com.fongmi.android.tv.playback.vod.VodPlaybackHost;
 import com.fongmi.android.tv.playback.vod.VodPlaybackMedia;
+import com.fongmi.android.tv.player.PlayerManager;
 import com.fongmi.android.tv.player.danmaku.DanmakuPlayer;
 import com.fongmi.android.tv.player.media.MediaItemFactory;
 import com.fongmi.android.tv.player.media.PlaySpec;
@@ -2558,7 +2559,9 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private void searchDanmaku(Result result, MediaMetadata metadata) {
-        if (isWebPlaybackActive() || metadata == null || !DanmakuApi.canSearch()) return;
+        if (isWebPlaybackActive() || metadata == null || !DanmakuApi.canSearch() || !DanmakuApi.isValidApiUrl()) return;
+        PlayerManager currentPlayer = getPlaybackPlayer();
+        if (currentPlayer == null) return;
         MediaIdentity identity = VodPlaybackMedia.identity(metadata).prepare();
         String title = identity.getTitle();
         if (title.isEmpty()) return;
@@ -2566,11 +2569,13 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         String episode = danmakuEpisode(identity, title);
         boolean spiderFirst = DanmakuSetting.isSpiderFirst() && !result.getDanmaku().isEmpty();
         String key = getHistoryKey();
-        String playbackId = player().getPlaybackId();
+        String playbackId = currentPlayer.getPlaybackId();
         DanmakuApi.search(keyword, episode, item -> {
-            if (isFinishing() || !Objects.equals(key, getHistoryKey())) return;
-            if (playbackId != null && !Objects.equals(playbackId, player().getPlaybackId())) return;
-            MediaMetadata current = player().getMetadata();
+            if (isFinishing() || isDestroyed()) return;
+            PlayerManager target = getPlaybackPlayer();
+            if (target == null || !Objects.equals(key, getHistoryKey())) return;
+            if (playbackId != null && !Objects.equals(playbackId, target.getPlaybackId())) return;
+            MediaMetadata current = target.getMetadata();
             if (current == null) return;
             MediaIdentity currentIdentity = VodPlaybackMedia.identity(current);
             String currentTitle = currentIdentity.getTitle();
@@ -2578,8 +2583,8 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
             if (!Objects.equals(keyword, currentKeyword)) return;
             String currentEpisode = danmakuEpisode(currentIdentity, currentTitle);
             if (!Objects.equals(episode, currentEpisode)) return;
-            if (spiderFirst) player().addDanmaku(item);
-            else player().setDanmaku(item);
+            if (spiderFirst) target.addDanmaku(item);
+            else target.setDanmaku(item);
         });
     }
 
@@ -3429,6 +3434,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         SyncPlayManager.get().setHudEnabled(false);
         if (syncOverlay != null) syncOverlay.detach();
         if (syncHud != null) syncHud.detach();
+        DanmakuApi.cancel();
         if (danmakuPlayer != null) {
             danmakuPlayer.release();
             danmakuPlayer = null;

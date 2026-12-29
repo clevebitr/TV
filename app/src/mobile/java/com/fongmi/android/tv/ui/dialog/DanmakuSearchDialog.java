@@ -3,6 +3,7 @@ package com.fongmi.android.tv.ui.dialog;
 import static android.view.View.GONE;
 import static android.view.View.VISIBLE;
 
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -41,6 +42,7 @@ import okhttp3.ResponseBody;
 /** 通过自定义接口搜索弹幕的对话框。 */
 public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements DanmakuAdapter.OnClickListener, Callback {
 
+    private static final String TAG = "TV-Danmaku";
     private static final String SEARCH_TAG = DanmakuSearchDialog.class.getSimpleName();
 
     private final DanmakuAdapter adapter;
@@ -61,6 +63,7 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
     }
 
     public void show(FragmentActivity activity) {
+        if (activity.getSupportFragmentManager().isStateSaved()) return;
         for (Fragment f : activity.getSupportFragmentManager().getFragments()) if (f instanceof DanmakuSearchDialog) return;
         show(activity.getSupportFragmentManager(), null);
     }
@@ -72,12 +75,13 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
 
     @Override
     protected void initView() {
-        if (player == null) return;
+        player = DanmakuSettingDialog.resolvePlayer(this, player);
         binding.recycler.setAdapter(adapter);
         binding.recycler.setItemAnimator(null);
         binding.recycler.setHasFixedSize(false);
         binding.recycler.addItemDecoration(new SpaceItemDecoration(1, 16));
         binding.searchBar.searchSource.setVisibility(GONE);
+        if (player == null) return;
         MediaMetadata metadata = player.getMetadata();
         MediaIdentity identity = VodPlaybackMedia.identity(metadata).prepare();
         String rawEpisode = metadata == null || metadata.artist == null ? "" : metadata.artist.toString();
@@ -103,6 +107,10 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
 
     @Override
     public void onItemClick(Danmaku item) {
+        if (player == null) {
+            dismiss();
+            return;
+        }
         player.setDanmaku(item.isSelected() ? Danmaku.empty() : item);
         dismiss();
     }
@@ -127,10 +135,15 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
         String keyword = binding.searchBar.keyword.getText().toString().trim();
         if (keyword.isEmpty()) return;
         String episode = binding.searchBar.episode.getText().toString().trim();
+        Call call = DanmakuApi.newCall(keyword, episode, SEARCH_TAG);
+        if (call == null) {
+            Notify.show(R.string.error_danmaku_api_invalid);
+            return;
+        }
         showProgress();
         adapter.clear();
         Util.hideKeyboard(binding.searchBar.keyword);
-        DanmakuApi.newCall(keyword, episode, SEARCH_TAG).enqueue(this);
+        call.enqueue(this);
     }
 
     private void onSuccess(List<Danmaku> items) {
@@ -150,12 +163,13 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
     public void onResponse(@NonNull Call call, @NonNull Response response) {
         if (call.isCanceled()) return;
         try (ResponseBody body = response.body()) {
-            if (!response.isSuccessful()) throw new IOException(ResUtil.getString(R.string.error_empty));
-            if (body == null) throw new IOException(ResUtil.getString(R.string.error_empty));
+            if (!response.isSuccessful()) throw new IOException("HTTP " + response.code());
+            if (body == null) throw new IOException("Empty body");
             List<Danmaku> items = Danmaku.arrayFrom(body.string());
-            if (items.isEmpty()) throw new IOException(ResUtil.getString(R.string.error_empty));
+            if (items.isEmpty()) throw new IOException("Empty result");
             App.post(() -> onSuccess(items));
         } catch (Exception e) {
+            Log.w(TAG, "danmaku search parse failed", e);
             App.post(this::onError);
         }
     }
@@ -163,6 +177,7 @@ public final class DanmakuSearchDialog extends BaseBottomSheetDialog implements 
     @Override
     public void onFailure(@NonNull Call call, @NonNull IOException e) {
         if (call.isCanceled()) return;
+        Log.w(TAG, "danmaku search failed", e);
         App.post(this::onError);
     }
 
