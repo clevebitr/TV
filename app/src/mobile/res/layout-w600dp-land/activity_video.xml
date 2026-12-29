@@ -35,6 +35,12 @@
             android:layout_height="match_parent"
             android:visibility="invisible" />
 
+        <!-- 一起看缓冲卡片层：排在弹幕之后，避免被弹幕文字覆盖。 -->
+        <FrameLayout
+            android:id="@+id/syncOverlayLayer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
         <include
             android:id="@+id/widget"
             layout="@layout/view_widget_vod"

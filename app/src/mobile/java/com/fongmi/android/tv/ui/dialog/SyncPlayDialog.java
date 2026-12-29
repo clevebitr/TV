@@ -1,8 +1,5 @@
 package com.fongmi.android.tv.ui.dialog;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -25,6 +22,7 @@ import com.fongmi.android.tv.sync.SyncPlayManager;
 import com.fongmi.android.tv.sync.SyncPlayUser;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.Util;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,12 +51,14 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
     private boolean customSelected;
     private boolean customTls = true;
     private int latencyToken;
+    private Page renderedPage;
 
     public static SyncPlayDialog create() {
         return new SyncPlayDialog();
     }
 
     public void show(FragmentActivity activity) {
+        if (activity.getSupportFragmentManager().isStateSaved()) return;
         for (Fragment f : activity.getSupportFragmentManager().getFragments()) if (f instanceof SyncPlayDialog) return;
         show(activity.getSupportFragmentManager(), null);
     }
@@ -140,6 +140,7 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
     public void onDestroyView() {
         savePreferences();
         SyncPlayManager.get().removeListener(this);
+        binding = null;
         super.onDestroyView();
     }
 
@@ -226,14 +227,11 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
     private void copyRoom() {
         String room = text(binding.createRoom);
         if (room.isEmpty()) return;
-        ClipboardManager manager = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
-        if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("room", room));
-        Notify.show(R.string.sync_play_copied);
+        Util.copy(room);
     }
 
     private void pasteRoom() {
-        ClipboardManager manager = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
-        CharSequence value = manager == null || manager.getPrimaryClip() == null || manager.getPrimaryClip().getItemCount() == 0 ? "" : manager.getPrimaryClip().getItemAt(0).coerceToText(requireContext());
+        CharSequence value = Util.getClipText();
         String room = value == null ? "" : value.toString().replaceAll("[^0-9]", "");
         if (room.length() > 11) room = room.substring(0, 11);
         if (room.isEmpty()) {
@@ -286,6 +284,10 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
 
     private void render() {
         if (binding == null) return;
+        if (renderedPage != page) {
+            renderedPage = page;
+            binding.getRoot().scrollTo(0, 0);
+        }
         SyncPlayManager manager = SyncPlayManager.get();
         boolean active = manager.isConnected() || manager.isConnecting() || manager.isReconnecting();
         boolean home = !active && page == Page.HOME;
@@ -333,7 +335,12 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
         binding.info.setText(info);
         binding.info.setVisibility(TextUtils.isEmpty(room) ? View.GONE : View.VISIBLE);
         binding.latency.setText(latency);
-        renderUsers(manager.getUsers(), manager.getUsername());
+        if (manager.isConnected()) {
+            renderUsers(manager.getUsers(), manager.getUsername());
+        } else {
+            binding.users.setVisibility(View.GONE);
+            binding.empty.setVisibility(View.GONE);
+        }
         binding.leave.setEnabled(true);
     }
 
@@ -384,6 +391,7 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
         AdapterSyncPlayServerBinding row = AdapterSyncPlayServerBinding.inflate(getLayoutInflater(), binding.serverList, false);
         boolean selected = custom ? customSelected : !customSelected && value.equals(endpoint);
         row.address.setText(address);
+        row.getRoot().setSelected(selected);
         row.check.setVisibility(selected ? View.VISIBLE : View.GONE);
         String key = custom ? customAddress : value;
         if (custom && customAddress.isEmpty()) row.latency.setVisibility(View.GONE);
@@ -424,6 +432,7 @@ public class SyncPlayDialog extends BaseBottomSheetDialog implements SyncPlayMan
     }
 
     private void testServers() {
+        updateCustomAddress();
         int token = ++latencyToken;
         latencies.clear();
         testing.clear();

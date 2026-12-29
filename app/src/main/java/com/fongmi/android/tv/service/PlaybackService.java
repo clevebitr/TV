@@ -309,7 +309,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
                 player.seekTo(SeekPosition.offsetMs(0, player.getSeekDuration(), position));
             }
             case "speed" -> {
-                if (!canRemoteSetSpeed()) return false;
+                if (!canRemoteSetSpeed() || SyncPlayManager.get().isSpeedLocked()) return false;
                 player.setSpeed(speed);
             }
             default -> {
@@ -368,6 +368,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         browsePlayback = null;
         BrowseTree.clear();
         releaseSession();
+        SyncPlayManager.get().leave();
         SyncPlayManager.get().setPlayer(null);
         player.release();
         removeForeground();
@@ -541,7 +542,7 @@ public class PlaybackService extends MediaLibraryService implements MediaLibrary
         }
         if (COMMAND_KEEP.customAction.equals(customCommand.customAction)) return Futures.immediateFuture(new SessionResult(toggleKeep() ? SessionResult.RESULT_SUCCESS : SessionError.ERROR_NOT_SUPPORTED));
         if (COMMAND_SPEED.customAction.equals(customCommand.customAction)) {
-            if (!canSetAutoSpeed()) return Futures.immediateFuture(new SessionResult(SessionError.ERROR_NOT_SUPPORTED));
+            if (!canSetAutoSpeed() || SyncPlayManager.get().isSpeedLocked()) return Futures.immediateFuture(new SessionResult(SessionError.ERROR_NOT_SUPPORTED));
             float speed = player.getUserSpeed();
             player.setSpeed(speed < 1 ? 1 : speed < 1.25f ? 1.25f : speed < 1.5f ? 1.5f : speed < 2 ? 2 : 1);
             updateMediaButtons();

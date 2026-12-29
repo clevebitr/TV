@@ -25,7 +25,10 @@ public class SyncPlaySetting {
 
     public static String getNickname() {
         String value = Prefers.getString(KEY_NICKNAME);
-        if (TextUtils.isEmpty(value)) value = randomNickname();
+        if (TextUtils.isEmpty(value)) {
+            value = randomNickname();
+            Prefers.put(KEY_NICKNAME, value);
+        }
         return value;
     }
 

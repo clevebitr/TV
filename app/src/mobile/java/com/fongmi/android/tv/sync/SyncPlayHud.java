@@ -6,9 +6,8 @@ import android.widget.TextView;
 
 import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.databinding.ViewSyncHudBinding;
+import com.fongmi.android.tv.setting.SpeedSetting;
 import com.fongmi.android.tv.utils.ResUtil;
-
-import java.util.Locale;
 
 /**
  * 播放器右上角的一起看状态卡片。
@@ -93,7 +92,7 @@ public final class SyncPlayHud implements SyncPlayManager.Listener {
 
         float tempo = manager.getTempo();
         boolean tempoShown = enabled && tempo != 1f;
-        String tempoText = tempoShown ? ResUtil.getString(R.string.sync_play_hud_tempo, String.format(Locale.getDefault(), "%.2f", tempo)) : "";
+        String tempoText = tempoShown ? ResUtil.getString(R.string.sync_play_hud_tempo, SpeedSetting.formatValue(tempo)) : "";
         setRow(binding.syncHudTempoRow, binding.syncHudTempo, tempoText);
         applyTempoMargin(noticeShown || waitShown);
         setRootVisible(noticeShown || waitShown || tempoShown);

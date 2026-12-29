@@ -90,15 +90,20 @@ public final class SyncPlayManager {
 
         default void onNoticeChanged() {
         }
+
+        /** 房间成员发送的聊天消息，与剧集弹幕区分后由播放页渲染。 */
+        default void onChat(String sender, String message) {
+        }
     }
 
+    private static final String TAG = "SyncPlay";
     private static final long SEEK_DRIFT = 4000;
     private static final long SEEK_FASTFORWARD = 5000;
     private static final long SEEK_DEAD_ZONE = 400;
     private static final long SEEK_COOLDOWN = 4000;
     private static final long SEEK_CALM = 12000;
-    private static final long SEEK_GUARD = 10000;
-    private static final long SEEK_GUARD_DRIFT = 6000;
+    private static final long SEEK_GUARD = 4000;
+    private static final long SEEK_GUARD_DRIFT = 1200;
     private static final long SEEK_BUFFER_GRACE = 6000;
     private static final long TEMPO_DRIFT = 1500;
     private static final long TEMPO_RESET = 150;
@@ -181,13 +186,17 @@ public final class SyncPlayManager {
     private volatile long bufferingClearedAt;
     private volatile boolean emptyLeaveScheduled;
     private volatile boolean switchPending;
+    private volatile boolean switchFromRemote;
     private volatile long switchUntil;
+    private volatile Runnable switchExpiry;
     private volatile long resumeGraceUntil;
     private volatile boolean wanted;
     private volatile boolean reconnecting;
     private volatile int reconnectAttempt;
     private volatile long lastChatAt;
     private final Map<String, Runnable> bufferingHardTimeouts = new ConcurrentHashMap<>();
+    /** 已被硬超时释放的缓冲成员，其心跳不再暂停房间。 */
+    private final Set<String> bufferingBlocked = ConcurrentHashMap.newKeySet();
     private volatile boolean hudEnabled;
     private volatile String notice = "";
     private volatile int noticeToken;
@@ -267,7 +276,7 @@ public final class SyncPlayManager {
      * included: the user is watching alone and keeps the playback rate.
      */
     public boolean isSyncing() {
-        return isConnected() || reconnecting;
+        return isConnected() || reconnecting || (connecting && wanted);
     }
 
     /** Speed belongs to the room while watching together: the tempo layer owns the rate. */
@@ -355,11 +364,11 @@ public final class SyncPlayManager {
                 client = null;
                 connecting = false;
                 String message = e.getMessage() == null ? e.toString() : e.getMessage();
-                log("connect failed: %s", message);
+                Log.w(TAG, "connect failed", e);
                 App.post(() -> {
                     if (id != session) return;
                     // A network that is still down must keep backing off, not end the session.
-                    if (wanted && reconnectAttempt > 0) {
+                    if (wanted) {
                         retry(message);
                         return;
                     }
@@ -453,7 +462,9 @@ public final class SyncPlayManager {
         pendingRemoteBy = "";
         authority = null;
         switchPending = false;
+        switchFromRemote = false;
         switchUntil = 0;
+        cancelSwitchExpiry();
         resumeGraceUntil = 0;
         clearBuffering();
         notice = "";
@@ -478,9 +489,8 @@ public final class SyncPlayManager {
     }
 
     private void appendChat(String name, String message) {
-        String line = TextUtils.isEmpty(name) ? message : name + ": " + message;
-        log("chat %s", line);
-        notice(line);
+        log("chat from %s", name);
+        for (Listener listener : listeners) listener.onChat(name, message);
     }
 
     private void clearBuffering() {
@@ -489,6 +499,7 @@ public final class SyncPlayManager {
         bufferingTimeouts.clear();
         for (Runnable runnable : bufferingHardTimeouts.values()) App.removeCallbacks(runnable);
         bufferingHardTimeouts.clear();
+        bufferingBlocked.clear();
         boolean changed = !remoteBuffering.isEmpty() || localBuffering;
         remoteBuffering.clear();
         localBuffering = false;
@@ -529,6 +540,7 @@ public final class SyncPlayManager {
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
+        checkSwitchExpired(SystemClock.elapsedRealtime());
         // The player still reports the previous media while the new episode loads.
         if (switchPending) return;
         // While somebody in the room is buffering the room stays paused, even if this user tries
@@ -552,9 +564,9 @@ public final class SyncPlayManager {
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
-        if (switchPending) return;
         long timestamp = SystemClock.elapsedRealtime();
-        if (timestamp < remoteUntil) return;
+        checkSwitchExpired(timestamp);
+        if (switchPending) return;
         // The discontinuity of our own catch-up seek (media3 reports it again after the seek
         // resolves) must not be broadcast, otherwise every peer seeks with us and ping-pongs.
         if (isOwnSeek(target.getPosition(), timestamp)) {
@@ -594,6 +606,12 @@ public final class SyncPlayManager {
     private void replyState() {
         SyncPlayClient current = client;
         if (current == null) return;
+        // 切集加载期间播放器仍上报旧剧集位置，不能把旧进度当成本端状态发回房间。
+        if (switchPending) {
+            current.setLocalState(0, true);
+            current.sendState(false, false);
+            return;
+        }
         Player target = player;
         if (target != null && target.hasMedia()) sendState(false, false);
         else current.sendState(false, false);
@@ -913,7 +931,9 @@ public final class SyncPlayManager {
         resetTempo();
         if (changed) {
             switchPending = true;
+            switchFromRemote = false;
             switchUntil = timestamp + SWITCH_GRACE;
+            scheduleSwitchExpiry();
             resetRoomTimeline(0, true);
             localUntil = timestamp + REMOTE_WINDOW;
             localPlaying = false;
@@ -940,13 +960,26 @@ public final class SyncPlayManager {
 
     private void finishSwitch() {
         switchPending = false;
+        cancelSwitchExpiry();
+        boolean fromRemote = switchFromRemote;
+        switchFromRemote = false;
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
         long timestamp = SystemClock.elapsedRealtime();
         long position = target.getPosition();
         boolean paused = !target.isPlayWhenReady();
-        log("episode ready at %dms", position);
+        if (fromRemote) {
+            // 远端切集时本地新集的历史续播位置不属于房间时间轴，先对齐到房间基准。
+            long roomMs = Math.max(0, Math.round(estimateRoomPosition() * 1000));
+            if (Math.abs(position - roomMs) > SEEK_DEAD_ZONE) {
+                seekGuardTarget = roomMs;
+                seekGuardUntil = timestamp + SEEK_GUARD;
+                target.seekTo(roomMs);
+            }
+            position = roomMs;
+        }
+        log("episode ready at %dms (remote=%s)", position, fromRemote);
         resetRoomTimeline(position / 1000.0, paused);
         localUntil = timestamp + REMOTE_WINDOW;
         localPlaying = !paused;
@@ -957,16 +990,37 @@ public final class SyncPlayManager {
     private void checkSwitchExpired(long now) {
         if (!switchPending || now <= switchUntil) return;
         switchPending = false;
+        cancelSwitchExpiry();
+        boolean fromRemote = switchFromRemote;
+        switchFromRemote = false;
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
-        long position = target.getPosition();
+        long position = fromRemote ? Math.max(0, Math.round(estimateRoomPosition() * 1000)) : target.getPosition();
         boolean paused = !target.isPlayWhenReady();
         log("episode switch expired, publishing %dms", position);
         resetRoomTimeline(position / 1000.0, paused);
         localUntil = now + REMOTE_WINDOW;
         localPlaying = !paused;
         sendState(true, true, position, paused);
+    }
+
+    /** 切集可能因切源失败或房间安静而保持 pending，独立超时避免后续本地操作被永久吐掉。 */
+    private void scheduleSwitchExpiry() {
+        cancelSwitchExpiry();
+        Runnable task = () -> {
+            switchExpiry = null;
+            if (!switchPending) return;
+            checkSwitchExpired(SystemClock.elapsedRealtime());
+        };
+        switchExpiry = task;
+        App.post(task, SWITCH_GRACE + 200);
+    }
+
+    private void cancelSwitchExpiry() {
+        Runnable task = switchExpiry;
+        switchExpiry = null;
+        if (task != null) App.removeCallbacks(task);
     }
 
     private void syncFile() {
@@ -993,7 +1047,14 @@ public final class SyncPlayManager {
     }
 
     private static boolean sameEpisode(@Nullable SyncPlayItem left, @Nullable SyncPlayItem right) {
-        return left != null && right != null && left.hasEpisode() && right.hasEpisode() && left.getEpisode().equalsIgnoreCase(right.getEpisode());
+        if (left == null || right == null || !left.hasEpisode() || !right.hasEpisode()) return false;
+        if (!left.getEpisode().equalsIgnoreCase(right.getEpisode())) return false;
+        if (left.matches(right)) return true;
+        boolean leftSource = left.hasSource();
+        boolean rightSource = right.hasSource();
+        // 缺少来源信息时仅按集名兼容旧客户端；两端都有剧名时再以剧名认定同一部剧。
+        if (!leftSource && !rightSource) return true;
+        return left.hasVodName() && right.hasVodName() && left.getVodName().equalsIgnoreCase(right.getVodName());
     }
 
     private boolean isRemote(boolean playWhenReady) {
@@ -1012,6 +1073,14 @@ public final class SyncPlayManager {
         // pause the peer sent for its own switch. Reacting to them deadlocks both ends (each holds
         // the room paused for the other); finishSwitch publishes the real state instead.
         if (switchPending) return;
+        boolean buffering = !setBy.isEmpty() && remoteBuffering.contains(setBy);
+        boolean resume = !buffering && !setBy.isEmpty() && setBy.equals(bufferingClearedBy) && now - bufferingClearedAt < 3000;
+        // Buffering transitions must not be dropped by the local/remote anti-flap windows.
+        // 被防抖丢弃的状态也不能改写房间时间线，否则本地播放与房间基准长期错位。
+        if (!own) {
+            if (now - joinedAt < JOIN_GRACE) return;
+            if (now < localUntil && !buffering && !resume) return;
+        }
         // The room timeline follows the slowest member, so it is the reference for our own reports.
         // Our own echo is included: the server rewrites the anchor on every doSeek state, and
         // ignoring it leaves the estimate stuck on the timeline we already left.
@@ -1020,11 +1089,6 @@ public final class SyncPlayManager {
         roomPaused = state.paused();
         // The server echoes our own states back; applying them only makes the local player fight itself.
         if (own) return;
-        boolean buffering = !setBy.isEmpty() && remoteBuffering.contains(setBy);
-        boolean resume = !buffering && !setBy.isEmpty() && setBy.equals(bufferingClearedBy) && now - bufferingClearedAt < 3000;
-        // Buffering transitions must not be dropped by the local/remote anti-flap windows.
-        if (now - joinedAt < JOIN_GRACE) return;
-        if (now < localUntil && !buffering && !resume) return;
         long position = Math.round(state.position() * 1000);
         if (state.paused() && target.isPlayWhenReady()) {
             remotePaused = true;
@@ -1082,7 +1146,7 @@ public final class SyncPlayManager {
     }
 
     private void addRemoteBuffering(String name) {
-        if (name == null || name.isEmpty()) return;
+        if (name == null || name.isEmpty() || bufferingBlocked.contains(name)) return;
         if (!remoteBuffering.add(name)) {
             // Repeated buffering states are heartbeats; keep the soft timeout alive.
             scheduleBufferingTimeout(name);
@@ -1138,6 +1202,8 @@ public final class SyncPlayManager {
             if (!remoteBuffering.contains(name)) return;
             log("remote buffering stuck: %s", name);
             clearRemoteBuffering(name);
+            // 心跳仍会持续到达，抑制该成员直到其发出非缓冲 file 或离开。
+            bufferingBlocked.add(name);
             notice(ResUtil.getString(R.string.sync_play_buffering_stuck, name));
             resumeIfBufferingPaused();
         };
@@ -1149,6 +1215,7 @@ public final class SyncPlayManager {
     /** @return true when this state ends a buffering period. */
     private boolean clearRemoteBuffering(String name) {
         if (name == null || name.isEmpty()) return false;
+        bufferingBlocked.remove(name);
         Runnable timeout = bufferingTimeouts.remove(name);
         if (timeout != null) App.removeCallbacks(timeout);
         Runnable hard = bufferingHardTimeouts.remove(name);
@@ -1174,10 +1241,12 @@ public final class SyncPlayManager {
         SyncPlayClient current = client;
         Player target = player;
         if (current == null || target == null || !target.hasMedia()) return;
-        if (target.isPlayWhenReady()) return;
-        resumeGraceUntil = SystemClock.elapsedRealtime() + RESUME_GRACE;
+        long timestamp = SystemClock.elapsedRealtime();
+        resumeGraceUntil = timestamp + RESUME_GRACE;
+        remotePaused = false;
+        if (!target.isPlayWhenReady()) target.play();
         sendState(false, true, target.getPosition(), false);
-        localUntil = SystemClock.elapsedRealtime() + REMOTE_WINDOW;
+        localUntil = timestamp + REMOTE_WINDOW;
         localPlaying = true;
     }
 
@@ -1197,7 +1266,7 @@ public final class SyncPlayManager {
         String name = authority;
         if (TextUtils.isEmpty(name) || name.equals(username)) return;
         for (SyncPlayUser user : users) {
-            if (!name.equals(user.getName())) continue;
+            if (!name.equals(user.getName()) || !user.getRoom().equals(room)) continue;
             SyncPlayItem item = SyncPlayItem.decode(user.getRawFile());
             if (!item.hasEpisode() || item.matches(getLocalItem()) || sameEpisode(getLocalItem(), item)) {
                 authority = null;
@@ -1235,7 +1304,9 @@ public final class SyncPlayManager {
             // Hold the room timeline still while the new episode loads: the states arriving in the
             // meantime still describe the episode we are leaving.
             switchPending = true;
+            switchFromRemote = true;
             switchUntil = SystemClock.elapsedRealtime() + SWITCH_GRACE;
+            scheduleSwitchExpiry();
             resetRoomTimeline(0, true);
             if (handler.switchTo(item)) {
                 String by = pendingRemoteBy;
@@ -1245,6 +1316,8 @@ public final class SyncPlayManager {
                 if (!TextUtils.isEmpty(by)) notice(ResUtil.getString(R.string.sync_play_file, by, item.getEpisode()));
             } else {
                 switchPending = false;
+                switchFromRemote = false;
+                cancelSwitchExpiry();
                 if (notifyFailure) notice(ResUtil.getString(R.string.sync_play_switch_fail, item.getEpisode()));
             }
         } finally {
@@ -1253,7 +1326,7 @@ public final class SyncPlayManager {
     }
 
     private static void log(String format, Object... args) {
-        Log.d("SyncPlay", args.length == 0 ? format : String.format(Locale.ROOT, format, args));
+        Log.d(TAG, args.length == 0 ? format : String.format(Locale.ROOT, format, args));
     }
 
     private void addUser(String name) {
@@ -1333,10 +1406,6 @@ public final class SyncPlayManager {
         dispatchNotice();
     }
 
-    private void toast(String message) {
-        if (!TextUtils.isEmpty(message)) Notify.show(message);
-    }
-
     private final class Session implements SyncPlayClient.Listener {
 
         private final int id;
@@ -1409,7 +1478,10 @@ public final class SyncPlayManager {
             App.post(() -> {
                 if (!isCurrent()) return;
                 List<SyncPlayUser> filtered = new ArrayList<>();
-                for (SyncPlayUser user : list) if (!user.isBlank()) filtered.add(user);
+                for (SyncPlayUser user : list) {
+                    if (user.isBlank() || !user.getRoom().equals(room)) continue;
+                    filtered.add(user);
+                }
                 users = filtered.toArray(new SyncPlayUser[0]);
                 dispatchUsers();
                 adoptAuthority();
@@ -1500,7 +1572,7 @@ public final class SyncPlayManager {
                 String text = ResUtil.getString(R.string.sync_play_disconnected, message);
                 updateStatus(text);
                 dispatchSession();
-                toast(text);
+                Notify.show(text);
                 return;
             }
             retry(message);

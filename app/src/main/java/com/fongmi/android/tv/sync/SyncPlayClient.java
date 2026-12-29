@@ -1,8 +1,14 @@
 package com.fongmi.android.tv.sync;
 
+import android.util.Log;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.utils.ResUtil;
+
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -70,6 +76,8 @@ public class SyncPlayClient {
     public record SyncPlayState(double position, boolean paused, boolean doSeek, String setBy, int rtt) {
     }
 
+    private static final String TAG = "SyncPlay";
+    /** Syncplay 客户端协议兼容版本，服务端据此判断能力，不是本 App 的版本号。 */
     private static final String VERSION = "1.7.0";
     private static final double PING_WEIGHT = 0.85;
     private static final int CONNECT_TIMEOUT = 10000;
@@ -78,6 +86,7 @@ public class SyncPlayClient {
     private static final long IGNORE_TIMEOUT = 3000;
 
     private final Object writeLock = new Object();
+    private final Object stateLock = new Object();
     private final ExecutorService writer = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "SyncPlayWriter");
         thread.setDaemon(true);
@@ -107,7 +116,7 @@ public class SyncPlayClient {
     private int clientIgnore;
     private int serverIgnore;
     private long clientIgnoreAt;
-    private int reportedRtt = -1;
+    private volatile int reportedRtt = -1;
 
     public SyncPlayClient(@NonNull String host, int port, boolean tls, @NonNull Listener listener) {
         this.host = host;
@@ -179,10 +188,10 @@ public class SyncPlayClient {
             raw.getOutputStream().write("{\"TLS\":{\"startTLS\":\"send\"}}\r\n".getBytes(StandardCharsets.UTF_8));
             raw.getOutputStream().flush();
             String line = readLine(raw.getInputStream());
-            if (line == null) throw new IOException("服务器未响应 STARTTLS");
+            if (line == null) throw new IOException(ResUtil.getString(R.string.sync_play_tls_no_response));
             JSONObject json = new JSONObject(line);
             String answer = json.optJSONObject("TLS") == null ? "" : json.getJSONObject("TLS").optString("startTLS");
-            if (!"true".equals(answer)) throw new IOException("服务器不支持 STARTTLS");
+            if (!"true".equals(answer)) throw new IOException(ResUtil.getString(R.string.sync_play_tls_unsupported));
             SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
             SSLSocket ssl = (SSLSocket) factory.createSocket(raw, host, port, true);
             ssl.setUseClientMode(true);
@@ -197,7 +206,7 @@ public class SyncPlayClient {
             throw e;
         } catch (Exception e) {
             closeQuietly(raw);
-            throw new IOException("STARTTLS 握手失败", e);
+            throw new IOException(ResUtil.getString(R.string.sync_play_tls_failed), e);
         }
     }
 
@@ -215,7 +224,8 @@ public class SyncPlayClient {
     private static void closeQuietly(Socket socket) {
         try {
             socket.close();
-        } catch (Throwable ignored) {
+        } catch (IOException e) {
+            Log.w(TAG, "close socket", e);
         }
     }
 
@@ -241,7 +251,7 @@ public class SyncPlayClient {
             JSONObject hello = new JSONObject();
             hello.put("Hello", info);
             sendNow(hello);
-        } catch (Exception e) {
+        } catch (JSONException e) {
             throw new IOException(e.getMessage(), e);
         }
     }
@@ -257,14 +267,16 @@ public class SyncPlayClient {
             JSONObject message = new JSONObject();
             message.put("Set", set);
             send(message);
-        } catch (Exception ignored) {
+        } catch (JSONException e) {
+            Log.w(TAG, "build Set.file", e);
         }
     }
 
     public void requestList() {
         try {
             send(new JSONObject().put("List", JSONObject.NULL));
-        } catch (Exception ignored) {
+        } catch (JSONException e) {
+            Log.w(TAG, "build List", e);
         }
     }
 
@@ -276,55 +288,61 @@ public class SyncPlayClient {
         if (value.length() > limit) value = value.substring(0, limit);
         try {
             send(new JSONObject().put("Chat", value));
-        } catch (Exception ignored) {
+        } catch (JSONException e) {
+            Log.w(TAG, "build Chat", e);
         }
     }
 
     public void setLocalState(double position, boolean paused) {
-        positionSeconds = Math.max(0, position);
-        pausedState = paused;
+        synchronized (stateLock) {
+            positionSeconds = Math.max(0, position);
+            pausedState = paused;
+        }
     }
 
 
     public void sendState(boolean doSeek, boolean stateChange) {
         if (closed) return;
         try {
-            // Decided before the counter grows: a state change is always reported, a plain reply is
-            // muted while the server has not acknowledged our last change yet.
-            boolean mute = clientIgnore > 0 && serverIgnore == 0;
-            if (stateChange) {
-                clientIgnore++;
-                clientIgnoreAt = System.currentTimeMillis();
-            }
-            Integer serverAck = null;
-            Integer clientAck = null;
-            if (serverIgnore > 0) {
-                serverAck = serverIgnore;
-                serverIgnore = 0;
-            }
-            if (clientIgnore > 0) clientAck = clientIgnore;
-            JSONObject playstate = new JSONObject();
-            playstate.put("position", Math.max(0, positionSeconds));
-            playstate.put("paused", pausedState);
-            playstate.put("doSeek", doSeek);
-            playstate.put("setBy", username);
-            JSONObject ping = new JSONObject();
-            ping.put("clientRtt", clientRtt);
-            ping.put("clientLatencyCalculation", now());
-            if (latencyCalculation > 0) ping.put("latencyCalculation", latencyCalculation);
             JSONObject state = new JSONObject();
-            state.put("ping", ping);
-            if (!mute) state.put("playstate", playstate);
-            if (clientAck != null || serverAck != null) {
-                JSONObject ignore = new JSONObject();
-                if (clientAck != null) ignore.put("client", clientAck);
-                if (serverAck != null) ignore.put("server", serverAck);
-                state.put("ignoringOnTheFly", ignore);
+            synchronized (stateLock) {
+                // Decided before the counter grows: a state change is always reported, a plain reply is
+                // muted while the server has not acknowledged our last change yet.
+                boolean mute = clientIgnore > 0 && serverIgnore == 0;
+                if (stateChange) {
+                    clientIgnore++;
+                    clientIgnoreAt = System.currentTimeMillis();
+                }
+                Integer serverAck = null;
+                Integer clientAck = null;
+                if (serverIgnore > 0) {
+                    serverAck = serverIgnore;
+                    serverIgnore = 0;
+                }
+                if (clientIgnore > 0) clientAck = clientIgnore;
+                JSONObject playstate = new JSONObject();
+                playstate.put("position", Math.max(0, positionSeconds));
+                playstate.put("paused", pausedState);
+                playstate.put("doSeek", doSeek);
+                playstate.put("setBy", username);
+                JSONObject ping = new JSONObject();
+                ping.put("clientRtt", clientRtt);
+                ping.put("clientLatencyCalculation", now());
+                if (latencyCalculation > 0) ping.put("latencyCalculation", latencyCalculation);
+                state.put("ping", ping);
+                if (!mute) state.put("playstate", playstate);
+                if (clientAck != null || serverAck != null) {
+                    JSONObject ignore = new JSONObject();
+                    if (clientAck != null) ignore.put("client", clientAck);
+                    if (serverAck != null) ignore.put("server", serverAck);
+                    state.put("ignoringOnTheFly", ignore);
+                }
             }
             JSONObject message = new JSONObject();
             message.put("State", state);
             send(message);
-        } catch (Exception ignored) {
+        } catch (JSONException e) {
+            Log.w(TAG, "build State", e);
         }
     }
 
@@ -334,15 +352,11 @@ public class SyncPlayClient {
      * enable strict mode, which used to silently drop every {@code Set.file} / {@code State}.
      */
     private void send(JSONObject message) {
-        final byte[] data;
-        try {
-            data = (message.toString() + "\r\n").getBytes(StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return;
-        }
+        final byte[] data = (message.toString() + "\r\n").getBytes(StandardCharsets.UTF_8);
         try {
             writer.execute(() -> write(data));
-        } catch (Exception ignored) {
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            Log.w(TAG, "writer rejected", e);
         }
     }
 
@@ -354,7 +368,8 @@ public class SyncPlayClient {
                 stream.write(data);
                 stream.flush();
             }
-        } catch (Exception e) {
+        } catch (IOException e) {
+            Log.w(TAG, "write", e);
             String message = e.getMessage() == null ? e.toString() : e.getMessage();
             if (closed) return;
             closed = true;
@@ -365,9 +380,9 @@ public class SyncPlayClient {
     }
 
     private void sendNow(JSONObject message) throws IOException {
-        if (closed) throw new IOException("连接已断开");
+        if (closed) throw new IOException(ResUtil.getString(R.string.sync_play_connection_closed));
         OutputStream stream = output;
-        if (stream == null) throw new IOException("尚未连接");
+        if (stream == null) throw new IOException(ResUtil.getString(R.string.sync_play_not_connected));
         byte[] data = (message.toString() + "\r\n").getBytes(StandardCharsets.UTF_8);
         synchronized (writeLock) {
             stream.write(data);
@@ -376,7 +391,7 @@ public class SyncPlayClient {
     }
 
     private void readLoop() {
-        String reason = "连接已断开";
+        String reason = ResUtil.getString(R.string.sync_play_connection_closed);
         try {
             InputStream stream = input;
             String line;
@@ -385,7 +400,8 @@ public class SyncPlayClient {
                 if (line.isEmpty()) continue;
                 handle(line);
             }
-        } catch (Exception e) {
+        } catch (IOException e) {
+            Log.w(TAG, "read loop", e);
             reason = e.getMessage() == null ? reason : e.getMessage();
         }
         Socket current = socket;
@@ -406,7 +422,7 @@ public class SyncPlayClient {
             try {
                 // TLS close writes a close_notify record, so it must run off the main thread too.
                 writer.execute(task);
-            } catch (Exception e) {
+            } catch (java.util.concurrent.RejectedExecutionException e) {
                 // The writer was already shut down: close on a throw-away thread instead of the
                 // caller (which is usually the main thread).
                 Thread thread = new Thread(task, "SyncPlayClose");
@@ -426,7 +442,8 @@ public class SyncPlayClient {
             else if (json.has("State")) handleState(json.getJSONObject("State"));
             else if (json.has("Chat")) handleChat(json.optJSONObject("Chat"));
             else if (json.has("Error")) handleError(json.optJSONObject("Error"));
-        } catch (Exception ignored) {
+        } catch (JSONException e) {
+            Log.w(TAG, "handle message", e);
         }
     }
 
@@ -507,58 +524,65 @@ public class SyncPlayClient {
         writer.shutdown();
         Socket current = socket;
         if (current != null) closeQuietly(current);
-        listener.onClosed(message.isEmpty() ? "服务器错误" : message);
+        listener.onClosed(message.isEmpty() ? ResUtil.getString(R.string.sync_play_server_error) : message);
     }
 
     private void handleState(JSONObject state) {
-        JSONObject ping = state.optJSONObject("ping");
-        if (ping != null) {
-            double clientLatency = ping.optDouble("clientLatencyCalculation", 0);
-            latencyCalculation = ping.optDouble("latencyCalculation", 0);
-            serverRtt = ping.optDouble("serverRtt", 0);
-            updateRtt(clientLatency, serverRtt);
-        }
-        JSONObject ignore = state.optJSONObject("ignoringOnTheFly");
-        if (ignore != null) {
-            if (ignore.has("server")) {
-                serverIgnore = ignore.optInt("server", 0);
-                clientIgnore = 0;
-            } else if (ignore.has("client") && ignore.optInt("client", 0) == clientIgnore) {
+        SyncPlayState change = null;
+        Integer rttValue = null;
+        synchronized (stateLock) {
+            JSONObject ping = state.optJSONObject("ping");
+            if (ping != null) {
+                double clientLatency = ping.optDouble("clientLatencyCalculation", 0);
+                latencyCalculation = ping.optDouble("latencyCalculation", 0);
+                serverRtt = ping.optDouble("serverRtt", 0);
+                rttValue = updateRtt(clientLatency, serverRtt);
+            }
+            JSONObject ignore = state.optJSONObject("ignoringOnTheFly");
+            if (ignore != null) {
+                if (ignore.has("server")) {
+                    serverIgnore = ignore.optInt("server", 0);
+                    clientIgnore = 0;
+                } else if (ignore.has("client") && ignore.optInt("client", 0) == clientIgnore) {
+                    clientIgnore = 0;
+                }
+            }
+            if (clientIgnore > 0 && System.currentTimeMillis() - clientIgnoreAt > IGNORE_TIMEOUT) {
+                // Servers that do not echo ignoringOnTheFly would otherwise mute us for good.
                 clientIgnore = 0;
             }
+            JSONObject playstate = state.optJSONObject("playstate");
+            if (playstate != null && clientIgnore == 0) {
+                double position = playstate.optDouble("position", 0);
+                if (!Double.isFinite(position) || position < 0) position = 0;
+                boolean paused = playstate.optBoolean("paused", true);
+                boolean doSeek = playstate.optBoolean("doSeek", false);
+                String setBy = playstate.isNull("setBy") ? "" : playstate.optString("setBy", "");
+                double calculated = paused ? position : position + forwardDelay;
+                positionSeconds = position;
+                pausedState = paused;
+                change = new SyncPlayState(calculated, paused, doSeek, setBy, reportedRtt);
+            }
         }
-        if (clientIgnore > 0 && System.currentTimeMillis() - clientIgnoreAt > IGNORE_TIMEOUT) {
-            // Servers that do not echo ignoringOnTheFly would otherwise mute us for good.
-            clientIgnore = 0;
-        }
-        JSONObject playstate = state.optJSONObject("playstate");
-        if (playstate != null && clientIgnore == 0) {
-            double position = playstate.optDouble("position", 0);
-            boolean paused = playstate.optBoolean("paused", true);
-            boolean doSeek = playstate.optBoolean("doSeek", false);
-            String setBy = playstate.isNull("setBy") ? "" : playstate.optString("setBy", "");
-            double calculated = paused ? position : position + forwardDelay;
-            positionSeconds = Math.max(0, position);
-            pausedState = paused;
-            listener.onState(new SyncPlayState(calculated, paused, doSeek, setBy, getRtt()));
-        }
+        if (rttValue != null) listener.onRtt(rttValue);
+        if (change != null) listener.onState(change);
         // The reply is built on the main thread from the live player position: echoing the received
         // snapshot (or a stale local one) rewinds the room timeline, which is built on the slowest
         // member, and every peer then gets pulled back.
         listener.onStateReply();
     }
 
-    private void updateRtt(double clientLatency, double senderRtt) {
-        if (clientLatency <= 0) return;
+    private Integer updateRtt(double clientLatency, double senderRtt) {
+        if (clientLatency <= 0) return null;
         double rtt = now() - clientLatency;
-        if (rtt < 0 || senderRtt < 0) return;
+        if (rtt < 0 || senderRtt < 0) return null;
         clientRtt = rtt;
         if (avrRtt == 0) avrRtt = clientRtt;
         avrRtt = avrRtt * PING_WEIGHT + clientRtt * (1 - PING_WEIGHT);
         forwardDelay = senderRtt < clientRtt ? avrRtt / 2 + (clientRtt - senderRtt) : avrRtt / 2;
         int value = (int) Math.round(avrRtt * 1000);
-        if (value == reportedRtt) return;
+        if (value == reportedRtt) return null;
         reportedRtt = value;
-        listener.onRtt(value);
+        return value;
     }
 }

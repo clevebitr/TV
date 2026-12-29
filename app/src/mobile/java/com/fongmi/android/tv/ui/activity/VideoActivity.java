@@ -685,7 +685,7 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
         setViewModel();
         showProgress();
         setAnimator();
-        syncOverlay = SyncPlayOverlay.attach(mBinding.video);
+        syncOverlay = SyncPlayOverlay.attach(mBinding.syncOverlayLayer);
         if (mBinding.syncHud != null) syncHud = SyncPlayHud.attach(mBinding.syncHud);
         // 弹幕视图 id 保持唯一，避免与旧布局或控制条同名控件混淆
         // agents see: .agents/memories/codes/danmaku-VideoActivity#平板旧布局残留导致误绑定
@@ -2308,6 +2308,10 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     }
 
     private boolean onSpeedLong() {
+        if (SyncPlayManager.get().isSpeedLocked()) {
+            Notify.show(R.string.sync_play_speed_locked);
+            return true;
+        }
         PlaybackAction.toggleSpeed(player(), mBinding.widget.message);
         setR1Callback();
         return true;
@@ -2405,6 +2409,11 @@ public class VideoActivity extends PlaybackActivity implements Clock.Callback, T
     public void onSessionChanged() {
         updateSyncIndicators();
         if (isVisible(mBinding.control.getRoot())) updateChatBar();
+    }
+
+    @Override
+    public void onChat(String sender, String message) {
+        if (danmakuPlayer != null) danmakuPlayer.showRoomDanmaku(sender, message);
     }
 
     @Override

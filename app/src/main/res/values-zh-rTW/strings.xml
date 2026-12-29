@@ -796,7 +796,6 @@
     <string name="sync_play_played">%1$s 開始了播放</string>
     <string name="sync_play_file">%1$s 切換到 %2$s</string>
     <string name="sync_play_invalid_endpoint">伺服器位址不合法</string>
-    <string name="sync_play_room_required">請輸入房間名稱</string>
     <string name="sync_play_nickname_required">請輸入暱稱</string>
     <string name="sync_play_subtitle">和朋友一起同步看劇</string>
     <string name="sync_play_create_room_button">建立房間</string>
@@ -807,7 +806,6 @@
     <string name="sync_play_copy">複製</string>
     <string name="sync_play_paste">貼上</string>
     <string name="sync_play_paste_empty">剪貼簿為空</string>
-    <string name="sync_play_copied">已複製</string>
     <string name="sync_play_create_join">建立並加入</string>
     <string name="sync_play_join_submit">加入房間</string>
     <string name="sync_play_room_hint">6-11 位數字</string>
@@ -832,12 +830,19 @@
     <string name="sync_play_tempo">同步偏差較大，已自動調速為 %1$.2f 倍</string>
     <string name="sync_play_pill_latency">%1$d ms</string>
     <string name="sync_play_pill_pending">--</string>
-    <string name="sync_play_chat_hint">發彈幕…</string>
+    <string name="sync_play_chat_hint">發房間彈幕…</string>
     <string name="sync_play_chat_send">發送</string>
-    <string name="sync_play_chat_style">彈幕樣式</string>
     <string name="sync_play_chat_slow">發得太快了</string>
     <string name="sync_play_speed_locked">一起看房間內無法調整倍速</string>
     <string name="sync_play_hud_tempo">自動調速 %1$s×</string>
+    <string name="sync_play_reconnecting">連線中斷，%1$d 秒後重新連線</string>
+    <string name="sync_play_buffering_stuck">%1$s 緩衝過久，已繼續播放</string>
+    <string name="sync_play_tls_no_response">伺服器未回應 STARTTLS</string>
+    <string name="sync_play_tls_unsupported">伺服器不支援 STARTTLS</string>
+    <string name="sync_play_tls_failed">STARTTLS 握手失敗</string>
+    <string name="sync_play_connection_closed">連線已中斷</string>
+    <string name="sync_play_not_connected">尚未連線</string>
+    <string name="sync_play_server_error">伺服器發生錯誤</string>
 
     <!-- Media metadata -->
     <string name="setting_metadata">影視資料</string>

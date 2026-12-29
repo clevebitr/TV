@@ -147,7 +147,13 @@ public final class SyncPlayItem {
     }
 
     public String encode() {
-        if (!hasSource()) return episode;
+        if (!hasSource()) {
+            // The buffering flag travels even without source info, otherwise peers fall back to a
+            // plain pause and lose the buffering timeout guard.
+            if (buffering == BUFFERING_NONE) return episode;
+            String bare = episode + SEPARATOR + SEPARATOR + SEPARATOR + -1 + SEPARATOR + SEPARATOR + buffering;
+            return bare.length() <= MAX_LENGTH ? bare : episode;
+        }
         String head = episode + SEPARATOR + site + SEPARATOR + vodId + SEPARATOR + index;
         // Dropping the buffering flag would make peers read a heartbeat as a finished buffering
         // session, so the drama name is the segment that gets sacrificed when the payload is long.

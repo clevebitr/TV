@@ -17,6 +17,9 @@ import com.fongmi.android.tv.setting.DanmakuConfig;
  */
 final class DanmakuPainter extends SimpleTextCacheStuffer {
 
+    /** 房间聊天弹幕标记：固定颜色，不参与剧集弹幕的颜色覆盖与渐变。 */
+    static final Object ROOM_TAG = new Object();
+
     private static final int[] PALETTE = {
             0xFFFFFFFF, 0xFFFFEB3B, 0xFF00E5FF, 0xFFFF80AB, 0xFFB2FF59,
             0xFFFFAB40, 0xFFB388FF, 0xFFFF5252, 0xFF69F0AE
@@ -36,7 +39,7 @@ final class DanmakuPainter extends SimpleTextCacheStuffer {
     protected void drawText(BaseDanmaku danmaku, String lineText, android.graphics.Canvas canvas, float left, float top, TextPaint paint, boolean fromWorkerThread) {
         DanmakuConfig current = config;
         Shader previousShader = paint.getShader();
-        if (current != null && current.colorMode != DanmakuConfig.COLOR_MODE_DEFAULT) {
+        if (current != null && current.colorMode != DanmakuConfig.COLOR_MODE_DEFAULT && danmaku.tag != ROOM_TAG) {
             applyColorMode(danmaku, current, paint, left, top);
         }
         if (current != null && current.styleMode == DanmakuConfig.STYLE_SHADOW) {

@@ -502,6 +502,8 @@ public class PlayerManager implements ParseCallback, SyncPlayManager.Player {
     }
 
     public float setSpeed(float speed) {
+        // 一起看期间倍速由同步层接管，拒绝所有入口的直接修改。
+        if (SyncPlayManager.get().isSpeedLocked()) return getUserSpeed();
         this.speed = SpeedSetting.clamp(speed);
         this.tempo = 1.0f;
         if (!applySpeed(this.speed)) return getSpeed();

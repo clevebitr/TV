@@ -7,7 +7,7 @@
 - 先读 `.agents/docs/android-tool-map.md`，按图复用既有工具，禁止重复造轮子。
 - 涉及对应模块时阅读 `.agents/docs/` 内的现状文档：
   `media-metadata.md`（影视资料）、`library-view.md`（影视库）、`tablet-layout.md`（自适应布局）、
-  `subtitle-style.md`（字幕）、`danmaku-mobile.md`（弹幕）、`settings-md3.md`（设置页）、
+  `subtitle-style.md`（字幕）、`danmaku-mobile.md`（弹幕）、`syncplay.md`（一起看）、`settings-md3.md`（设置页）、
   `adaptive-xml-reference.md`（自适应布局参考）。
 - 修改前搜索目标包周边实现，沿用既有命名、分层与依赖方向，不因个人偏好改动无关代码。
 

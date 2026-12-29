@@ -3,6 +3,7 @@ package com.fongmi.android.tv.player.danmaku;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
@@ -61,12 +62,17 @@ public final class DanmakuPlayer {
     private static final String TAG = "TV-Danmaku";
     private static final long MAX_CONTENT_BYTES = 32L * 1024 * 1024;
     private static final float BASE_TEXT_SP = 14f;
+    private static final long ROOM_HIDE_DELAY_MS = 800;
+    private static final int ROOM_TEXT_COLOR = 0xFF4DD0E1;
+    private static final int ROOM_SHADOW_COLOR = 0xE6000000;
 
     private final DanmakuView view;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean boundsUpdating = new AtomicBoolean(false);
     private final List<String> pendingSend = new ArrayList<>();
+    private final List<String> pendingRoom = new ArrayList<>();
+    private final Runnable roomVisibilityTask = this::updateVisibility;
 
     private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
         @Override
@@ -120,7 +126,9 @@ public final class DanmakuPlayer {
     private DanmakuParser parser;
     private DanmakuConfig config = DanmakuSetting.getConfig();
     private String source = "";
+    private String episodeContent;
     private String rawContent;
+    private long roomHoldUntil;
     private volatile long clockPositionMs;
     private boolean playing;
     private boolean started;
@@ -178,8 +186,12 @@ public final class DanmakuPlayer {
         executor.shutdownNow();
         unbind();
         stopClockLoop();
+        mainHandler.removeCallbacks(roomVisibilityTask);
         view.stop();
+        episodeContent = null;
         rawContent = null;
+        pendingRoom.clear();
+        roomHoldUntil = 0;
         prepared = false;
         ready = false;
         loading = false;
@@ -199,6 +211,7 @@ public final class DanmakuPlayer {
         source = value;
         generation++;
         cancelLoad();
+        episodeContent = null;
         rawContent = null;
         parser = null;
         loading = false;
@@ -269,6 +282,16 @@ public final class DanmakuPlayer {
         if (this.enabled == enabled) return;
         this.enabled = enabled;
         Log.i(TAG, "enabled=" + enabled + " layerVisible=" + layerVisible);
+        // 剧集弹幕开关只影响剧集弹幕，房间弹幕保持可用：关闭时改用空解析器。
+        if (!enabled) {
+            if (rawContent != null && !rawContent.isEmpty()) {
+                rawContent = "";
+                startPrepared();
+            }
+        } else if (episodeContent != null && !episodeContent.isEmpty() && (rawContent == null || rawContent.isEmpty())) {
+            rawContent = episodeContent;
+            startPrepared();
+        }
         updateVisibility();
     }
 
@@ -312,6 +335,7 @@ public final class DanmakuPlayer {
 
     private void onContentLoaded(String content) {
         if (content == null) {
+            episodeContent = null;
             rawContent = null;
             stopView();
             prepared = false;
@@ -321,6 +345,7 @@ public final class DanmakuPlayer {
             return;
         }
         if (content.trim().isEmpty()) {
+            episodeContent = null;
             rawContent = null;
             stopView();
             prepared = false;
@@ -329,9 +354,15 @@ public final class DanmakuPlayer {
             Notify.show(R.string.error_danmaku_empty);
             return;
         }
-        rawContent = content;
-        Log.i(TAG, "content loaded length=" + content.length());
-        startPrepared();
+        episodeContent = content;
+        Log.i(TAG, "content loaded length=" + content.length() + " enabled=" + enabled);
+        if (enabled) {
+            rawContent = content;
+            startPrepared();
+        } else {
+            rawContent = "";
+            updateVisibility();
+        }
     }
 
     private void startPrepared() {
@@ -358,11 +389,15 @@ public final class DanmakuPlayer {
         view.clear();
     }
 
+    private boolean roomActive() {
+        return !pendingRoom.isEmpty() || SystemClock.elapsedRealtime() < roomHoldUntil;
+    }
+
     private void onPrepared() {
         if (!prepared || !view.isPrepared()) return;
         ready = true;
         updateClock();
-        boolean visible = enabled && layerVisible;
+        boolean visible = isLayerVisible();
         int parsed = parser == null ? -1 : parser.getParsedCount();
         Log.i(TAG, "prepared parsed=" + parsed + " playing=" + playing + " visible=" + visible + " clock=" + clockPositionMs + " view=" + view.getWidth() + "x" + view.getHeight());
         if (parsed == 0 && rawContent != null && !rawContent.isEmpty()) Notify.show(R.string.error_danmaku_empty);
@@ -428,8 +463,12 @@ public final class DanmakuPlayer {
         context.mGlobalFlagValues.updateFilterFlag();
     }
 
+    private boolean isLayerVisible() {
+        return layerVisible && (enabled || roomActive());
+    }
+
     private void updateVisibility() {
-        boolean visible = enabled && layerVisible;
+        boolean visible = isLayerVisible();
         view.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
         if (!visible) {
             stopClockLoop();
@@ -448,7 +487,7 @@ public final class DanmakuPlayer {
         }
         if (playing != nowPlaying) Log.i(TAG, "playing=" + nowPlaying + " prepared=" + prepared + " ready=" + ready + " started=" + started + " enabled=" + enabled + " layerVisible=" + layerVisible + " clock=" + clockPositionMs);
         playing = nowPlaying;
-        boolean visible = enabled && layerVisible;
+        boolean visible = isLayerVisible();
         if (nowPlaying) {
             updateClock();
             if (prepared && ready && visible) {
@@ -496,10 +535,68 @@ public final class DanmakuPlayer {
     }
 
     private void flushPending() {
-        if (pendingSend.isEmpty() || !ready) return;
-        List<String> items = new ArrayList<>(pendingSend);
-        pendingSend.clear();
-        for (String item : items) showNow(item);
+        if (!ready) return;
+        if (!pendingSend.isEmpty()) {
+            List<String> items = new ArrayList<>(pendingSend);
+            pendingSend.clear();
+            for (String item : items) showNow(item);
+        }
+        if (!pendingRoom.isEmpty()) {
+            List<String> items = new ArrayList<>(pendingRoom);
+            pendingRoom.clear();
+            for (String item : items) showRoomNow(item);
+        }
+    }
+
+    /**
+     * 房间聊天弹幕：昵称前缀加固定标识色，不受剧集弹幕开关、颜色覆盖与类型显隐影响。
+     */
+    public void showRoomDanmaku(String sender, String message) {
+        if (message == null || message.trim().isEmpty() || !layerVisible) return;
+        String name = sender == null ? "" : sender.trim();
+        String text = message.trim();
+        String line = name.isEmpty() ? text : name + ": " + text;
+        Log.i(TAG, "room danmaku sender=" + name);
+        long duration = config == null ? 4500L : Math.max(2000L, config.durationMs);
+        roomHoldUntil = SystemClock.elapsedRealtime() + duration + ROOM_HIDE_DELAY_MS;
+        scheduleRoomHide();
+        updateVisibility();
+        if (!prepared || rawContent == null) {
+            pendingRoom.add(line);
+            ensurePreparedEmpty();
+            return;
+        }
+        if (!ready) {
+            pendingRoom.add(line);
+            syncPlayState(true);
+            return;
+        }
+        if (playing && !started) syncPlayState(true);
+        showRoomNow(line);
+    }
+
+    private void scheduleRoomHide() {
+        mainHandler.removeCallbacks(roomVisibilityTask);
+        long delay = Math.max(500L, roomHoldUntil - SystemClock.elapsedRealtime());
+        mainHandler.postDelayed(roomVisibilityTask, delay);
+    }
+
+    private void showRoomNow(String line) {
+        ensureContext();
+        BaseDanmaku item = context.mDanmakuFactory.createDanmaku(BaseDanmaku.TYPE_SCROLL_RL, context);
+        if (item == null) return;
+        float density = view.getResources().getDisplayMetrics().density;
+        item.setTime(clockPositionMs);
+        item.duration = new Duration(config == null ? 4500L : config.durationMs);
+        item.textSize = BASE_TEXT_SP * density * (config == null ? 1f : config.textScale);
+        item.textColor = ROOM_TEXT_COLOR;
+        item.textShadowColor = ROOM_SHADOW_COLOR;
+        item.priority = 1;
+        item.tag = DanmakuPainter.ROOM_TAG;
+        DanmakuUtils.fillText(item, line);
+        view.addDanmaku(item);
+        view.forceRender();
+        view.invalidate();
     }
 
     private void showNow(String text) {
