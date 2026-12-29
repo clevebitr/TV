@@ -97,6 +97,14 @@ public class ImgUtil {
         loadCandidates(text, urls, view, vod, onFallback, onLoaded);
     }
 
+    /** 清空图片与加载标记，避免回收复用的视图残留旧请求状态导致后续同地址被跳过。 */
+    public static void clear(ImageView view) {
+        view.setTag(R.id.imageLoadTag, null);
+        view.setTag(R.id.imageLoadingTag, null);
+        view.setTag(R.id.imageResolvedTag, null);
+        Glide.with(view).clear(view);
+    }
+
     /** 按优先级依次尝试候选封面，当前候选失败时自动回退，全部失败才显示占位。 */
     public static void loadCandidates(String text, List<String> urls, ImageView view) {
         loadCandidates(text, urls, view, true, null, null);

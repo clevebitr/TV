@@ -101,6 +101,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
     private List<String> mMetadataFailedSources;
     private int mMetadataToken;
     private int mEpisodeColumns = 3;
+    private String mEpisodeSignature = "";
     private int mCastColumns;
     private String mSelectedFlagName = "";
     private boolean mOverviewExpanded;
@@ -860,6 +861,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
     private void renderEpisodes() {
         if (mBinding == null) return;
         if (mDetailVod == null) {
+            mEpisodeSignature = "";
             mBinding.episodes.setVisibility(View.GONE);
             mBinding.episodesStatus.setVisibility(View.VISIBLE);
             mBinding.episodesStatus.setText(mDetailLoading ? R.string.library_episodes_loading : R.string.library_episodes_failed);
@@ -869,6 +871,7 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
         }
         Flag flag = pickFlag(mDetailVod.getFlags());
         if (flag == null || flag.getEpisodes().isEmpty()) {
+            mEpisodeSignature = "";
             mBinding.episodes.setVisibility(View.GONE);
             mBinding.episodesStatus.setVisibility(View.VISIBLE);
             mBinding.episodesStatus.setText(mDetailFailed ? R.string.library_episodes_failed : R.string.library_episodes_empty);
@@ -895,11 +898,24 @@ public class LibraryDetailActivity extends BaseActivity implements MetadataScrap
             episode.setTitle(info == null ? "" : info.getTitle());
             episode.setSelected(i == selectedIndex);
         }
-        mEpisodeAdapter.addAll(episodes);
         mBinding.episodesStatus.setVisibility(View.GONE);
         mBinding.episodesStatus.setClickable(false);
         mBinding.episodes.setVisibility(View.VISIBLE);
+        String signature = episodeSignature(flag, episodes, selectedIndex);
+        if (!signature.equals(mEpisodeSignature)) {
+            mEpisodeSignature = signature;
+            mEpisodeAdapter.addAll(episodes);
+        }
         updateEpisodeColumns();
+    }
+
+    /** 元数据多个回调会重复触发刷新，内容未变时跳过重建列表，避免已显示的剧照被清掉重排。 */
+    private static String episodeSignature(Flag flag, List<Episode> episodes, int selectedIndex) {
+        StringBuilder builder = new StringBuilder(flag.getFlag()).append('|').append(selectedIndex).append('|').append(episodes.size());
+        for (Episode episode : episodes) {
+            builder.append('\u0002').append(episode.getName()).append('\u0001').append(episode.getStill()).append('\u0001').append(episode.getTitle()).append('\u0001').append(episode.isSelected());
+        }
+        return builder.toString();
     }
 
     private int findSelectedEpisode(Flag flag, List<Episode> episodes, String currentName, String currentUrl) {
