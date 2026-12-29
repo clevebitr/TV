@@ -169,6 +169,16 @@ public final class MediaMetadataService {
         return orchestrator.peekCached(vod);
     }
 
+    /** 判断条目近期是否已尝试过自动预取，供海报墙避免每次进入重复刮削未命中条目。 */
+    public boolean hasRecentPrefetch(Vod vod) {
+        return orchestrator.hasRecentPrefetch(vod);
+    }
+
+    /** 记录条目自动预取尝试；手动刷新与刮削不受该标记限制。 */
+    public void markPrefetchAttempt(Vod vod) {
+        orchestrator.markPrefetchAttempt(vod);
+    }
+
     public void cancel(Object tag) {
         orchestrator.cancel(tag);
     }

@@ -367,6 +367,18 @@ final class MetadataEnrichmentOrchestrator {
         return lookup.peekCached(query, lookup.primaryOrder(query));
     }
 
+    boolean hasRecentPrefetch(Vod vod) {
+        if (vod == null) return false;
+        VodQuery query = queryOf(vod);
+        return query.isValid() && MetadataCache.hasFreshItemPrefetch(query);
+    }
+
+    void markPrefetchAttempt(Vod vod) {
+        if (vod == null) return;
+        VodQuery query = queryOf(vod);
+        if (query.isValid()) MetadataCache.putItemPrefetch(query);
+    }
+
     String sourceName(@Nullable String providerId) {
         MetadataProvider provider = lookup.providerById(providerId);
         if (provider != null) return provider.sourceName();

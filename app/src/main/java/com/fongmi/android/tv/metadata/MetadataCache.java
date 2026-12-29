@@ -37,6 +37,8 @@ final class MetadataCache {
     static final String KIND_ITEM_MAP = "item_map";
     /** 条目级刮削配置（候补顺序/启停与覆盖开关），不过期，随重置条目或清空缓存删除。 */
     static final String KIND_ITEM_CONFIG = "item_config";
+    /** 海报墙自动预取尝试标记：避免未命中或失败条目在每次进入影视库时重复刮削。 */
+    static final String KIND_ITEM_PREFETCH = "item_prefetch";
 
     static final long SEARCH_TTL_MS = 24L * 60L * 60L * 1000L;
     static final long MISS_TTL_MS = 60L * 60L * 1000L;
@@ -46,6 +48,7 @@ final class MetadataCache {
     static final long IMDB_TTL_MS = 30L * 24L * 60L * 60L * 1000L;
     static final long IMDB_MISS_TTL_MS = 6L * 60L * 60L * 1000L;
     static final long STILLS_MISS_TTL_MS = 60L * 60L * 1000L;
+    static final long ITEM_PREFETCH_TTL_MS = 24L * 60L * 60L * 1000L;
 
     private static final int L1_MAX = 128;
     /** 已升级版本遗留的旧键前缀：冷启动清理时一次性删除，避免缓存表永久膨胀。 */
@@ -246,6 +249,31 @@ final class MetadataCache {
 
     static String itemMapKey(String itemKey) {
         return itemKey == null || itemKey.isEmpty() ? "" : "itemmap:" + ITEM_MAP_VERSION + ":" + itemKey;
+    }
+
+    static String itemPrefetchKey(VodQuery query) {
+        if (query == null) return "";
+        String identity = query.itemKey == null || query.itemKey.isEmpty() ? query.key : query.itemKey;
+        return identity == null || identity.isEmpty() ? "" : "itemprefetch:" + identity;
+    }
+
+    static boolean hasFreshItemPrefetch(VodQuery query) {
+        String key = itemPrefetchKey(query);
+        if (key.isEmpty()) return false;
+        CacheEntry entry = get(key);
+        return entry != null && entry.isFresh(System.currentTimeMillis());
+    }
+
+    static void putItemPrefetch(VodQuery query) {
+        String key = itemPrefetchKey(query);
+        if (key.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        put(key, "", "", KIND_ITEM_PREFETCH, "", now, now + ITEM_PREFETCH_TTL_MS);
+    }
+
+    static void deleteItemPrefetch(VodQuery query) {
+        String key = itemPrefetchKey(query);
+        if (!key.isEmpty()) delete(key);
     }
 
     /** 条目级手动锁定：跨 queryKey 生效且永不过期，只在重新选择或清空缓存时变化。 */

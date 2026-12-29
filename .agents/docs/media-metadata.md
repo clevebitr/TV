@@ -150,6 +150,8 @@ TV 端不接入详情页 UI 与渲染。
 - 搜索与未命中键按方向与实际关键词区分：`search:v6:<provider>:<queryKey>:<main|alias>:<hash>`、`miss:v6:...`；
   `hash` 为归一化关键词 `Crypto.sha256` 前 16 位十六进制；清理按来源与 `queryKey` 前缀走 Room `deleteByPrefix`。
 - 条目绑定：`itemlock:<itemKey>` 手动锁定永不过期；`itemmap:v3:<itemKey>` 最近成功映射 TTL 同资料缓存；
+  `itemprefetch:<itemKey>` 为海报墙自动预取尝试标记，24 小时内不重复自动预取未命中或失败条目；
+  `peekCached` 经 query 级映射命中详情时补写 `itemmap`，修正旧缓存的弱查询绑定。
   `itemcfg:<itemKey 或 queryKey>` 保存候补顺序与覆盖开关不过期；`select`/`setPrimarySource` 写锁定与映射；
   详情成功写 `itemmap`；`resetEntry` 清锁定、`itemcfg`、全部来源映射/搜索/未命中/剧照未命中及相关详情缓存；
   `clearCache` 后台取消全部活动操作、候选面板与配置保存，清内存 L1、Room 全表与诊断记忆；

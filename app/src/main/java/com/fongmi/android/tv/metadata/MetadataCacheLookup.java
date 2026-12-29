@@ -2,6 +2,8 @@ package com.fongmi.android.tv.metadata;
 
 import androidx.annotation.Nullable;
 
+import com.fongmi.android.tv.setting.MediaMetadataSetting;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -56,7 +58,10 @@ final class MetadataCacheLookup {
         CacheHit itemHit = findItemMapHit(query, ordered);
         if (itemHit != null) return itemHit.metadata;
         CacheHit hit = findMappingDetail(query, ordered);
-        return hit == null ? null : hit.metadata;
+        if (hit == null) return null;
+        // 旧缓存可能只有 query 级映射而缺条目映射，命中时补写以便后续直接按条目命中。
+        if (!isBlank(query.itemKey)) MetadataCache.putItemMap(query.itemKey, hit.mapping, MediaMetadataSetting.getCacheTtlMillis());
+        return hit.metadata;
     }
 
     /** 手动锁定条目及其详情缓存；锁定来源只看 provider 是否存在，不受当前可用顺序限制。 */
@@ -183,6 +188,7 @@ final class MetadataCacheLookup {
             addDetailKeysFor(detailKeys, query, direct);
         }
         MetadataCache.deleteItemConfig(query);
+        MetadataCache.deleteItemPrefetch(query);
         MetadataCache.clearLock(query.key);
         if (!isBlank(query.itemKey)) {
             MetadataCache.deleteItemLock(query.itemKey);

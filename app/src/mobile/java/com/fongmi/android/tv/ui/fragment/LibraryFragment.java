@@ -15,6 +15,7 @@ import androidx.viewbinding.ViewBinding;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.R;
+import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.databinding.FragmentLibraryBinding;
 import com.fongmi.android.tv.event.RefreshEvent;
 import com.fongmi.android.tv.library.LibraryItem;
@@ -186,9 +187,12 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
     @Override
     public void onItemBound(LibraryItem item) {
         if (!MediaMetadataSetting.isEnrichEnabled() || item.getMetadata() != null || !mRequestedMetadata.add(item.getKey())) return;
+        Vod vod = item.toVod();
+        if (MediaMetadataService.get().hasRecentPrefetch(vod)) return;
+        MediaMetadataService.get().markPrefetchAttempt(vod);
         mPrefetching.add(item.getKey());
         updateScrapeStatus();
-        MediaMetadataService.get().prefetch(item.toVod(), new MediaMetadataService.Callback() {
+        MediaMetadataService.get().prefetch(vod, new MediaMetadataService.Callback() {
             @Override
             public void onResult(@Nullable MediaMetadata metadata) {
                 if (metadata == null) return;
@@ -202,7 +206,7 @@ public class LibraryFragment extends BaseFragment implements LibraryAdapter.OnCl
 
             @Override
             public void onComplete() {
-                // 保留本次视图生命周期内的已请求标记，避免未命中或失败条目在重绑/返回时持续重试浪费接口
+                // 条目级尝试标记已在发起时写入，避免未命中或失败条目在重绑/返回时持续重试浪费接口
                 finishPrefetch(item);
             }
         }, mMetadataTag);
